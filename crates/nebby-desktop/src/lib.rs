@@ -1,0 +1,215 @@
+use nebby_core::*;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+};
+pub struct Desktop {
+    pub root: PathBuf,
+}
+impl Desktop {
+    pub fn new(root: PathBuf) -> Result<Self, String> {
+        for d in [
+            "configs",
+            "profiles",
+            "builds",
+            "shader-caches",
+            "mods",
+            "logs",
+        ] {
+            fs::create_dir_all(root.join(d)).map_err(|e| e.to_string())?;
+        }
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        Ok(Self { root })
+    }
+    pub fn load(&self) -> Result<Config, String> {
+        let mut c: Config = serde_json::from_slice(&self.read("configs/settings.json")?)
+            .map_err(|e| e.to_string())?;
+        if let Ok(p) = Path::new(&c.workspace).canonicalize() {
+            c.workspace = p.to_string_lossy().into_owned();
+        }
+        Ok(c)
+    }
+    pub fn save(&self, c: &Config) -> Result<(), String> {
+        self.write(
+            "configs/settings.json",
+            &serde_json::to_vec_pretty(c).map_err(|e| e.to_string())?,
+        )
+    }
+    pub fn install_mod(&self, path: &Path) -> Result<ModDescriptor, String> {
+        let m: ModDescriptor = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        if m.id.is_empty()
+            || !m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || !m.available
+            || m.environment.is_empty()
+        {
+            return Err(
+                "Installed mod needs a safe id, available=true and real environment bindings"
+                    .into(),
+            );
+        }
+        let bytes = self
+            .read("mods/installed.json")
+            .unwrap_or_else(|_| b"[]".to_vec());
+        let mut mods: Vec<ModDescriptor> =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        mods.retain(|old| old.id != m.id);
+        mods.push(m.clone());
+        self.write(
+            "mods/installed.json",
+            &serde_json::to_vec_pretty(&mods).map_err(|e| e.to_string())?,
+        )?;
+        Ok(m)
+    }
+    pub fn command(&self, p: &CommandPlan, kind: &str) -> Result<Child, String> {
+        self.write(
+            &format!("builds/{kind}-plan.json"),
+            &serde_json::to_vec_pretty(p).map_err(|e| e.to_string())?,
+        )?;
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.root.join(format!("logs/{kind}.log")))
+            .map_err(|e| e.to_string())?;
+        Command::new(&p.executable)
+            .args(&p.arguments)
+            .envs(&p.environment)
+            .current_dir(&p.working_directory)
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().map_err(|e| e.to_string())?)
+            .stderr(log)
+            .spawn()
+            .map_err(|e| e.to_string())
+    }
+    pub fn verify(&self, c: &Config, t: &Title) -> Vec<(String, bool)> {
+        [("Runtime",t.executable.as_str()),("Moon data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native FS bridge","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"),("TriAevum bridge","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so")].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect()
+    }
+    pub fn open_folder(&self, path: &Path) -> Result<(), String> {
+        fs::create_dir_all(path).map_err(|e| e.to_string())?;
+        Command::new(if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        })
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+}
+impl Storage for Desktop {
+    fn read(&self, key: &str) -> Result<Vec<u8>, String> {
+        if key.contains("..") || Path::new(key).is_absolute() {
+            return Err("Invalid storage key".into());
+        }
+        fs::read(self.root.join(key)).map_err(|e| e.to_string())
+    }
+    fn write(&self, key: &str, bytes: &[u8]) -> Result<(), String> {
+        if key.contains("..") || Path::new(key).is_absolute() {
+            return Err("Invalid storage key".into());
+        }
+        let p = self.root.join(key);
+        let temp = p.with_extension("json.tmp");
+        let mut f = fs::File::create(&temp).map_err(|e| e.to_string())?;
+        use std::io::Write;
+        f.write_all(bytes)
+            .and_then(|_| f.sync_all())
+            .map_err(|e| e.to_string())?;
+        fs::rename(temp, p).map_err(|e| e.to_string())
+    }
+}
+impl Launcher for Desktop {
+    type Handle = Child;
+    fn launch(&self, p: &CommandPlan) -> Result<Child, String> {
+        self.command(p, "launch")
+    }
+}
+impl Builder for Desktop {
+    type Handle = Child;
+    fn build(&self, p: &CommandPlan) -> Result<Child, String> {
+        self.command(p, "build")
+    }
+}
+pub fn default_root() -> PathBuf {
+    std::env::var_os("NEBBY_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data"))
+}
+pub fn default_workspace() -> String {
+    std::env::var("POKEMOON_WORKSPACE").unwrap_or_else(|_| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../pokemonMoondecomp")
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut titles = Vec::new();
+    for e in fs::read_dir(root.join("titles")).map_err(|e| e.to_string())? {
+        let p = e.map_err(|e| e.to_string())?.path();
+        if p.extension().is_some_and(|x| x == "json") {
+            titles.push(
+                serde_json::from_slice(&fs::read(p).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+    }
+    let mut mods: Vec<ModDescriptor> = serde_json::from_slice(
+        &fs::read(root.join("mods/catalog.json")).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let installed = default_root().join("mods/installed.json");
+    if installed.exists() {
+        let extras: Vec<ModDescriptor> =
+            serde_json::from_slice(&fs::read(installed).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        for m in extras {
+            mods.retain(|old| old.id != m.id);
+            mods.push(m);
+        }
+    }
+    titles.sort_by(|a: &Title, b: &Title| a.name.cmp(&b.name));
+    if titles.is_empty() {
+        return Err("No title manifests found".into());
+    }
+    Ok((titles, mods))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn storage_roundtrip_and_escape_rejection() {
+        let root = std::env::temp_dir().join(format!(
+            "nebby-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let d = Desktop::new(root.clone()).unwrap();
+        d.write("configs/test.json", b"hello").unwrap();
+        assert_eq!(d.read("configs/test.json").unwrap(), b"hello");
+        assert!(d.write("../escape", b"bad").is_err());
+        assert!(d.read("/absolute").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn process_failure_is_reported() {
+        let d = Desktop::new(
+            std::env::temp_dir().join(format!("nebby-process-test-{}", std::process::id())),
+        )
+        .unwrap();
+        let p = CommandPlan {
+            executable: "/nonexistent/nebby-test-program".into(),
+            arguments: vec![],
+            environment: Default::default(),
+            working_directory: "/".into(),
+        };
+        assert!(d.launch(&p).is_err());
+        std::fs::remove_dir_all(d.root).unwrap();
+    }
+}
