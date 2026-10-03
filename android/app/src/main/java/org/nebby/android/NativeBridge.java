@@ -6,4 +6,5 @@ public final class NativeBridge {
     public static native void pause(int paused);
     public static native void stop();
     public static native void surface(int ready);
+    public static native int mapTouch(float x,float y,float width,float height);
 }

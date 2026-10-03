@@ -8,7 +8,7 @@ import java.io.File;
 
 /** SDL owns the Vulkan Surface lifecycle; native guest execution stays in-process. */
 public final class GameActivity extends SDLActivity {
-    private int held,touch;
+    private int held,touch,circleKeys;
     private float stickX,stickY;
     @Override protected org.libsdl.app.SDLSurface createSDLSurface(android.content.Context context){return new MoonSurface(context,value->{touch=value;publish();});}
     @Override protected String[] getLibraries(){return new String[]{"SDL2","moon_triaevum_frontend_native","nebby_android_runtime"};}
@@ -44,8 +44,13 @@ public final class GameActivity extends SDLActivity {
         case KeyEvent.KEYCODE_DPAD_UP:return 64;case KeyEvent.KEYCODE_DPAD_DOWN:return 128;case KeyEvent.KEYCODE_DPAD_LEFT:return 32;case KeyEvent.KEYCODE_DPAD_RIGHT:return 16;
         case KeyEvent.KEYCODE_BUTTON_L1:case KeyEvent.KEYCODE_Q:return 512;case KeyEvent.KEYCODE_BUTTON_R1:case KeyEvent.KEYCODE_E:return 256;
         case KeyEvent.KEYCODE_BUTTON_START:case KeyEvent.KEYCODE_ENTER:return 8;case KeyEvent.KEYCODE_BUTTON_SELECT:case KeyEvent.KEYCODE_DEL:return 4;default:return 0;}}
-    @Override public boolean dispatchKeyEvent(KeyEvent e){int bit=key(e.getKeyCode());if(bit!=0){if(e.getAction()==KeyEvent.ACTION_DOWN)held|=bit;else held&=~bit;publish();return true;}return super.dispatchKeyEvent(e);}
-    @Override protected void onPause(){held=touch=0;stickX=stickY=0;NativeBridge.pause(1);super.onPause();}
+    @Override public boolean dispatchKeyEvent(KeyEvent e){
+        int circle=0;switch(e.getKeyCode()){case KeyEvent.KEYCODE_I:circle=1;break;case KeyEvent.KEYCODE_K:circle=2;break;case KeyEvent.KEYCODE_J:circle=4;break;case KeyEvent.KEYCODE_L:circle=8;break;}
+        if(circle!=0){if(e.getAction()==KeyEvent.ACTION_DOWN)circleKeys|=circle;else circleKeys&=~circle;
+            stickX=((circleKeys&8)!=0?1:0)-((circleKeys&4)!=0?1:0);stickY=((circleKeys&1)!=0?1:0)-((circleKeys&2)!=0?1:0);publish();return true;}
+        int bit=key(e.getKeyCode());if(bit!=0){if(e.getAction()==KeyEvent.ACTION_DOWN)held|=bit;else held&=~bit;publish();return true;}return super.dispatchKeyEvent(e);
+    }
+    @Override protected void onPause(){held=touch=circleKeys=0;stickX=stickY=0;NativeBridge.pause(1);super.onPause();}
     @Override protected void onResume(){super.onResume();NativeBridge.pause(0);}
     @Override protected void onDestroy(){NativeBridge.stop();super.onDestroy();}
     @Override public void onBackPressed(){NativeBridge.stop();finish();}

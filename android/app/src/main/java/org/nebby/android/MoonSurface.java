@@ -3,7 +3,7 @@ import android.content.Context;
 import android.view.MotionEvent;
 import org.libsdl.app.SDLSurface;
 
-/** Matches the native FitScreenSurface lower half, preserving black-bar rejection. */
+/** Uses the renderer's shared transform; there is no independent Java layout guess. */
 public final class MoonSurface extends SDLSurface {
     public interface TouchSink {void setTouch(int packed);}
     private final TouchSink sink;
@@ -13,14 +13,7 @@ public final class MoonSurface extends SDLSurface {
     @Override public boolean onTouch(android.view.View view,MotionEvent e){
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){sink.setTouch(0);return true;}
-        float width=getWidth(),height=getHeight()*.5f;
-        float scale=Math.min(width/320f,height/240f),rw=320*scale,rh=240*scale;
-        float left=(width-rw)*.5f,top=getHeight()*.5f+(height-rh)*.5f;
-        float x=e.getX(),y=e.getY();
-        if(scale>0&&x>=left&&x<left+rw&&y>=top&&y<top+rh){
-            int gx=Math.min(319,(int)((x-left)/scale)),gy=Math.min(239,(int)((y-top)/scale));
-            sink.setTouch(0x80000000|(gy<<16)|gx);
-        }else sink.setTouch(0);
+        sink.setTouch(NativeBridge.mapTouch(e.getX(),e.getY(),getWidth(),getHeight()));
         return true;
     }
 }

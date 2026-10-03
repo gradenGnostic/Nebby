@@ -4,10 +4,14 @@ static STOP:AtomicBool=AtomicBool::new(false);
 static PAUSED:AtomicBool=AtomicBool::new(false);
 static SURFACE:AtomicBool=AtomicBool::new(false);
 static BUTTONS:AtomicU32=AtomicU32::new(0);
+static BUTTON_PRESSES:AtomicU32=AtomicU32::new(0);
+static CIRCLE_PRESSES:AtomicU32=AtomicU32::new(0);
 static X:AtomicU32=AtomicU32::new(0);
 static Y:AtomicU32=AtomicU32::new(0);
 static TOUCH:AtomicU32=AtomicU32::new(0);
 unsafe extern "C" {
+    fn pc_input_reset_devices();
+    fn pc_input_reset_vectors();
     static recomp_abi:u32;
     static recomp_entry_count:u32;
     static recomp_entries:u8;
@@ -24,17 +28,40 @@ pub extern "system" fn Java_org_nebby_android_NativeBridge_identify(mut env:JNIE
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_nebby_android_NativeBridge_input(_:JNIEnv,_:JClass,buttons:jint,x:jfloat,y:jfloat,touch:jint) {
-    BUTTONS.store(buttons as u32,Ordering::Relaxed);X.store(x.clamp(-1.,1.).to_bits(),Ordering::Relaxed);
-    Y.store(y.clamp(-1.,1.).to_bits(),Ordering::Relaxed);TOUCH.store(touch as u32,Ordering::Relaxed);
+    let current=buttons as u32&0x0fff;
+    let previous=BUTTONS.swap(current,Ordering::Relaxed);
+    BUTTON_PRESSES.fetch_or(current&!previous,Ordering::Release);
+    let mut x=if x.is_finite(){x.clamp(-1.,1.)}else{0.};
+    let mut y=if y.is_finite(){y.clamp(-1.,1.)}else{0.};
+    let magnitude=(x*x+y*y).sqrt();if magnitude>1.{x/=magnitude;y/=magnitude;}
+    let old_x=f32::from_bits(X.swap(x.to_bits(),Ordering::Relaxed));
+    let old_y=f32::from_bits(Y.swap(y.to_bits(),Ordering::Relaxed));
+    let directions=|x:f32,y:f32| u32::from(x < -0.5)|(u32::from(x > 0.5)<<1)|(u32::from(y > 0.5)<<2)|(u32::from(y < -0.5)<<3);
+    CIRCLE_PRESSES.fetch_or(directions(x,y)&!directions(old_x,old_y),Ordering::Release);
+    TOUCH.store(touch as u32,Ordering::Relaxed);
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_nebby_android_NativeBridge_pause(_:JNIEnv,_:JClass,paused:jint) {
-    PAUSED.store(paused!=0,Ordering::Relaxed);if paused!=0{BUTTONS.store(0,Ordering::Relaxed);TOUCH.store(0,Ordering::Relaxed);}
+    PAUSED.store(paused!=0,Ordering::Relaxed);if paused!=0{
+        BUTTONS.store(0,Ordering::Relaxed);TOUCH.store(0,Ordering::Relaxed);
+        BUTTON_PRESSES.store(0,Ordering::Relaxed);CIRCLE_PRESSES.store(0,Ordering::Relaxed);
+        X.store(0,Ordering::Relaxed);Y.store(0,Ordering::Relaxed);
+    }
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_nebby_android_NativeBridge_stop(_:JNIEnv,_:JClass) {STOP.store(true,Ordering::Relaxed);}
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_nebby_android_NativeBridge_surface(_:JNIEnv,_:JClass,ready:jint) {SURFACE.store(ready!=0,Ordering::Release);}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_nebby_android_NativeBridge_mapTouch(_:JNIEnv,_:JClass,x:jfloat,y:jfloat,width:jfloat,height:jfloat)->jint {unsafe{
+    let handle=libc::dlopen(c"libmoon_triaevum_frontend_native.so".as_ptr(),libc::RTLD_NOW|libc::RTLD_NOLOAD);
+    if handle.is_null(){return 0;}
+    let symbol=libc::dlsym(handle,c"moon_triaevum_android_map_touch".as_ptr());
+    let result=if symbol.is_null(){0}else{
+        let map:unsafe extern "C" fn(f32,f32,f32,f32)->u32=std::mem::transmute(symbol);map(x,y,width,height)
+    };
+    libc::dlclose(handle);result as jint
+}}
 
 fn renderer_call(path:&CStr,name:&CStr){unsafe{
     let handle=libc::dlopen(path.as_ptr(),libc::RTLD_NOW|libc::RTLD_NOLOAD);
@@ -92,6 +119,8 @@ fn run(args:Vec<String>)->Result<(),String> {
     let linked=unsafe {zakuro_core::recompiled::Linked::new(0x0004000000175E00,recomp_abi,
         std::ptr::addr_of!(recomp_entries)as *const c_void,recomp_entry_count,
         std::ptr::addr_of!(recomp_modules)as *const c_void,recomp_module_count)};
+    crate::native_input::reset_session();
+    unsafe{pc_input_reset_devices();pc_input_reset_vectors();}
     struct RendererShutdown(std::ffi::CString);
     impl Drop for RendererShutdown {
         fn drop(&mut self){renderer_call(&self.0,c"moon_triaevum_android_shutdown");}
@@ -108,7 +137,8 @@ fn run(args:Vec<String>)->Result<(),String> {
         surface_released=false;
         let start=Instant::now();
         crate::native_input::update(crate::native_input::PcInputState::new(BUTTONS.load(Ordering::Relaxed),
-            f32::from_bits(X.load(Ordering::Relaxed)),f32::from_bits(Y.load(Ordering::Relaxed))));
+            f32::from_bits(X.load(Ordering::Relaxed)),f32::from_bits(Y.load(Ordering::Relaxed)))
+            .with_press_edges(BUTTON_PRESSES.swap(0,Ordering::Acquire),CIRCLE_PRESSES.swap(0,Ordering::Acquire)));
         let touch=TOUCH.load(Ordering::Relaxed);
         let mut input=zakuro_core::services::hid::InputState::default();
         input.touch=if touch&0x80000000!=0{Some(((touch&0xffff)as u16,((touch>>16)&0x7fff)as u16))}else{None};

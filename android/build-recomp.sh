@@ -18,8 +18,8 @@ find "$source_root" -maxdepth 1 -name '*.c' -print0 |
  if [[ ! -f "$object" || "$source_file" -nt "$object" || "$source_root/recomp.h" -nt "$object" ]]; then
   "$compiler" -O1 -fPIC -ffunction-sections -fdata-sections -I "$source_root" -c "$source_file" -o "$object"
  fi' _ '{}'
-"$compiler" -O2 -fPIC -I "$source_root" -c \
- "$moon_root/static-recomp-work/native-input/overrides/native_input.c" \
+"$compiler" -O2 -fPIC -I "$source_root" -I "$moon_root/static-recomp-work/native-input/overrides" -c \
+ "$android_root/runtime/bridge/input_registration.c" \
  -o "$output_root/objects/native_input.o"
 "$archiver" rcs "$output_root/librecomp.a" "$output_root"/objects/*.o
 printf 'Android ARM64 archive: %s\n' "$output_root/librecomp.a"
