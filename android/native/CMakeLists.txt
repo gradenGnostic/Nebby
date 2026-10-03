@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.30)
 project(NebbyAndroidNative LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_link_options(-Wl,-z,max-page-size=16384)
 get_filename_component(MOON_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../pokemonMoondecomp" ABSOLUTE)
 set(TRIAEVUM_ROOT "${MOON_ROOT}/tools/external/triaevum")
 add_subdirectory("${TRIAEVUM_ROOT}/ports/android/renderer" renderer)
@@ -30,6 +31,6 @@ target_compile_options(moon_triaevum_frontend_native PRIVATE -ffunction-sections
 set_source_files_properties("${GAME}/oot3d_native_pica_submission.cpp"
  "${GAME}/oot3d_native_pica_vulkan_plan.cpp" "${PICA}/oot3d_native_pica_transfer.cpp"
  PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden")
-target_link_options(moon_triaevum_frontend_native PRIVATE -Wl,--gc-sections -Wl,--no-undefined -Wl,-z,max-page-size=16384)
+target_link_options(moon_triaevum_frontend_native PRIVATE -Wl,--gc-sections -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
 target_link_libraries(moon_triaevum_frontend_native PRIVATE three_ds_recomp_runtime SDL2::SDL2 vulkan)
 add_subdirectory("${MOON_ROOT}/static-recomp-work/native-filesystem" filesystem)

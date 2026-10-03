@@ -108,11 +108,13 @@ fn run(args:Vec<String>)->Result<(),String> {
         std::env::set_var("POKEMOON_RENDERER","triaevum");
         std::env::set_var("NEBBY_MOD_SINGLE_SCREEN","0");
         std::env::set_var("ZAKURO_HID_GAMEPLAY_BYPASS","1");
-        std::env::set_var("POKEMOON_FILESYSTEM","native");
+        std::env::set_var("POKEMOON_FILESYSTEM","native-strict");
         std::env::set_var("POKEMOON_NATIVE_FS_ROOT",&saves);
         std::env::set_var("POKEMOON_NATIVE_FS_LIB",format!("{libs}/libctr_native_filesystem.so"));
         std::env::set_var("POKEMOON_TRIAEVUM_FRONTEND_LIB",format!("{libs}/libmoon_triaevum_frontend_native.so"));
         std::env::set_var("TRIAEVUM_DUAL_SCREEN_SCANOUT","1");
+        std::env::set_var("OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING","0");
+        std::env::set_var("TRIAEVUM_NRI_SCANOUT","0");
         std::env::set_var("TRIAEVUM_PICA_RESOLUTION_SCALE",graphics.render_scale.to_string());
         std::env::set_var("SHIP_HOME",&runtime_root);
     }

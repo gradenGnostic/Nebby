@@ -24,8 +24,10 @@ cp "$nebby_root/android/runtime/target/aarch64-linux-android/release/libnebby_an
 cp "$build_root/native/libmoon_triaevum_frontend_native.so" "$stage/"
 cp "$build_root/native/filesystem/libctr_native_filesystem.so" "$stage/"
 cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$stage/"
-sdl_library="$(find "$build_root" -name libSDL2.so -print -quit)"
+sdl_library="$(find "$build_root" -path "$build_root/stage" -prune -o -name libSDL2.so -print -quit)"
 test -n "$sdl_library";cp "$sdl_library" "$stage/"
+# Keep runtime C/JNI exports, but not local debug/symbol tables in the APK.
+"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$stage"/*.so
 sdl_source="$(find "$build_root" -maxdepth 3 -type d -path '*/_deps/sdl2-src' -print -quit)"
 test -n "$sdl_source"
 "$gradle_bin" -p "$nebby_root/android" --no-daemon --max-workers=2 \
