@@ -36,6 +36,8 @@ public final class GameActivity extends SDLActivity {
             else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){held&=~mask;publish();}return true;});row.addView(b);}
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if((e.getSource()&InputDevice.SOURCE_JOYSTICK)!=0){
         float x=e.getAxisValue(MotionEvent.AXIS_X),y=-e.getAxisValue(MotionEvent.AXIS_Y);
+        float hx=e.getAxisValue(MotionEvent.AXIS_HAT_X),hy=e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        held&=~(16|32|64|128);if(hx>.5f)held|=16;if(hx<-.5f)held|=32;if(hy<-.5f)held|=64;if(hy>.5f)held|=128;
         stickX=Math.abs(x)<.15f?0:x;stickY=Math.abs(y)<.15f?0:y;publish();return true;}return super.dispatchGenericMotionEvent(e);}
     private int key(int k){switch(k){case KeyEvent.KEYCODE_BUTTON_A:case KeyEvent.KEYCODE_X:return 1;case KeyEvent.KEYCODE_BUTTON_B:case KeyEvent.KEYCODE_Z:return 2;
         case KeyEvent.KEYCODE_BUTTON_X:case KeyEvent.KEYCODE_S:return 1024;case KeyEvent.KEYCODE_BUTTON_Y:case KeyEvent.KEYCODE_A:return 2048;

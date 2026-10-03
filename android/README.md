@@ -17,8 +17,8 @@ existing installations; override ANDROID_HOME, ANDROID_NDK_HOME, NEBBY_CMAKE,
 NEBBY_GRADLE and POKEMOON_WORKSPACE as needed. NEBBY_BUILD_JOBS defaults to 2.
 
 ABI: arm64-v8a only. minSdk 29 matches the existing TriAevum Android floor;
-targetSdk/compileSdk 34. Vulkan 1.1 loader is required; actual production
-device capabilities are negotiated by TriAevum. Vulkan 1.1 metadata alone does
+targetSdk/compileSdk 34. Vulkan 1.2 loader/device is required by the production
+instance path; actual additional capabilities are negotiated by TriAevum. Version metadata alone does
 not prove a given device can execute every production path.
 
 Install without clearing existing app data:

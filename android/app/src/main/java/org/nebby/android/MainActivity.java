@@ -38,6 +38,9 @@ public final class MainActivity extends Activity {
     private void error(String text){new android.app.AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK",null).show();}
     private void play(JSONObject entry){
         if(!new File(entry.optString("game_path")).isFile()){error("Imported game is missing; import it again.");return;}
+        try {entry.put("last_played",System.currentTimeMillis()/1000);File pending=new File(getFilesDir(),"library.json.pending");
+            Files.write(pending.toPath(),games.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));Files.move(pending.toPath(),libraryFile().toPath(),StandardCopyOption.REPLACE_EXISTING);
+        }catch(Exception ignored){}
         Intent launch=new Intent(this,GameActivity.class);launch.putExtra("game",entry.toString());launch.putExtra("render_scale",getPreferences(0).getInt("render_scale",1));startActivity(launch);
     }
     private void direct(Intent intent){Uri uri=intent.getData();if(uri==null||!"nebby".equals(uri.getScheme())||!"launch".equals(uri.getHost()))return;

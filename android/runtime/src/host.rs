@@ -2,6 +2,7 @@ use std::{ffi::{c_char,c_void,CStr}, sync::atomic::{AtomicBool,AtomicU32,Orderin
 use jni::{JNIEnv,objects::{JClass,JString},sys::{jint,jfloat,jstring}};
 static STOP:AtomicBool=AtomicBool::new(false);
 static PAUSED:AtomicBool=AtomicBool::new(false);
+static SURFACE:AtomicBool=AtomicBool::new(false);
 static BUTTONS:AtomicU32=AtomicU32::new(0);
 static X:AtomicU32=AtomicU32::new(0);
 static Y:AtomicU32=AtomicU32::new(0);
@@ -32,10 +33,22 @@ pub extern "system" fn Java_org_nebby_android_NativeBridge_pause(_:JNIEnv,_:JCla
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_nebby_android_NativeBridge_stop(_:JNIEnv,_:JClass) {STOP.store(true,Ordering::Relaxed);}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_nebby_android_NativeBridge_surface(_:JNIEnv,_:JClass,ready:jint) {SURFACE.store(ready!=0,Ordering::Release);}
+
+fn renderer_call(path:&CStr,name:&CStr){unsafe{
+    let handle=libc::dlopen(path.as_ptr(),libc::RTLD_NOW|libc::RTLD_NOLOAD);
+    if !handle.is_null(){
+        let function=libc::dlsym(handle,name.as_ptr());
+        if !function.is_null(){let callback:unsafe extern "C" fn()=std::mem::transmute(function);callback();}
+        libc::dlclose(handle);
+    }
+}}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn SDL_main(argc:i32,argv:*const *const c_char)->i32 {
     if argc<4||argv.is_null(){return 1;}
+    STOP.store(false,Ordering::Relaxed);
     let args:Vec<String>=(0..argc as usize).map(|i|unsafe{CStr::from_ptr(*argv.add(i)).to_string_lossy().into_owned()}).collect();
     let worker=std::thread::Builder::new().name("Moon runtime".into()).stack_size(8*1024*1024)
         .spawn(move||std::panic::catch_unwind(||run(args)));
@@ -81,21 +94,18 @@ fn run(args:Vec<String>)->Result<(),String> {
         std::ptr::addr_of!(recomp_modules)as *const c_void,recomp_module_count)};
     struct RendererShutdown(std::ffi::CString);
     impl Drop for RendererShutdown {
-        fn drop(&mut self){unsafe{
-            let handle=libc::dlopen(self.0.as_ptr(),libc::RTLD_NOW|libc::RTLD_NOLOAD);
-            if !handle.is_null(){
-                let function=libc::dlsym(handle,c"moon_triaevum_android_shutdown".as_ptr());
-                if !function.is_null(){let shutdown:unsafe extern "C" fn()=std::mem::transmute(function);shutdown();}
-                libc::dlclose(handle);
-            }
-        }}
+        fn drop(&mut self){renderer_call(&self.0,c"moon_triaevum_android_shutdown");}
     }
     let _shutdown=RendererShutdown(std::ffi::CString::new(format!("{libs}/libmoon_triaevum_frontend_native.so")).map_err(|e|e.to_string())?);
     crate::library::identify(std::path::Path::new(&game))?;
     let mut system=crate::open_game(std::path::Path::new(&game),std::path::Path::new(&saves),linked)?;
-    STOP.store(false,Ordering::Relaxed);
+    let mut surface_released=false;
     while !STOP.load(Ordering::Relaxed) {
-        if PAUSED.load(Ordering::Relaxed){std::thread::sleep(Duration::from_millis(20));continue;}
+        if PAUSED.load(Ordering::Relaxed)||!SURFACE.load(Ordering::Acquire){
+            if !surface_released{renderer_call(&_shutdown.0,c"moon_triaevum_android_release_surface");surface_released=true;}
+            std::thread::sleep(Duration::from_millis(20));continue;
+        }
+        surface_released=false;
         let start=Instant::now();
         crate::native_input::update(crate::native_input::PcInputState::new(BUTTONS.load(Ordering::Relaxed),
             f32::from_bits(X.load(Ordering::Relaxed)),f32::from_bits(Y.load(Ordering::Relaxed))));
