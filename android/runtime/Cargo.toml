@@ -1,0 +1,22 @@
+[package]
+name = "nebby-android-runtime"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nebby-core = { path = "../../crates/nebby-core" }
+zakuro-core = { path = "../../../pokemonMoondecomp/tools/external/zakuro/crates/zakuro-core" }
+zakuro-gpu = { path = "../../../pokemonMoondecomp/tools/external/zakuro/crates/zakuro-gpu" }
+log = "0.4"
+zakuro-fs = { path = "../../../pokemonMoondecomp/tools/external/zakuro/crates/zakuro-fs" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+jni = "0.21"
+libc = "0.2"
+android_logger = "0.15"
