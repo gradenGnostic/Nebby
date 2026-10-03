@@ -116,10 +116,16 @@ impl eframe::App for Nebby {
         }
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(250));
-        egui::Panel::bottom("status").resizable(false).show(ui,|ui|{
-            ui.label(RichText::new(&self.status).color(GOLD));
-            ui.label(RichText::new("Static recomp / native controls / original 3DS screens").size(11.).color(LILAC));
-        });
+        egui::Panel::bottom("status")
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.label(RichText::new(&self.status).color(GOLD));
+                ui.label(
+                    RichText::new("Static recomp / native controls / original 3DS screens")
+                        .size(11.)
+                        .color(LILAC),
+                );
+            });
         egui::Panel::left("moon-sidebar")
             .resizable(false)
             .exact_size(215.)

@@ -42,6 +42,10 @@ by this executable, so their checked controls are deliberately locked.
 - `mods/catalog.json`: supported titles/platforms, availability and environment
   bindings. Planned mods are disabled, not fake active patches. Installed trusted
   descriptors can specify non-conflicting runtime environment flags.
+  **Runtime Trace** is a working diagnostic mod. Use **Import mod descriptor**
+  for trusted JSON descriptors with `available: true` and nonempty `environment`.
+  Imports persist in `data/mods/installed.json`; core validation rejects runtime
+  flag conflicts and incompatible title/platform combinations before launch.
 - `data/configs`, `profiles`, `builds`, `shader-caches`, `mods`, `logs`: predictable
   launcher data layout. Existing game builds remain in the authoritative workspace.
 
@@ -66,7 +70,7 @@ game data, translated retail code or save files are included in this repository.
 
 ## Next
 
-Actual mod patch installation, full recomp generation wizard, build variants,
+Binary patch installation, full recomp generation wizard, build variants,
 shader-cache inspection/clear, richer multiple-profile selection and Android UI.
 Existing shader cache behavior remains runtime-owned; Nebby reserves cache metadata
 storage without pretending to override unsupported runtime cache paths.

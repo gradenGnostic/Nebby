@@ -212,4 +212,27 @@ mod tests {
         assert!(d.launch(&p).is_err());
         std::fs::remove_dir_all(d.root).unwrap();
     }
+    #[test]
+    fn imported_mod_is_persistent() {
+        let d = Desktop::new(
+            std::env::temp_dir().join(format!("nebby-mod-test-{}", std::process::id())),
+        )
+        .unwrap();
+        let source = d.root.join("mods/source.json");
+        let m = ModDescriptor {
+            id: "trace-test".into(),
+            name: "Trace".into(),
+            description: "Diagnostics".into(),
+            titles: vec!["0004000000175E00".into()],
+            platforms: vec!["desktop".into()],
+            available: true,
+            environment: std::collections::BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
+        };
+        std::fs::write(&source, serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(d.install_mod(&source).unwrap().id, m.id);
+        let saved: Vec<ModDescriptor> =
+            serde_json::from_slice(&d.read("mods/installed.json").unwrap()).unwrap();
+        assert_eq!(saved[0].environment["RUST_LOG"], "debug");
+        std::fs::remove_dir_all(d.root).unwrap();
+    }
 }

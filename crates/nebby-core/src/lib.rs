@@ -233,4 +233,26 @@ mod tests {
         c.features.insert("input".into(), false);
         assert!(launch_plan(&c, &t, &[]).is_err());
     }
+    #[test]
+    fn installed_binding_is_applied_and_conflicts_rejected() {
+        let t = title();
+        let mut c = Config::new(&t, "/w".into(), "/s".into());
+        let mut m = ModDescriptor {
+            id: "trace".into(),
+            name: "Trace".into(),
+            description: "".into(),
+            titles: vec![t.id.clone()],
+            platforms: vec!["desktop".into()],
+            available: true,
+            environment: BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
+        };
+        c.mods.insert(m.id.clone(), true);
+        assert_eq!(
+            launch_plan(&c, &t, &[m.clone()]).unwrap().environment["RUST_LOG"],
+            "debug"
+        );
+        m.environment
+            .insert("POKEMOON_RENDERER".into(), "other".into());
+        assert!(launch_plan(&c, &t, &[m]).is_err());
+    }
 }
