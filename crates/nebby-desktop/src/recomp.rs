@@ -52,3 +52,15 @@ pub fn worker(args:impl Iterator<Item=String>)->Result<(),String>{
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn failed_worker_persists_actual_error() {
+        let root=std::env::temp_dir().join(format!("nebby-build-error-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let args=[root.clone(),root.join("missing.cxi"),root.join("Cargo.toml"),root.join("tool"),root.join("cache")];
+        let error=super::worker(args.into_iter().map(|p|p.to_string_lossy().into_owned())).unwrap_err();
+        assert_eq!(std::fs::read_to_string(root.join("cache/build-error.txt")).unwrap(),error);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
