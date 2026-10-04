@@ -171,7 +171,12 @@ impl eframe::App for Nebby {
                     self.status = e.to_string();
                     self.job = None;
                 }
-                _ => {}
+                _ => {
+                    if name=="Build"{
+                        let text=log_tail(&self.desktop.root.join("logs/build.log"));
+                        if let Some(stage)=text.lines().rev().find_map(|line|line.strip_prefix("STAGE ")){self.status=format!("Build · {stage}");}
+                    }
+                }
             }
         }
         ui.ctx()
@@ -300,7 +305,9 @@ impl eframe::App for Nebby {
                         .show(&mut cols[0], |ui| {
                             ui.heading("Play & build");
                             ui.label("Static recompilation · independent native runtime");
-                            let ready=self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
+                            let build_state=self.desktop.native_build_state(&self.config,self.title());
+                            ui.label(RichText::new(format!("Build: {build_state:?}")).color(LILAC));
+                            let ready=build_state==nebby_core::library::BuildState::Ready&&self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Begin adventure").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
                             if !ready{ui.small("Import a compatible game and build to play.");}

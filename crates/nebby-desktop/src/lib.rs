@@ -124,6 +124,20 @@ impl Desktop {
     pub fn verify(&self, c: &Config, t: &Title) -> Vec<(String, bool)> {
         [("Runtime",t.executable.as_str()),("Moon data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native FS bridge","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"),("TriAevum bridge","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so")].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect()
     }
+    pub fn native_build_state(&self,c:&Config,t:&Title)->nebby_core::library::BuildState{
+        use nebby_core::library::BuildState;
+        if !Path::new(&join(&c.workspace,&t.input)).is_file(){return BuildState::NotImported;}
+        let executable=PathBuf::from(join(&c.workspace,&t.executable));
+        let Ok(built)=executable.metadata().and_then(|m|m.modified()) else{return BuildState::NeedsBuild;};
+        let source=PathBuf::from(join(&c.workspace,&t.build_manifest));
+        fn newer(path:&Path,built:std::time::SystemTime)->bool{
+            if path.is_dir(){return fs::read_dir(path).is_ok_and(|entries|entries.filter_map(Result::ok).any(|entry|entry.file_name()!="target"&&newer(&entry.path(),built)));}
+            if !matches!(path.extension().and_then(|s|s.to_str()),Some("rs"|"toml"|"c"|"h")){return false;}
+            path.metadata().and_then(|m|m.modified()).is_ok_and(|time|time>built)
+        }
+        let sources=source.parent().and_then(Path::parent).unwrap_or(&source);
+        if newer(sources,built){BuildState::Outdated}else{BuildState::Ready}
+    }
     pub fn open_folder(&self, path: &Path) -> Result<(), String> {
         fs::create_dir_all(path).map_err(|e| e.to_string())?;
         Command::new(if cfg!(target_os = "macos") {

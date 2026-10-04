@@ -16,3 +16,5 @@ The native renderer/game executable are not relicensed MIT by the launcher. Conv
 Public repository/releases exclude ROMs, keys, firmware, generated recompilation C, game archives/assets, console identities and user saves. Users provide their own compatible dumps and generate game code locally. The earlier private personal-transfer ZIP is not a public release artifact.
 
 Legacy branding permission is unresolved (assets/ATTRIBUTION.md). Exclude or replace it before public distribution unless rights/provenance are established.
+
+Current UI uses original procedural cosmic branding. Legacy bitmaps are ignored/untracked and preserved locally, not public assets. The local 3dsrecomp checkout declares MIT in Cargo.toml but lacks tracked LICENSE/COPYING text; see licenses/3dsrecomp/NOTICE.md. Resolve missing upstream notice text before public binary distribution. No public binary release is claimed by the source-only audit.

@@ -22,7 +22,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         run(tool,&["analyze".into(),input.to_string_lossy().into_owned()],workspace)?;
         std::fs::write(&analysis_stamp,&identity).map_err(|e|e.to_string())?;
     }else{println!("STAGE Analysis cache current");}
-    let generated=workspace.join("static-recomp-work/native-input/pokemoon-recomp-native");
+    let generated=std::env::var_os("NEBBY_RECOMP_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join("static-recomp-work/native-input/pokemoon-recomp-native"));
     let archive=generated.join("code/librecomp.a");
     if !archive.is_file(){
         println!("STAGE Generating recompilation");
@@ -33,6 +33,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     if !manifest.is_file(){return Err("Native runtime build project missing".into());}
     println!("STAGE Building native runtime");
     let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
+        .env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
         .env("CARGO_TARGET_DIR",workspace.join("static-recomp-work/native-renderer/moon-target")).current_dir(workspace).status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
     if !status.success(){return Err("Native build failed; view build log".into());}
     println!("STAGE Finalizing");
