@@ -1,0 +1,18 @@
+# Third-party licenses and release scope
+
+Nebby's original launcher is MIT (LICENSE). This does not relicense games, character art, runtime donors or linked dependencies.
+
+| Component | Source license declaration | Obligations to preserve |
+| --- | --- | --- |
+| fearkov/3dsrecomp | MIT | LICENSE and copyright notices |
+| fearkov/zakuro | MIT | LICENSE and source notices; explicit experimental backend only |
+| coccofresco/TriAevum | GPL-3.0-or-later, mixed provenance | LICENSE, LICENSE_SCOPE.md, LICENSES and source-file notices |
+| Azahar-derived TriAevum portions | GPL-2.0-or-later | Original donor notices; see TriAevum's combined-product license scope |
+| NRI | MIT | TriAevum LICENSES/NRI-MIT.txt and copyrights |
+| Rust dependencies | Per-package licenses | Audit locked metadata and preserve required notices per release |
+
+The native renderer/game executable are not relicensed MIT by the launcher. Conveying GPL-covered binaries requires corresponding source and applicable license obligations. A link to unmodified upstream does not replace sources of local modifications. Record exact donor commits and ship notices/sources with releases. These are recorded source declarations, not a legal opinion.
+
+Public repository/releases exclude ROMs, keys, firmware, generated recompilation C, game archives/assets, console identities and user saves. Users provide their own compatible dumps and generate game code locally. The earlier private personal-transfer ZIP is not a public release artifact.
+
+Legacy branding permission is unresolved (assets/ATTRIBUTION.md). Exclude or replace it before public distribution unless rights/provenance are established.

@@ -57,4 +57,28 @@ pub fn inspect(path:&Path)->Result<ImportedGame,String>{
 #[cfg(test)]mod tests{
     use super::*;
     #[test]fn absent_dump_is_an_error(){assert!(inspect(Path::new("/missing/nebby-game.cxi")).is_err());}
+    #[test]fn synthetic_experimental_import_and_truncation(){
+        let directory=std::env::temp_dir().join(format!("nebby-import-fixture-{}",std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path=directory.join("not-a-game-name.bin");
+        let mut bytes=vec![0u8;4096];
+        bytes[0x100..0x104].copy_from_slice(b"NCCH");
+        bytes[0x104..0x108].copy_from_slice(&8u32.to_le_bytes());
+        bytes[0x118..0x120].copy_from_slice(&0x0004000000164800u64.to_le_bytes());
+        bytes[0x18f]=4;
+        bytes[0x1a0..0x1a4].copy_from_slice(&3u32.to_le_bytes());
+        bytes[0x1a4..0x1a8].copy_from_slice(&2u32.to_le_bytes());
+        bytes[0x1b0..0x1b4].copy_from_slice(&5u32.to_le_bytes());
+        bytes[0x1b4..0x1b8].copy_from_slice(&3u32.to_le_bytes());
+        bytes[0x600..0x608].copy_from_slice(b".code\0\0\0");
+        bytes[0x60c..0x610].copy_from_slice(&16u32.to_le_bytes());
+        std::fs::write(&path,&bytes).unwrap();
+        let game=inspect(&path).unwrap();
+        assert_eq!(game.title_id,"0004000000164800");
+        assert_eq!(catalog().into_iter().find(|t|t.title_id==game.title_id).unwrap().backend,RuntimeBackend::Zakuro);
+        std::fs::write(&path,&bytes[..1024]).unwrap();
+        assert!(inspect(&path).unwrap_err().contains("truncated"));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&directory).unwrap();
+    }
 }

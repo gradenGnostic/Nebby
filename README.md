@@ -1,12 +1,33 @@
 # Nebby
 
-A small cosmos for Pokémon 3DS native recompilation. Linux-first Rust desktop
-launcher with egui/eframe (OpenGL app shell; the game still uses NRI/Vulkan).
+A game library, recompiler frontend and mod manager for Nintendo 3DS Pokémon.
+Linux-first Rust desktop launcher using egui/eframe; native Moon uses NRI/Vulkan.
+
+## Support policy
+
+- Native: Pokémon Moon EUR base v1.0 only. Normal Play uses the independent
+  native CTR runtime, native filesystem/input/audio and TriAevum renderer.
+  Native failures are reported; no automatic Zakuro fallback.
+- Experimental / Zakuro only: Pokémon Sun, Ultra Sun, Ultra Moon, X, Y,
+  Omega Ruby and Alpha Sapphire. These are not native-supported games.
+  No experimental retail dump has been launch-tested in this redesign yet.
+
+Import your own decrypted compatible CXI/NCSD dump using Import game.
+Identity comes from NCCH metadata and executable hash, not filenames.
+Imports and keyboard mappings persist per title. Build / Update Recomp invokes
+managed 3dsrecomp analysis/generation and the independent native build without
+blocking the UI. View log exposes details. Existing generated Moon archives and
+Cargo incremental builds are reused. Clean-machine packaging and fresh-generation
+validation remain in development.
+
+No ROMs, keys, firmware, generated retail code or saves are distributed by the
+public project. Supply your own game data. See THIRD_PARTY_NOTICES.md and
+assets/ATTRIBUTION.md before preparing a public release.
 
 ## Run
 
 ```sh
-cd ~/Downloads/nebby
+cd nebby
 cargo run -p nebby-ui
 # Headless diagnostics / exact command plan / real actions:
 cargo run -p nebby-cli -- status
@@ -20,9 +41,9 @@ sibling `pokemonMoondecomp`. `NEBBY_DATA_DIR` overrides local `data/`.
 No existing game saves are imported, rewritten or deleted. To use an existing
 native profile, select its **root** (the directory containing `savedata/` and
 `secure-values/`), not the `main` file. Default is an isolated fresh Nebby profile.
-Compatibility filesystem mode uses Zakuro's separate storage; it does not migrate
-native saves. Audio is muted. Native input and compatibility services are required
-by this executable, so their checked controls are deliberately locked.
+Moon native saves are separate from Zakuro storage. Native DSP and host PCM
+output are active; audio may stutter on weak hardware. Native input and services
+are required by the independent Moon executable.
 
 ## Structure
 

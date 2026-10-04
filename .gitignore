@@ -3,4 +3,15 @@
 /builds/
 /profiles/
 /evidence/
-
+/dist/
+/runtimes/
+/tools/3dsrecomp/
+*.cxi
+*.3ds
+*.cci
+*.cia
+*.a
+*.so
+*.apk
+*.zip
+*.keys
