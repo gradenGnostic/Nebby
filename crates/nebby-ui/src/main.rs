@@ -47,6 +47,7 @@ struct Nebby {
     selected: String,
     log_open: bool,
     log_category: String,
+    settings_open: bool,
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
@@ -106,6 +107,7 @@ impl Nebby {
             selected,
             log_open:false,
             log_category:"launch".into(),
+            settings_open:false,
         })
     }
     fn title(&self) -> &Title {
@@ -234,10 +236,7 @@ impl eframe::App for Nebby {
                     }
                 }
                 ui.add_space(20.);
-                ui.label("PROFILE");
-                if ui.text_edit_singleline(&mut self.config.profile).changed() {
-                    self.dirty = true;
-                }
+                if ui.button("⚙ Settings").clicked(){self.settings_open=true;}
                 ui.add_space(22.);
                 ui.label(RichText::new("ALOLA / AFTER DARK").size(11.).color(GOLD));
                 ui.label("Desktop • Linux\nAndroid core ready");
@@ -392,36 +391,6 @@ impl eframe::App for Nebby {
                             );
                         }
                         ui.add_space(6.);
-                        ui.label("Project workspace");
-                        ui.horizontal(|ui| {
-                            if ui
-                                .text_edit_singleline(&mut self.config.workspace)
-                                .changed()
-                            {
-                                self.dirty = true;
-                            }
-                            if ui.button("Browse…").clicked() {
-                                if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                                    self.config.workspace = p.to_string_lossy().into_owned();
-                                    self.dirty = true;
-                                }
-                            }
-                        });
-                        ui.label("Save profile (existing saves are never imported automatically)");
-                        ui.horizontal(|ui| {
-                            if ui
-                                .text_edit_singleline(&mut self.config.save_root)
-                                .changed()
-                            {
-                                self.dirty = true;
-                            }
-                            if ui.button("Choose…").clicked() {
-                                if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                                    self.config.save_root = p.to_string_lossy().into_owned();
-                                    self.dirty = true;
-                                }
-                            }
-                        });
                         ui.horizontal(|ui| {
                             if ui.button("Builds").clicked() {
                                 self.folder(PathBuf::from(join(
@@ -438,6 +407,32 @@ impl eframe::App for Nebby {
                         });
                     });
             });
+        });
+        egui::Window::new("Settings").open(&mut self.settings_open).default_width(560.).show(ui.ctx(),|ui|{
+            ui.label("Profile");
+            self.dirty |= ui.text_edit_singleline(&mut self.config.profile).changed();
+            ui.add_space(8.);
+            ui.label("Native SDK / build workspace");
+            ui.horizontal(|ui|{
+                self.dirty |= ui.text_edit_singleline(&mut self.config.workspace).changed();
+                if ui.button("Browse…").clicked(){
+                    if let Some(path)=rfd::FileDialog::new().pick_folder(){
+                        self.config.workspace=path.to_string_lossy().into_owned();self.dirty=true;
+                    }
+                }
+            });
+            ui.label("Save directory · existing saves are never imported automatically");
+            ui.horizontal(|ui|{
+                self.dirty |= ui.text_edit_singleline(&mut self.config.save_root).changed();
+                if ui.button("Choose…").clicked(){
+                    if let Some(path)=rfd::FileDialog::new().pick_folder(){
+                        self.config.save_root=path.to_string_lossy().into_owned();self.dirty=true;
+                    }
+                }
+            });
+            ui.add_space(8.);
+            ui.label(format!("Library and launcher storage: {}",self.desktop.root.display()));
+            ui.label("Native build cache is stored in the selected SDK workspace.");
         });
         if self.dirty {
             match self.desktop.save(&self.config) {
