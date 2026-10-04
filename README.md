@@ -24,6 +24,8 @@ No ROMs, keys, firmware, generated retail code or saves are distributed by the
 public project. Supply your own game data. See THIRD_PARTY_NOTICES.md and
 assets/ATTRIBUTION.md before preparing a public release.
 
+![Real Nebby library UI](docs/screenshots/library.png)
+
 ## Run
 
 ```sh
