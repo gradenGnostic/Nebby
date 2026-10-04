@@ -122,7 +122,10 @@ impl Desktop {
             .map_err(|e| e.to_string())
     }
     pub fn verify(&self, c: &Config, t: &Title) -> Vec<(String, bool)> {
-        [("Runtime",t.executable.as_str()),("Moon data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native FS bridge","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"),("TriAevum bridge","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so")].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect()
+        let runtime_ready = self.native_build_state(c, t) == nebby_core::library::BuildState::Ready;
+        let mut checks: Vec<(String, bool)> = [("Game data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native filesystem library","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"),("Renderer library","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"),("Native GSP library","static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect();
+        checks.insert(1, ("Native runtime build (includes audio and input)".into(), runtime_ready));
+        checks
     }
     pub fn native_build_state(&self,c:&Config,t:&Title)->nebby_core::library::BuildState{
         use nebby_core::library::BuildState;
