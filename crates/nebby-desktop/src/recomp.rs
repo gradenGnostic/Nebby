@@ -43,6 +43,23 @@ fn override_hash(root:&Path)->Result<String,String>{
     for file in files{hash.update(file.strip_prefix(root).unwrap().to_string_lossy().as_bytes());hash.update([0]);hash.update(file_hash(&file)?.as_bytes());}
     Ok(format!("{:x}",hash.finalize()))
 }
+fn sdk_source_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    if !root.is_dir() { return Ok(()); }
+    files.push(root.to_owned()); // Directory timestamps detect additions/removals.
+    for entry in std::fs::read_dir(root).map_err(|e|e.to_string())? {
+        let entry = entry.map_err(|e|e.to_string())?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || name.starts_with("build") || matches!(name.as_ref(), "target" | "evidence" | "node_modules") { continue; }
+        let kind = entry.file_type().map_err(|e|e.to_string())?;
+        if kind.is_symlink() { continue; }
+        if kind.is_dir() { sdk_source_files(&entry.path(), files)?; }
+        else if name == "CMakeLists.txt" || matches!(entry.path().extension().and_then(|s|s.to_str()), Some("c" | "cpp" | "cc" | "h" | "hpp" | "cmake" | "glsl" | "vert" | "frag")) {
+            files.push(entry.path());
+        }
+    }
+    Ok(())
+}
 fn current_archive(generated:&Path,identity:&str)->bool{
     std::fs::read(generated.join("nebby-recomp.json")).ok().and_then(|bytes|serde_json::from_slice::<RecompStamp>(&bytes).ok()).is_some_and(|stamp|stamp.identity==identity&&file_hash(&generated.join("code/librecomp.a")).is_ok_and(|hash|hash==stamp.archive_sha256))
 }
@@ -122,6 +139,9 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     println!("STAGE Finalizing");
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
     artifacts.extend(override_files(&overrides)?);
+    for relative in ["static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
+        sdk_source_files(&workspace.join(relative), &mut artifacts)?;
+    }
     for relative in ["static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"]{
         let path=workspace.join(relative);if path.is_file(){artifacts.push(path);}
     }
@@ -144,6 +164,20 @@ pub fn worker(args:impl Iterator<Item=String>)->Result<(),String>{
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sdk_snapshot_tracks_source_but_not_build_outputs() {
+        let root=std::env::temp_dir().join(format!("nebby-sdk-snapshot-{}",std::process::id()));
+        std::fs::create_dir_all(root.join("build-cache")).unwrap();
+        std::fs::write(root.join("bridge.cpp"), b"source").unwrap();
+        std::fs::write(root.join("build-cache/output.cpp"), b"generated").unwrap();
+        let mut files=Vec::new();super::sdk_source_files(&root,&mut files).unwrap();
+        assert!(files.contains(&root.join("bridge.cpp")));
+        assert!(!files.contains(&root.join("build-cache/output.cpp")));
+        let snapshot=super::ArtifactSnapshot::capture(root.join("bridge.cpp")).unwrap();
+        std::fs::write(root.join("bridge.cpp"),b"changed source").unwrap();
+        assert!(snapshot.changed());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn artifact_changes_mark_recorded_build_outdated(){
         let root=std::env::temp_dir().join(format!("nebby-artifact-state-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
