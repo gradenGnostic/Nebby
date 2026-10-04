@@ -31,6 +31,8 @@ pub struct Title {
     pub executable: String,
     pub input: String,
     pub build_manifest: String,
+    #[serde(default)]
+    pub native_profile: Option<String>,
     pub features: Vec<Feature>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -160,18 +162,13 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
             env.insert(k.clone(), v.clone());
         }
     }
+    let arguments=if let Some(profile)=&t.native_profile{
+        if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Moon native runtime requires native renderer and filesystem".into());}
+        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")]
+    }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),"1".into(),"--scale".into(),"1".into(),"--mute".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
         executable: join(&c.workspace, &t.executable),
-        arguments: vec![
-            "--rasterizer".into(),
-            "hardware".into(),
-            "--resolution".into(),
-            "1".into(),
-            "--scale".into(),
-            "1".into(),
-            "--mute".into(),
-            join(&c.workspace, &t.input),
-        ],
+        arguments,
         environment: env,
         working_directory: c.workspace.clone(),
     })
