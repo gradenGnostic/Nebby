@@ -2,12 +2,12 @@
 set -euo pipefail
 nebby_root="$(cd "$(dirname "$0")/.." && pwd)"
 moon_root="${POKEMOON_WORKSPACE:-$(dirname "$nebby_root")/pokemonMoondecomp}"
-export ANDROID_HOME="${ANDROID_HOME:-/home/granddijay/android-sdk}"
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.2.12479018}"
 export CC_aarch64_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
 cmake_bin="${NEBBY_CMAKE:-$moon_root/static-recomp-work/native-renderer/build-tools/bin/cmake}"
-gradle_bin="${NEBBY_GRADLE:-/home/granddijay/.gradle/wrapper/dists/gradle-8.10.2-all/7iv73wktx1xtkvlq19urqw1wm/gradle-8.10.2/bin/gradle}"
+gradle_bin="${NEBBY_GRADLE:-gradle}"
 build_root="$nebby_root/android/build"
 mkdir -p "$build_root/logs" "$build_root/stage/arm64-v8a"
 bash "$nebby_root/android/build-recomp.sh" > "$build_root/logs/recomp.log" 2>&1

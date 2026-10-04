@@ -15,3 +15,5 @@
 *.apk
 *.zip
 *.keys
+/assets/nebby.png
+/assets/nebby-original.jpg

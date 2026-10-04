@@ -4,6 +4,36 @@ use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
+fn brand_pixels()->Vec<u8>{
+    let mut rgba=vec![0;128*128*4];
+    for y in 0..128{for x in 0..128{
+        let dx=x as f32-64.;let dy=y as f32-64.;
+        let moon=dx*dx+dy*dy<43.*43. && (dx+18.)*(dx+18.)+(dy+12.)*(dy+12.)>37.*37.;
+        let star=[(20,24),(101,16),(110,105),(24,99)].iter().any(|(sx,sy)|((x as i32-sx).abs()<=1&&(y as i32-sy).abs()<=4)||((x as i32-sx).abs()<=4&&(y as i32-sy).abs()<=1));
+        let color=if moon{[173,171,249,255]}else if star{[125,225,243,255]}else{[0,0,0,0]};
+        rgba[(y*128+x)*4..(y*128+x)*4+4].copy_from_slice(&color);
+    }}rgba
+}
+fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool){
+    let (rect,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),200.),egui::Sense::hover());
+    let p=ui.painter();
+    p.rect_filled(rect,14.,Color32::from_rgb(17,23,51));
+    for i in 0..72{
+        let x=rect.left()+((i*137+23)%997)as f32/997.*rect.width();
+        let y=rect.top()+((i*67+11)%193)as f32/193.*rect.height();
+        p.circle_filled(egui::pos2(x,y),if i%9==0{1.5}else{0.7},Color32::from_rgba_unmultiplied(130,168,235,if i%9==0{180}else{60}));
+    }
+    if rect.width()>540.{
+        let center=egui::pos2(rect.right()-98.,rect.top()+92.);
+        p.circle_filled(center,61.,Color32::from_rgb(159,180,242));
+        p.circle_filled(center+egui::vec2(-19.,-12.),52.,Color32::from_rgb(17,23,51));
+    }
+    let left=rect.left()+24.;
+    p.text(egui::pos2(left,rect.top()+27.),egui::Align2::LEFT_TOP,"N E B B Y   /   L I B R A R Y",egui::FontId::proportional(12.),LILAC);
+    p.text(egui::pos2(left,rect.top()+57.),egui::Align2::LEFT_TOP,name,egui::FontId::proportional(if rect.width()>700.{42.}else{30.}),Color32::from_rgb(232,237,255));
+    p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,if native{"EUR / v1.0    ·    NATIVE"}else{"EXPERIMENTAL    ·    ZAKURO ONLY"},egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
+    p.text(egui::pos2(left,rect.top()+156.),egui::Align2::LEFT_TOP,"Your journey, recompiled.",egui::FontId::proportional(16.),LILAC);
+}
 struct Nebby {
     desktop: Desktop,
     titles: Vec<Title>,
@@ -13,6 +43,10 @@ struct Nebby {
     status: String,
     job: Option<(Child, String)>,
     dirty: bool,
+    library: nebby_core::library::Library,
+    selected: String,
+    log_open: bool,
+    log_category: String,
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
@@ -29,7 +63,7 @@ impl Nebby {
         style.spacing.button_padding = egui::vec2(18., 10.);
         cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
         let desktop = Desktop::new(default_root())?;
-        let (titles, mods) = manifests()?;
+        let (mut titles, mods) = manifests()?;
         let config = if desktop.root.join("configs/settings.json").exists() {
             desktop.load()?
         } else {
@@ -45,13 +79,18 @@ impl Nebby {
             desktop.save(&c)?;
             c
         };
-        let image = image::load_from_memory(include_bytes!("../../../assets/nebby.png"))
-            .map_err(|e| e.to_string())?
-            .to_rgba8();
-        let size = [image.width() as usize, image.height() as usize];
+        let mut library=desktop.load_library()?;
+        for title in &mut titles {
+            if let Some(game)=library.games.get(&title.id){title.input=game.content_path.clone();}
+            else if let Ok(game)=nebby_desktop::import::inspect(std::path::Path::new(&join(&config.workspace,&title.input))){library.games.insert(game.title_id.clone(),game);}
+        }
+        desktop.save_library(&library)?;
+        let selected=config.title.clone();
+        let image=brand_pixels();
+        let size=[128,128];
         let icon = cc.egui_ctx.load_texture(
             "Nebby",
-            egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
+            egui::ColorImage::from_rgba_unmultiplied(size, &image),
             egui::TextureOptions::LINEAR,
         );
         Ok(Self {
@@ -63,6 +102,10 @@ impl Nebby {
             status: "Ready for your next adventure.".into(),
             job: None,
             dirty: false,
+            library,
+            selected,
+            log_open:false,
+            log_category:"launch".into(),
         })
     }
     fn title(&self) -> &Title {
@@ -71,12 +114,29 @@ impl Nebby {
             .find(|t| t.id == self.config.title)
             .unwrap_or(&self.titles[0])
     }
+    fn import_game(&mut self){
+        if let Some(path)=rfd::FileDialog::new().add_filter("Decrypted 3DS games",&["cxi","3ds","cci"]).pick_file(){
+            match nebby_desktop::import::inspect(&path){
+                Ok(game)=>{
+                    self.selected=game.title_id.clone();
+                    if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.title=title.id.clone();self.dirty=true;}
+                    self.library.games.insert(game.title_id.clone(),game);
+                    self.status=match self.desktop.save_library(&self.library){Ok(())=>"Game imported.".into(),Err(e)=>e};
+                },Err(error)=>self.status=error,
+            }
+        }
+    }
     fn start(&mut self, build: bool) {
         if self.job.is_some() {
             return;
         }
         let result = if build {
-            self.desktop.build(&build_plan(&self.config, self.title()))
+            let plan=CommandPlan{
+                executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+                arguments:vec!["--build-worker".into(),self.config.workspace.clone(),join(&self.config.workspace,&self.title().input),join(&self.config.workspace,&self.title().build_manifest),managed_tool("3dsrecomp",std::path::Path::new(&self.config.workspace)).to_string_lossy().into_owned(),self.desktop.root.join("builds").join(&self.config.title).to_string_lossy().into_owned()],
+                environment:Default::default(),unset_environment:vec![],working_directory:self.config.workspace.clone(),
+            };
+            self.desktop.build(&plan)
         } else {
             launch_plan(&self.config, self.title(), &self.mods)
                 .and_then(|p| self.desktop.launch(&p))
@@ -116,9 +176,18 @@ impl eframe::App for Nebby {
         }
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(250));
+        if self.log_open{
+            egui::Window::new("Logs").open(&mut self.log_open).default_size([800.,450.]).show(ui.ctx(),|ui|{
+                ui.horizontal(|ui|{for category in ["launch","build"]{ui.selectable_value(&mut self.log_category,category.into(),if category=="launch"{"Runtime / Zakuro"}else{"Recomp / Build"});}});
+                let path=self.desktop.root.join("logs").join(format!("{}.log",self.log_category));
+                let text=log_tail(&path);
+                egui::ScrollArea::both().stick_to_bottom(true).show(ui,|ui|{ui.label(RichText::new(text).monospace());});
+            });
+        }
         egui::Panel::bottom("status")
             .resizable(false)
             .show(ui, |ui| {
+                if ui.button("View log").clicked(){self.log_open=true;}
                 ui.label(RichText::new(&self.status).color(GOLD));
                 ui.label(
                     RichText::new("Static recomp / native controls / original 3DS screens")
@@ -130,31 +199,33 @@ impl eframe::App for Nebby {
             .resizable(false)
             .exact_size(215.)
             .show(ui, |ui| {
-                ui.add_space(24.);
+                ui.spacing_mut().item_spacing=egui::vec2(8.,5.);
+                ui.spacing_mut().button_padding=egui::vec2(10.,6.);
+                egui::ScrollArea::vertical().id_salt("library-sidebar-scroll").show(ui,|ui|{
+                ui.add_space(12.);
                 ui.vertical_centered(|ui| {
-                    ui.image((self.icon.id(), egui::vec2(128., 120.)));
+                    ui.image((self.icon.id(), egui::vec2(76., 72.)));
                     ui.label(RichText::new("NEBBY").size(32.).color(LILAC).strong());
                     ui.label(
-                        RichText::new("A little cosmos.\nA whole adventure.")
+                        RichText::new("Your journey, recompiled.")
                             .color(GOLD)
                             .size(14.),
                     );
                 });
-                ui.add_space(28.);
+                ui.add_space(14.);
                 ui.separator();
-                ui.label(RichText::new("YOUR COLLECTION").size(11.).color(LILAC));
-                for t in &self.titles {
-                    if ui
-                        .selectable_label(self.config.title == t.id, &t.name)
-                        .clicked()
-                    {
-                        self.config.title = t.id.clone();
-                        self.config.features = t
-                            .features
-                            .iter()
-                            .map(|f| (f.id.clone(), f.default))
-                            .collect();
-                        self.dirty = true;
+                ui.label(RichText::new("LIBRARY").size(11.).color(LILAC));
+                for backend in [nebby_core::library::RuntimeBackend::NativeRecomp,nebby_core::library::RuntimeBackend::Zakuro]{
+                    ui.add_space(12.);
+                    ui.label(RichText::new(if backend==nebby_core::library::RuntimeBackend::NativeRecomp{"NATIVE"}else{"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
+                    for t in nebby_core::library::catalog().into_iter().filter(|t|t.backend==backend){
+                        let imported=self.library.games.contains_key(&t.title_id);
+                        let color=if imported{Color32::from_rgb(234,229,246)}else{Color32::from_rgb(142,141,165)};
+                        if ui.selectable_label(self.selected==t.title_id,RichText::new(&t.name).color(color)).clicked(){
+                            self.selected=t.title_id.clone();
+                            if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.title=native.id.clone();self.config.features=native.features.iter().map(|f|(f.id.clone(),f.default)).collect();self.dirty=true;}
+                        }
+                        if !imported{ui.label(RichText::new("Not imported").size(10.).color(Color32::from_rgb(116,115,139)));}
                     }
                 }
                 ui.add_space(20.);
@@ -165,60 +236,76 @@ impl eframe::App for Nebby {
                 ui.add_space(22.);
                 ui.label(RichText::new("ALOLA / AFTER DARK").size(11.).color(GOLD));
                 ui.label("Desktop • Linux\nAndroid core ready");
+                });
             });
         egui::CentralPanel::default().show(ui, |ui| {
+            let selected=nebby_core::library::catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
+            if selected.backend==nebby_core::library::RuntimeBackend::Zakuro{
+                ui.add_space(26.);
+                cosmic_hero(ui,&selected.name,false);
+                ui.add_space(16.);
+                ui.label("Native recompilation support is not available for this title yet.");
+                if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
+                if let Some(game)=self.library.games.get(&self.selected).cloned(){
+                    ui.label(format!("{} / {}",game.region,game.revision));
+                    let runtime=managed_tool("zakuro",std::path::Path::new(&self.config.workspace)).to_string_lossy().into_owned();
+                    let ready=std::path::Path::new(&runtime).is_file();
+                    if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new("Play experimentally")).clicked(){
+                        let plan=CommandPlan{executable:runtime,arguments:vec![game.content_path],environment:Default::default(),unset_environment:vec![],working_directory:self.desktop.root.to_string_lossy().into_owned()};
+                        match self.desktop.launch(&plan){Ok(child)=>self.job=Some((child,"Zakuro".into())),Err(e)=>self.status=e}
+                    }
+                    if !ready{ui.label("MISSING · Managed Zakuro runtime");}
+                }
+                return;
+            }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.add_space(18.);
-                ui.horizontal(|ui| {
-                    ui.heading(RichText::new(&self.title().name).size(30.));
-                    ui.label(
-                        RichText::new(format!(
-                            "{}  /  v{}",
-                            self.title().region,
-                            self.title().revision
-                        ))
-                        .color(GOLD),
-                    );
-                });
-                ui.label(
-                    RichText::new("Your journey, recompiled.")
-                        .size(17.)
-                        .color(LILAC),
-                );
+                cosmic_hero(ui,&self.title().name,true);
                 ui.add_space(12.);
+                if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
                 ui.separator();
                 ui.columns(2, |cols| {
-                    egui::Frame::group(cols[0].style())
-                        .corner_radius(12)
-                        .fill(Color32::from_rgb(27, 25, 46))
-                        .inner_margin(16.)
-                        .show(&mut cols[0], |ui| {
-                            ui.heading("Runtime");
-                            ui.label("Choose the path into Alola.");
-                            let features = self.title().features.clone();
-                            for f in features {
-                                let mut enabled = self.config.enabled(&f.id);
-                                let r = ui.add_enabled(
-                                    f.available && f.configurable,
-                                    egui::Checkbox::new(&mut enabled, &f.name),
-                                );
-                                if r.changed() {
-                                    self.config.features.insert(f.id.clone(), enabled);
-                                    self.dirty = true;
-                                }
-                                ui.label(
-                                    RichText::new(&f.description)
-                                        .size(11.)
-                                        .color(Color32::from_rgb(159, 153, 180)),
-                                );
-                            }
-                        });
                     egui::Frame::group(cols[1].style())
                         .corner_radius(12)
                         .fill(Color32::from_rgb(27, 25, 46))
                         .inner_margin(16.)
                         .show(&mut cols[1], |ui| {
-                            ui.heading("Mod constellation");
+                            ui.heading("Graphics & display");
+                            ui.label("Native PICA · NRI / Vulkan");
+                            egui::ComboBox::from_id_salt("render_resolution")
+                                .selected_text(format!("Render resolution: {}×",self.config.graphics.render_scale))
+                                .show_ui(ui,|ui|{
+                                    for scale in 1..=4{
+                                        if ui.selectable_value(&mut self.config.graphics.render_scale,scale,format!("{scale}× native")).changed(){self.dirty=true;}
+                                    }
+                                });
+                            egui::ComboBox::from_id_salt("native_window_resolution")
+                                .selected_text(format!("Window: {}×{}",self.config.graphics.window_width,self.config.graphics.window_height))
+                                .show_ui(ui,|ui|{
+                                    for (w,h) in [(960,540),(1280,720),(1600,900),(1920,1080)]{
+                                        let selected=self.config.graphics.window_width==w&&self.config.graphics.window_height==h;
+                                        if ui.selectable_label(selected,format!("{w}×{h}")).clicked(){self.config.graphics.window_width=w;self.config.graphics.window_height=h;self.dirty=true;}
+                                    }
+                                });
+                            ui.small("Applies on next launch. Higher render resolution costs GPU performance.");
+                            ui.add_space(10.);
+                            ui.label(RichText::new("Runtime · Native").color(LILAC));
+                            ui.label("Recommended / Default");
+                            ui.small("Independent CTR runtime. No automatic Zakuro fallback.");
+                        });
+                    egui::Frame::group(cols[0].style())
+                        .corner_radius(12)
+                        .fill(Color32::from_rgb(27, 25, 46))
+                        .inner_margin(16.)
+                        .show(&mut cols[0], |ui| {
+                            ui.heading("Play & build");
+                            ui.label("Static recompilation · independent native runtime");
+                            let ready=self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
+                            if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Begin adventure").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
+                            if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
+                            if !ready{ui.small("Import a compatible game and build to play.");}
+                            ui.add_space(12.);
+                            egui::CollapsingHeader::new("Mods").show(ui,|ui|{
                             if ui.button("Import mod descriptor…").clicked() {
                                 if let Some(p) = rfd::FileDialog::new()
                                     .add_filter("Nebby mod", &["json"])
@@ -258,38 +345,25 @@ impl eframe::App for Nebby {
                                         .color(Color32::from_rgb(159, 153, 180)),
                                 );
                             }
+                            });
                         });
                 });
                 ui.add_space(14.);
-                ui.horizontal(|ui| {
-                    let ready = self
-                        .desktop
-                        .verify(&self.config, self.title())
-                        .iter()
-                        .all(|(_, ok)| *ok);
-                    if ui
-                        .add_enabled(
-                            self.job.is_none() && ready,
-                            egui::Button::new(
-                                RichText::new("▶  Begin adventure").size(18.).color(GOLD),
-                            )
-                            .fill(Color32::from_rgb(69, 43, 111)),
-                        )
-                        .clicked()
-                    {
-                        self.start(false);
-                    }
-                    if ui
-                        .add_enabled(
-                            self.job.is_none(),
-                            egui::Button::new("Build / Update Recomp"),
-                        )
-                        .clicked()
-                    {
-                        self.start(true);
-                    }
-                });
                 ui.add_space(12.);
+                egui::CollapsingHeader::new("Keyboard controls — selected game").show(ui,|ui|{
+                    let title_id=self.config.title.clone();
+                    let bindings=self.config.keybinds.entry(title_id.clone()).or_insert_with(default_keybinds);
+                    ui.add_enabled_ui(self.job.is_none(),|ui|{
+                        egui::Grid::new("game-keybind-grid").num_columns(2).show(ui,|ui|{
+                            for(action,key)in bindings.iter_mut(){
+                                ui.label(action.replace('_'," "));
+                                egui::ComboBox::from_id_salt((&title_id,action)).selected_text(key.as_str()).show_ui(ui,|ui|{for candidate in keyboard_keys(){if ui.selectable_value(key,(*candidate).into(),*candidate).changed(){self.dirty=true;}}});
+                                ui.end_row();
+                            }
+                        });
+                        if ui.button("Reset keyboard defaults").clicked(){*bindings=default_keybinds();self.dirty=true;}
+                    });
+                });
                 egui::Frame::group(ui.style())
                     .corner_radius(12)
                     .fill(Color32::from_rgb(27, 25, 46))
@@ -369,13 +443,17 @@ impl eframe::App for Nebby {
     }
 }
 fn main() -> eframe::Result {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/nebby.png"))
-        .expect("bundled Nebby icon is valid PNG");
+    let mut args=std::env::args().skip(1);
+    if args.next().as_deref()==Some("--build-worker"){
+        if let Err(error)=nebby_desktop::recomp::worker(args){eprintln!("BUILD_ERROR: {error}");std::process::exit(1);}
+        return Ok(());
+    }
+    let icon=egui::IconData{rgba:brand_pixels(),width:128,height:128};
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Nebby • Your journey, recompiled")
             .with_icon(icon)
-            .with_inner_size([1080., 930.])
+            .with_inner_size([1280., 720.])
             .with_min_inner_size([850., 650.]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()

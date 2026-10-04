@@ -2,7 +2,7 @@
 
 ## Scope / preservation
 
-Separate repository: `/home/granddijay/Downloads/nebby`.
+Separate repository: `nebby/` (development sibling of `pokemonMoondecomp/`).
 Authoritative Moon source/runtime remain in the sibling `pokemonMoondecomp`.
 Baseline commits: pokemoon `3d8bfef`, Zakuro `75c4e66`, TriAevum `7504fa7`.
 Existing dirty source files were preserved; no runtime/input/renderer source was

@@ -1,6 +1,7 @@
 //! Platform-neutral manifests, profile state and execution plans. No process/filesystem APIs.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+pub mod library;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
@@ -21,6 +22,10 @@ pub struct ModDescriptor {
     pub available: bool,
     #[serde(default)]
     pub environment: BTreeMap<String, String>,
+    #[serde(default)]
+    pub required_features: Vec<String>,
+    #[serde(default)]
+    pub revisions: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Title {
@@ -44,6 +49,20 @@ pub struct Config {
     pub save_root: String,
     pub features: BTreeMap<String, bool>,
     pub mods: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub graphics: GraphicsSettings,
+    #[serde(default)]
+    pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GraphicsSettings {
+    pub render_scale: u32,
+    pub window_width: u32,
+    pub window_height: u32,
+}
+impl Default for GraphicsSettings {
+    fn default()->Self{Self{render_scale:1,window_width:1280,window_height:720}}
 }
 impl Config {
     pub fn new(title: &Title, workspace: String, save_root: String) -> Self {
@@ -59,6 +78,8 @@ impl Config {
                 .map(|f| (f.id.clone(), f.default))
                 .collect(),
             mods: BTreeMap::new(),
+            graphics: GraphicsSettings::default(),
+            keybinds:BTreeMap::new(),
         }
     }
     pub fn enabled(&self, id: &str) -> bool {
@@ -70,6 +91,8 @@ pub struct CommandPlan {
     pub executable: String,
     pub arguments: Vec<String>,
     pub environment: BTreeMap<String, String>,
+    #[serde(default)]
+    pub unset_environment: Vec<String>,
     pub working_directory: String,
 }
 pub trait Storage {
@@ -85,6 +108,7 @@ pub trait Builder {
     fn build(&self, plan: &CommandPlan) -> Result<Self::Handle, String>;
 }
 pub fn join(root: &str, relative: &str) -> String {
+    if relative.starts_with('/') {return relative.into();}
     format!(
         "{}/{}",
         root.trim_end_matches('/'),
@@ -143,6 +167,9 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         ("TRIAEVUM_NRI_SCANOUT".into(), "0".into()),
         ("TRIAEVUM_DUAL_SCREEN_SCANOUT".into(), "1".into()),
     ]);
+    let bindings=c.keybinds.get(&t.id).cloned().unwrap_or_else(default_keybinds);
+    if bindings.keys().any(|action|!default_keybinds().contains_key(action))||bindings.values().any(|key|!keyboard_keys().contains(&key.as_str())){return Err("Invalid keyboard binding".into());}
+    env.insert("NEBBY_KEYBINDS".into(),bindings.iter().map(|(action,key)|format!("{action}={key}")).collect::<Vec<_>>().join(";"));
     for (id, enabled) in &c.mods {
         if !enabled {
             continue;
@@ -155,6 +182,17 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         {
             return Err(format!("{} is unavailable for this title/platform", m.name));
         }
+        if !m.revisions.is_empty() && !m.revisions.contains(&t.revision) {
+            return Err(format!(
+                "{} does not support revision {}",
+                m.name, t.revision
+            ));
+        }
+        for feature in &m.required_features {
+            if !c.enabled(feature) {
+                return Err(format!("{} requires runtime feature: {}", m.name, feature));
+            }
+        }
         for (k, v) in &m.environment {
             if env.contains_key(k) {
                 return Err(format!("Mod conflicts with runtime: {k}"));
@@ -162,11 +200,21 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
             env.insert(k.clone(), v.clone());
         }
     }
+    let unset_environment = mods
+        .iter()
+        .flat_map(|m| m.environment.keys())
+        .filter(|key| !env.contains_key(*key))
+        .cloned()
+        .collect();
+    env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,4).to_string());
+    env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
+    env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
     let arguments=if let Some(profile)=&t.native_profile{
         if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Moon native runtime requires native renderer and filesystem".into());}
         vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")]
-    }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),"1".into(),"--scale".into(),"1".into(),"--mute".into(),join(&c.workspace,&t.input)]};
+    }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
+        unset_environment,
         executable: join(&c.workspace, &t.executable),
         arguments,
         environment: env,
@@ -175,6 +223,7 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
 }
 pub fn build_plan(c: &Config, t: &Title) -> CommandPlan {
     CommandPlan {
+        unset_environment: vec![],
         executable: "cargo".into(),
         arguments: vec![
             "build".into(),
@@ -193,9 +242,19 @@ pub fn build_plan(c: &Config, t: &Title) -> CommandPlan {
         working_directory: c.workspace.clone(),
     }
 }
+pub fn default_keybinds()->BTreeMap<String,String>{[("a","X"),("b","Z"),("x","S"),("y","A"),("l","Q"),("r","E"),("start","Return"),("select","Backspace"),("dpad_up","Up"),("dpad_down","Down"),("dpad_left","Left"),("dpad_right","Right"),("circle_up","I"),("circle_down","K"),("circle_left","J"),("circle_right","L")].into_iter().map(|(a,k)|(a.into(),k.into())).collect()}
+pub fn keyboard_keys()->&'static [&'static str]{&["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","0","1","2","3","4","5","6","7","8","9","Return","Backspace","Space","Tab","Up","Down","Left","Right","Left Shift","Right Shift","Left Ctrl","Right Ctrl"]}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn per_title_keybinds_persist_and_reach_native_host(){
+        let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
+        let mut keys=default_keybinds();keys.insert("a".into(),"C".into());c.keybinds.insert(t.id.clone(),keys);
+        c.keybinds.insert("other-game".into(),BTreeMap::from([("a".into(),"V".into())]));
+        let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        assert!(launch_plan(&loaded,&t,&[]).unwrap().environment["NEBBY_KEYBINDS"].contains("a=C"));
+        c.keybinds.get_mut(&t.id).unwrap().insert("a".into(),"INVALID;KEY".into());assert!(launch_plan(&c,&t,&[]).is_err());
+    }
     fn title() -> Title {
         serde_json::from_str(include_str!("../../../titles/moon.json")).unwrap()
     }
@@ -206,6 +265,26 @@ mod tests {
         let d: Config = serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
         assert_eq!(d.workspace, c.workspace);
         assert_eq!(d.features, c.features);
+        assert_eq!(d.graphics.render_scale,1);
+    }
+    #[test]
+    fn graphics_settings_reach_both_renderers_and_persist(){
+        let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
+        c.graphics=GraphicsSettings{render_scale:2,window_width:1920,window_height:1080};
+        let d:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let plan=launch_plan(&d,&t,&[]).unwrap();
+        assert_eq!(plan.environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"2");
+        assert_eq!(plan.environment["POKEMOON_WINDOW_WIDTH"],"1920");
+        assert_eq!(plan.environment["POKEMOON_WINDOW_HEIGHT"],"1080");
+        assert_eq!(plan.arguments.len(),3);
+        let mut legacy=t.clone();legacy.native_profile=None;
+        let legacy_plan=launch_plan(&d,&legacy,&[]).unwrap();
+        let position=legacy_plan.arguments.iter().position(|a|a=="--resolution").unwrap();
+        assert_eq!(legacy_plan.arguments[position+1],"2");
+        let mut old=serde_json::to_value(&c).unwrap();old.as_object_mut().unwrap().remove("graphics");
+        let old:Config=serde_json::from_value(old).unwrap();assert_eq!(old.graphics.render_scale,1);
+        c.graphics.render_scale=999;
+        assert_eq!(launch_plan(&c,&t,&[]).unwrap().environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"4");
     }
     #[test]
     fn real_plan_preserves_paths() {
@@ -241,6 +320,8 @@ mod tests {
             titles: vec![t.id.clone()],
             platforms: vec!["desktop".into()],
             available: true,
+            required_features: vec![],
+            revisions: vec![],
             environment: BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
         };
         c.mods.insert(m.id.clone(), true);

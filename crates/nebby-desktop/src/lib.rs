@@ -1,4 +1,27 @@
 use nebby_core::*;
+pub mod import;
+pub mod recomp;
+pub fn app_root()->PathBuf {
+    if let Some(path)=std::env::var_os("NEBBY_APP_ROOT"){return path.into();}
+    if let Ok(exe)=std::env::current_exe(){
+        if let Some(parent)=exe.parent(){
+            for root in [parent.to_path_buf(),parent.join("..")]{if root.join("titles").is_dir(){return root;}}
+        }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+pub fn managed_tool(name:&str,development:&Path)->PathBuf {
+    let override_name=if name=="zakuro"{"NEBBY_ZAKURO"}else{"NEBBY_3DSRECOMP"};
+    if let Some(path)=std::env::var_os(override_name){return path.into();}
+    let root=app_root();
+    let bundled=if name=="zakuro"{root.join("runtimes/zakuro/zakuro")}else{root.join("tools/3dsrecomp/3dsrecomp")};
+    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(name)}
+}
+pub fn log_tail(path:&Path)->String {
+    use std::io::{Read,Seek,SeekFrom};
+    let result=(||->std::io::Result<String>{let mut file=fs::File::open(path)?;let length=file.metadata()?.len();file.seek(SeekFrom::Start(length.saturating_sub(65536)))?;let mut bytes=Vec::new();file.take(65536).read_to_end(&mut bytes)?;Ok(String::from_utf8_lossy(&bytes).into_owned())})();
+    result.unwrap_or_else(|_|"No log recorded yet.".into())
+}
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -28,6 +51,10 @@ impl Desktop {
         if let Ok(p) = Path::new(&c.workspace).canonicalize() {
             c.workspace = p.to_string_lossy().into_owned();
         }
+        if std::env::var("NEBBY_PORTABLE").as_deref()==Ok("1"){
+            c.workspace=default_workspace();
+            c.save_root=self.root.join("profiles/alola/saves").to_string_lossy().into_owned();
+        }
         Ok(c)
     }
     pub fn save(&self, c: &Config) -> Result<(), String> {
@@ -35,6 +62,14 @@ impl Desktop {
             "configs/settings.json",
             &serde_json::to_vec_pretty(c).map_err(|e| e.to_string())?,
         )
+    }
+    pub fn load_library(&self)->Result<nebby_core::library::Library,String> {
+        let path=self.root.join("configs/library.json");
+        if !path.exists(){return Ok(Default::default());}
+        serde_json::from_slice(&fs::read(path).map_err(|e|e.to_string())?).map_err(|e|format!("Library metadata is invalid: {e}"))
+    }
+    pub fn save_library(&self,library:&nebby_core::library::Library)->Result<(),String> {
+        self.write("configs/library.json",&serde_json::to_vec_pretty(library).map_err(|e|e.to_string())?)
     }
     pub fn install_mod(&self, path: &Path) -> Result<ModDescriptor, String> {
         let m: ModDescriptor = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
@@ -72,7 +107,11 @@ impl Desktop {
             .append(true)
             .open(self.root.join(format!("logs/{kind}.log")))
             .map_err(|e| e.to_string())?;
-        Command::new(&p.executable)
+        let mut command = Command::new(&p.executable);
+        for key in &p.unset_environment {
+            command.env_remove(key);
+        }
+        command
             .args(&p.arguments)
             .envs(&p.environment)
             .current_dir(&p.working_directory)
@@ -134,18 +173,18 @@ impl Builder for Desktop {
 pub fn default_root() -> PathBuf {
     std::env::var_os("NEBBY_DATA_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data"))
+        .unwrap_or_else(|| app_root().join("data"))
 }
 pub fn default_workspace() -> String {
     std::env::var("POKEMOON_WORKSPACE").unwrap_or_else(|_| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../pokemonMoondecomp")
-            .to_string_lossy()
-            .into_owned()
+        let root=app_root();
+        let packaged=root.join("workspace");
+        let development=root.join("../pokemonMoondecomp");
+        if packaged.is_dir()||!development.is_dir(){packaged}else{development}.to_string_lossy().into_owned()
     })
 }
 pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = app_root();
     let mut titles = Vec::new();
     for e in fs::read_dir(root.join("titles")).map_err(|e| e.to_string())? {
         let p = e.map_err(|e| e.to_string())?.path();
@@ -160,6 +199,16 @@ pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
         &fs::read(root.join("mods/catalog.json")).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(root.join("mods")).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path().join("mod.json");
+        if path.is_file() {
+            let m: ModDescriptor =
+                serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            mods.retain(|old| old.id != m.id);
+            mods.push(m);
+        }
+    }
     let installed = default_root().join("mods/installed.json");
     if installed.exists() {
         let extras: Vec<ModDescriptor> =
@@ -204,6 +253,7 @@ mod tests {
         )
         .unwrap();
         let p = CommandPlan {
+            unset_environment: vec![],
             executable: "/nonexistent/nebby-test-program".into(),
             arguments: vec![],
             environment: Default::default(),
@@ -226,6 +276,8 @@ mod tests {
             titles: vec!["0004000000175E00".into()],
             platforms: vec!["desktop".into()],
             available: true,
+            required_features: vec![],
+            revisions: vec![],
             environment: std::collections::BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
         };
         std::fs::write(&source, serde_json::to_vec(&m).unwrap()).unwrap();

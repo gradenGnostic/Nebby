@@ -2,7 +2,7 @@
 set -euo pipefail
 android_root="$(cd "$(dirname "$0")" && pwd)"
 moon_root="${POKEMOON_WORKSPACE:-$(dirname "$(dirname "$android_root")")/pokemonMoondecomp}"
-ndk_root="${ANDROID_NDK_HOME:-/home/granddijay/android-sdk/ndk/27.2.12479018}"
+ndk_root="${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Android/Sdk}/ndk/27.2.12479018}"
 compiler="$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
 archiver="$ndk_root/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
 source_root="$moon_root/static-recomp-work/native-input/pokemoon-recomp-native/code"
