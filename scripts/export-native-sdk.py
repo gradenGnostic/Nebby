@@ -7,7 +7,7 @@ import pathlib, shutil, sys
 source=pathlib.Path(sys.argv[1]).resolve()
 destination=pathlib.Path(sys.argv[2]).resolve()
 if not destination.is_dir():raise SystemExit("Create a desktop stage first")
-skip={".git","target","build","build-core","build-probe","build-bridge","__pycache__","node_modules"}
+skip={".git","target","build","build-core","build-probe","build-bridge","__pycache__","node_modules","evidence","source_imports","source_overlays"}
 forbidden={".cxi",".3ds",".cci",".cia",".cro",".crs",".a",".o",".zip",".bin",".pyc"}
 def copy(relative):
     original=source/relative
@@ -17,6 +17,10 @@ def copy(relative):
         if not path.is_file() or path.is_symlink():continue
         parts=path.relative_to(original).parts
         if any(part in skip or part.startswith("build-") for part in parts):continue
+        # Title gameplay/source-native reconstruction is not a Moon runtime
+        # dependency. Never package unrelated retail-derived OoT source.
+        if "native_game_runtime" in path.parts and path.name.startswith("oot3d_source_"):continue
+        if path.name.startswith("oot3d_source_absolute_data_pilot"):continue
         if path.suffix.lower() in forbidden:continue
         target=destination/"workspace"/path.relative_to(source)
         target.parent.mkdir(parents=True,exist_ok=True)
