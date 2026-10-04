@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Mechanical export of generic/native runtime source and local shared bridges.
+Never copies a game dump, save, generated recomp archive or game executable.
+"""
+import pathlib, shutil, sys
+
+source=pathlib.Path(sys.argv[1]).resolve()
+destination=pathlib.Path(sys.argv[2]).resolve()
+if not destination.is_dir():raise SystemExit("Create a desktop stage first")
+skip={".git","target","build","build-core","build-probe","build-bridge","__pycache__","node_modules"}
+forbidden={".cxi",".3ds",".cci",".cia",".cro",".crs",".a",".o",".zip",".bin",".pyc"}
+def copy(relative):
+    original=source/relative
+    if not original.exists():raise SystemExit(f"SDK source missing: {relative}")
+    files=[original] if original.is_file() else original.rglob("*")
+    for path in files:
+        if not path.is_file() or path.is_symlink():continue
+        parts=path.relative_to(original).parts
+        if any(part in skip or part.startswith("build-") for part in parts):continue
+        if path.suffix.lower() in forbidden:continue
+        target=destination/"workspace"/path.relative_to(source)
+        target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(path,target)
+
+for relative in (
+    "static-recomp-work/nativeization/remove-zakuro/runtime",
+    "static-recomp-work/nativeization/remove-zakuro/moon-native",
+    "static-recomp-work/nativeization/remove-zakuro/titles",
+    "static-recomp-work/nativeization/remove-zakuro/stage1-services",
+    "static-recomp-work/nativeization/stage1-gsp/ctr_native_gsp.cpp",
+    "static-recomp-work/nativeization/stage1-gsp/ctr_native_memory.cpp",
+    "static-recomp-work/nativeization/stage1-gsp/CMakeLists.txt",
+    "static-recomp-work/native-input/overrides",
+    "static-recomp-work/single-screen/overrides/native_vector_sync.c",
+    "static-recomp-work/native-filesystem/bridge",
+    "static-recomp-work/native-filesystem/CMakeLists.txt",
+    "static-recomp-work/native-renderer/moon_adapter",
+    "tools/external/3dsrecomp/src",
+    "tools/external/3dsrecomp/abi",
+    "tools/external/3dsrecomp/Cargo.toml",
+    "tools/external/3dsrecomp/Cargo.lock",
+    "tools/external/3dsrecomp/README.md",
+    "tools/external/3dsrecomp/docs",
+    "tools/external/triaevum/runtime/three_ds_recomp",
+    "tools/external/triaevum/runtime/triaevum_module",
+    "tools/external/triaevum/tools/oot3d/native_pica_frontend",
+    "tools/external/triaevum/tools/oot3d/source_native_runtime",
+    "tools/external/triaevum/tools/oot3d/native_game_runtime",
+    "tools/external/triaevum/tools/oot3d/native_a32_runtime/upstream",
+    "tools/external/triaevum/tools/ctr_services",
+    "tools/external/triaevum/tools/oot3d/third_party/azahar_audio",
+    "tools/external/triaevum/tools/oot3d/third_party/azahar_pica",
+    "tools/external/triaevum/LICENSE",
+    "tools/external/triaevum/LICENSE_SCOPE.md",
+    "tools/external/triaevum/LICENSES",
+    "tools/external/triaevum/THIRD_PARTY_NOTICES.md",
+):copy(relative)
+
+# Binary bridges are generic runtime components, not translated game code.
+for relative in (
+    "static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so",
+    "static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so",
+    "static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so",
+):
+    target=destination/"workspace"/relative
+    target.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copy2(source/relative,target)
+
+print("Native source/bridge candidate exported; corresponding-source completeness and clean build still require validation.")
