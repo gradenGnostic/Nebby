@@ -1,6 +1,36 @@
 //! Managed native build orchestration. Child-process mode keeps egui responsive.
 use std::{path::{Path,PathBuf},process::Command};
 use sha2::{Digest,Sha256};
+use std::io::Read;
+
+#[derive(serde::Serialize,serde::Deserialize)]
+struct RecompStamp{identity:String,archive_sha256:String}
+fn file_hash(path:&Path)->Result<String,String>{
+    let mut file=std::fs::File::open(path).map_err(|e|format!("{}: {e}",path.display()))?;
+    let mut hash=Sha256::new();let mut bytes=[0;65536];
+    loop{let count=file.read(&mut bytes).map_err(|e|e.to_string())?;if count==0{break;}hash.update(&bytes[..count]);}
+    Ok(format!("{:x}",hash.finalize()))
+}
+fn override_hash(root:&Path)->Result<String,String>{
+    fn visit(path:&Path,files:&mut Vec<PathBuf>)->Result<(),String>{
+        for entry in std::fs::read_dir(path).map_err(|e|e.to_string())?{
+            let entry=entry.map_err(|e|e.to_string())?;let kind=entry.file_type().map_err(|e|e.to_string())?;
+            if kind.is_symlink(){return Err("Override symlinks are not supported".into());}
+            if kind.is_dir(){visit(&entry.path(),files)?;}else if kind.is_file(){files.push(entry.path());}
+        }Ok(())
+    }
+    let mut files=Vec::new();visit(root,&mut files)?;files.sort();
+    let mut hash=Sha256::new();
+    for file in files{hash.update(file.strip_prefix(root).unwrap().to_string_lossy().as_bytes());hash.update([0]);hash.update(file_hash(&file)?.as_bytes());}
+    Ok(format!("{:x}",hash.finalize()))
+}
+fn current_archive(generated:&Path,identity:&str)->bool{
+    std::fs::read(generated.join("nebby-recomp.json")).ok().and_then(|bytes|serde_json::from_slice::<RecompStamp>(&bytes).ok()).is_some_and(|stamp|stamp.identity==identity&&file_hash(&generated.join("code/librecomp.a")).is_ok_and(|hash|hash==stamp.archive_sha256))
+}
+fn stamp_archive(generated:&Path,identity:&str)->Result<(),String>{
+    let stamp=RecompStamp{identity:identity.into(),archive_sha256:file_hash(&generated.join("code/librecomp.a"))?};
+    std::fs::write(generated.join("nebby-recomp.json"),serde_json::to_vec(&stamp).map_err(|e|e.to_string())?).map_err(|e|e.to_string())
+}
 
 fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
     let status=Command::new(program).args(args).env("RECOMP3DS_JOBS","2").current_dir(root).status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
@@ -14,7 +44,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     if title.backend!=nebby_core::library::RuntimeBackend::NativeRecomp{return Err("Native recompilation unavailable for selected title".into());}
     if !tool.is_file(){return Err("Managed 3dsrecomp executable missing".into());}
     std::fs::create_dir_all(cache).map_err(|e|e.to_string())?;
-    let tool_hash=format!("{:x}",Sha256::digest(std::fs::read(tool).map_err(|e|e.to_string())?));
+    let tool_hash=file_hash(tool)?;
     let analysis_stamp=cache.join("analysis.json");
     let identity=format!("{}:{}",game.code_sha256,tool_hash);
     if std::fs::read_to_string(&analysis_stamp).ok().as_deref()!=Some(identity.as_str()){
@@ -22,14 +52,20 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         run(tool,&["analyze".into(),input.to_string_lossy().into_owned()],workspace)?;
         std::fs::write(&analysis_stamp,&identity).map_err(|e|e.to_string())?;
     }else{println!("STAGE Analysis cache current");}
-    let generated=std::env::var_os("NEBBY_RECOMP_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join("static-recomp-work/native-input/pokemoon-recomp-native"));
-    let archive=generated.join("code/librecomp.a");
-    if !archive.is_file(){
+    let overrides=workspace.join("static-recomp-work/native-input/overrides");
+    let generation_identity=format!("{identity}:{}",override_hash(&overrides)?);
+    let key=format!("{:x}",Sha256::digest(generation_identity.as_bytes()));
+    let mut generated=std::env::var_os("NEBBY_RECOMP_DIR").map(PathBuf::from).unwrap_or_else(||cache.join("recomp").join(&key));
+    if !current_archive(&generated,&generation_identity){
         println!("STAGE Generating recompilation");
-        let overrides=workspace.join("static-recomp-work/native-input/overrides");
         if !overrides.is_dir(){return Err("Native input overrides missing; cannot build correct native target".into());}
+        // Never regenerate over an unverified/modified existing export.
+        if generated.exists(){
+            generated=cache.join("recomp").join(format!("{key}-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos()));
+        }
         run(tool,&["port".into(),input.to_string_lossy().into_owned(),generated.to_string_lossy().into_owned(),"--overrides".into(),overrides.to_string_lossy().into_owned()],workspace)?;
-    }else{println!("STAGE Reusing verified Moon EUR v1.0 recomp archive");}
+        stamp_archive(&generated,&generation_identity)?;
+    }else{println!("STAGE Recomp cache current (game, tool, overrides and archive verified)");}
     if !manifest.is_file(){return Err("Native runtime build project missing".into());}
     println!("STAGE Building native runtime");
     let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
@@ -55,6 +91,29 @@ pub fn worker(args:impl Iterator<Item=String>)->Result<(),String>{
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recomp_cache_requires_matching_identity_and_unmodified_archive(){
+        let root=std::env::temp_dir().join(format!("nebby-recomp-cache-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("code")).unwrap();
+        let archive=root.join("code/librecomp.a");std::fs::write(&archive,b"fixture archive").unwrap();
+        assert!(!super::current_archive(&root,"game:tool:overrides"));
+        super::stamp_archive(&root,"game:tool:overrides").unwrap();
+        assert!(super::current_archive(&root,"game:tool:overrides"));
+        assert!(!super::current_archive(&root,"game:new-tool:overrides"));
+        assert!(!super::current_archive(&root,"game:tool:new-overrides"));
+        std::fs::write(&archive,b"changed archive").unwrap();
+        assert!(!super::current_archive(&root,"game:tool:overrides"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn override_content_changes_invalidate_generation(){
+        let root=std::env::temp_dir().join(format!("nebby-override-hash-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("input.c"),b"first").unwrap();let before=super::override_hash(&root).unwrap();
+        assert_eq!(before,super::override_hash(&root).unwrap());
+        std::fs::write(root.join("input.c"),b"second").unwrap();assert_ne!(before,super::override_hash(&root).unwrap());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn failed_worker_persists_actual_error() {
         let root=std::env::temp_dir().join(format!("nebby-build-error-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
