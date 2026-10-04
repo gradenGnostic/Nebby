@@ -5,13 +5,28 @@ use std::io::Read;
 
 #[derive(serde::Serialize,serde::Deserialize)]
 struct RecompStamp{identity:String,archive_sha256:String}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct ArtifactSnapshot{path:PathBuf,len:u64,modified_ns:u128}
+impl ArtifactSnapshot{
+    fn capture(path:PathBuf)->Result<Self,String>{
+        let metadata=path.metadata().map_err(|e|e.to_string())?;
+        let modified_ns=metadata.modified().map_err(|e|e.to_string())?.duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
+        Ok(Self{path,len:metadata.len(),modified_ns})
+    }
+    fn changed(&self)->bool{Self::capture(self.path.clone()).map_or(true,|current|current.len!=self.len||current.modified_ns!=self.modified_ns)}
+}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct BuildRecord{identity:String,artifacts:Vec<ArtifactSnapshot>}
+pub(crate) fn recorded_build_outdated(cache:&Path)->bool{
+    std::fs::read(cache.join("build.json")).ok().and_then(|bytes|serde_json::from_slice::<BuildRecord>(&bytes).ok()).is_some_and(|record|record.artifacts.iter().any(ArtifactSnapshot::changed))
+}
 fn file_hash(path:&Path)->Result<String,String>{
     let mut file=std::fs::File::open(path).map_err(|e|format!("{}: {e}",path.display()))?;
     let mut hash=Sha256::new();let mut bytes=[0;65536];
     loop{let count=file.read(&mut bytes).map_err(|e|e.to_string())?;if count==0{break;}hash.update(&bytes[..count]);}
     Ok(format!("{:x}",hash.finalize()))
 }
-fn override_hash(root:&Path)->Result<String,String>{
+fn override_files(root:&Path)->Result<Vec<PathBuf>,String>{
     fn visit(path:&Path,files:&mut Vec<PathBuf>)->Result<(),String>{
         for entry in std::fs::read_dir(path).map_err(|e|e.to_string())?{
             let entry=entry.map_err(|e|e.to_string())?;let kind=entry.file_type().map_err(|e|e.to_string())?;
@@ -20,6 +35,10 @@ fn override_hash(root:&Path)->Result<String,String>{
         }Ok(())
     }
     let mut files=Vec::new();visit(root,&mut files)?;files.sort();
+    Ok(files)
+}
+fn override_hash(root:&Path)->Result<String,String>{
+    let files=override_files(root)?;
     let mut hash=Sha256::new();
     for file in files{hash.update(file.strip_prefix(root).unwrap().to_string_lossy().as_bytes());hash.update([0]);hash.update(file_hash(&file)?.as_bytes());}
     Ok(format!("{:x}",hash.finalize()))
@@ -73,7 +92,13 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         .env("CARGO_TARGET_DIR",workspace.join("static-recomp-work/native-renderer/moon-target")).current_dir(workspace).status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
     if !status.success(){return Err("Native build failed; view build log".into());}
     println!("STAGE Finalizing");
-    std::fs::write(cache.join("build.json"),identity).map_err(|e|e.to_string())?;
+    let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
+    artifacts.extend(override_files(&overrides)?);
+    for relative in ["static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"]{
+        let path=workspace.join(relative);if path.is_file(){artifacts.push(path);}
+    }
+    let record=BuildRecord{identity,artifacts:artifacts.into_iter().map(ArtifactSnapshot::capture).collect::<Result<_,_>>()?};
+    std::fs::write(cache.join("build.json"),serde_json::to_vec(&record).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     println!("STAGE Ready");Ok(())
 }
 pub fn worker(args:impl Iterator<Item=String>)->Result<(),String>{
@@ -91,6 +116,17 @@ pub fn worker(args:impl Iterator<Item=String>)->Result<(),String>{
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn artifact_changes_mark_recorded_build_outdated(){
+        let root=std::env::temp_dir().join(format!("nebby-artifact-state-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&root).unwrap();let file=root.join("fixture");std::fs::write(&file,b"original").unwrap();
+        let record=super::BuildRecord{identity:"fixture".into(),artifacts:vec![super::ArtifactSnapshot::capture(file.clone()).unwrap()]};
+        std::fs::write(root.join("build.json"),serde_json::to_vec(&record).unwrap()).unwrap();
+        assert!(!super::recorded_build_outdated(&root));
+        std::fs::write(&file,b"different-length").unwrap();assert!(super::recorded_build_outdated(&root));
+        std::fs::remove_file(&file).unwrap();assert!(super::recorded_build_outdated(&root));
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn recomp_cache_requires_matching_identity_and_unmodified_archive(){
         let root=std::env::temp_dir().join(format!("nebby-recomp-cache-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));

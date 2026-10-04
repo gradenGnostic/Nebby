@@ -132,6 +132,7 @@ impl Desktop {
         }
         let executable=PathBuf::from(join(&c.workspace,&t.executable));
         let Ok(built)=executable.metadata().and_then(|m|m.modified()) else{return BuildState::NeedsBuild;};
+        if crate::recomp::recorded_build_outdated(&self.root.join("builds").join(&t.id)){return BuildState::Outdated;}
         let source=PathBuf::from(join(&c.workspace,&t.build_manifest));
         fn newer(path:&Path,built:std::time::SystemTime)->bool{
             if path.is_dir(){return fs::read_dir(path).is_ok_and(|entries|entries.filter_map(Result::ok).any(|entry|entry.file_name()!="target"&&newer(&entry.path(),built)));}
