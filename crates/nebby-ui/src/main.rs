@@ -166,7 +166,7 @@ impl eframe::App for Nebby {
         if let Some((child, name)) = &mut self.job {
             match child.try_wait() {
                 Ok(Some(s)) => {
-                    self.status = format!("{name} finished: {s}");
+                    self.status = if s.success(){format!("{name} finished")}else{format!("{name} failed ({s}) · View log")};
                     self.job = None;
                 }
                 Err(e) => {

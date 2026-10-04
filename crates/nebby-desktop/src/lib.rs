@@ -127,6 +127,9 @@ impl Desktop {
     pub fn native_build_state(&self,c:&Config,t:&Title)->nebby_core::library::BuildState{
         use nebby_core::library::BuildState;
         if !Path::new(&join(&c.workspace,&t.input)).is_file(){return BuildState::NotImported;}
+        if let Ok(error)=fs::read_to_string(self.root.join("builds").join(&t.id).join("build-error.txt")){
+            if !error.trim().is_empty(){return BuildState::Failed(error);}
+        }
         let executable=PathBuf::from(join(&c.workspace,&t.executable));
         let Ok(built)=executable.metadata().and_then(|m|m.modified()) else{return BuildState::NeedsBuild;};
         let source=PathBuf::from(join(&c.workspace,&t.build_manifest));

@@ -43,5 +43,12 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
 pub fn worker(args:impl Iterator<Item=String>)->Result<(),String>{
     let paths:Vec<PathBuf>=args.map(PathBuf::from).collect();
     if paths.len()!=5{return Err("Internal build worker requires workspace, game, manifest, tool and cache".into());}
-    build_native(&paths[0],&paths[1],&paths[2],&paths[3],&paths[4])
+    std::fs::create_dir_all(&paths[4]).map_err(|e|e.to_string())?;
+    let error_path=paths[4].join("build-error.txt");
+    std::fs::write(&error_path,"").map_err(|e|e.to_string())?;
+    let result=build_native(&paths[0],&paths[1],&paths[2],&paths[3],&paths[4]);
+    if let Err(error)=&result{
+        std::fs::write(&error_path,error).map_err(|e|format!("{error}; failed to save build status: {e}"))?;
+    }
+    result
 }
