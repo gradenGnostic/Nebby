@@ -56,6 +56,33 @@ fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
     if !status.success(){return Err(format!("{} failed ({status}); view build log",program.display()));}
     Ok(())
 }
+fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
+    let source = workspace.join("static-recomp-work/native-renderer/runtime-project");
+    if !source.join("CMakeLists.txt").is_file() { return Ok(()); }
+    println!("STAGE Building native renderer SDK");
+    let build = workspace.join("static-recomp-work/native-renderer/build-sdk");
+    run(Path::new("cmake"), &[
+        "-S".into(), source.to_string_lossy().into_owned(),
+        "-B".into(), build.to_string_lossy().into_owned(),
+        "-DCMAKE_BUILD_TYPE=Release".into(),
+    ], workspace)?;
+    run(Path::new("cmake"), &[
+        "--build".into(), build.to_string_lossy().into_owned(),
+        "--target".into(), "moon_triaevum_frontend_native".into(),
+        "--parallel".into(), "2".into(),
+    ], workspace)?;
+    let destination = workspace.join("static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so");
+    let compiled = build.join("libmoon_triaevum_frontend_native.so");
+    if !compiled.is_file() { return Err("Native renderer SDK output missing".into()); }
+    std::fs::create_dir_all(destination.parent().ok_or("Renderer output directory missing")?).map_err(|e|e.to_string())?;
+    // Preserve mtime on a warm build, so artifact readiness stays stable.
+    if !destination.is_file() || file_hash(&compiled)? != file_hash(&destination)? {
+        let pending = destination.with_extension("so.pending");
+        std::fs::copy(compiled, &pending).map_err(|e|format!("Cannot stage native renderer: {e}"))?;
+        std::fs::rename(pending, destination).map_err(|e|format!("Cannot install native renderer: {e}"))?;
+    }
+    Ok(())
+}
 pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:&Path)->Result<(),String>{
     println!("STAGE Preparing game");
     let game=crate::import::inspect(input)?;
@@ -86,6 +113,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         stamp_archive(&generated,&generation_identity)?;
     }else{println!("STAGE Recomp cache current (game, tool, overrides and archive verified)");}
     if !manifest.is_file(){return Err("Native runtime build project missing".into());}
+    build_renderer_sdk(workspace)?;
     println!("STAGE Building native runtime");
     let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
         .env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
