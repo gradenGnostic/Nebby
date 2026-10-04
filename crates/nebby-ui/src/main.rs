@@ -208,7 +208,7 @@ impl eframe::App for Nebby {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing=egui::vec2(8.,5.);
                 ui.spacing_mut().button_padding=egui::vec2(10.,6.);
-                egui::ScrollArea::vertical().id_salt("library-sidebar-scroll").show(ui,|ui|{
+                egui::ScrollArea::vertical().id_salt("library-sidebar-scroll").max_height((ui.available_height()-42.).max(100.)).show(ui,|ui|{
                 ui.add_space(12.);
                 ui.vertical_centered(|ui| {
                     ui.image((self.icon.id(), egui::vec2(76., 72.)));
@@ -236,11 +236,12 @@ impl eframe::App for Nebby {
                     }
                 }
                 ui.add_space(20.);
-                if ui.button("⚙ Settings").clicked(){self.settings_open=true;}
                 ui.add_space(22.);
                 ui.label(RichText::new("ALOLA / AFTER DARK").size(11.).color(GOLD));
                 ui.label("Desktop • Linux\nAndroid core ready");
                 });
+                ui.separator();
+                if ui.button("⚙ Settings").clicked(){self.settings_open=true;}
             });
         egui::CentralPanel::default().show(ui, |ui| {
             let selected=nebby_core::library::catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
