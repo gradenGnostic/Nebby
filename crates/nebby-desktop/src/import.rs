@@ -46,8 +46,8 @@ pub fn inspect(path:&Path)->Result<ImportedGame,String>{
     let hash=format!("{:x}",Sha256::digest(code));
     let (region,revision)=if title.backend==RuntimeBackend::NativeRecomp{
         if ex[0x0d]&1!=0{return Err("Compressed Moon executable is not yet supported by this importer".into());}
-        if hash!="fbe0ce6da21542542f49645fff78ba1b7e5e7cc172ce4daceeb5c26ab54adba1"{return Err("Unsupported executable revision: native Moon requires EUR base v1.0".into());}
-        ("EUR".into(),"1.0".into())
+        if title.native_code_sha256.as_deref()!=Some(hash.as_str()){return Err("Unsupported executable revision for this native title profile".into());}
+        (title.compatible_region.clone().ok_or("Native region profile missing")?,title.compatible_revision.clone().ok_or("Native revision profile missing")?)
     }else{("Unknown (metadata pending)".into(),"Unknown".into())};
     let game=ImportedGame{title_id,content_path:path.canonicalize().map_err(|e|e.to_string())?.to_string_lossy().into_owned(),region,revision,code_sha256:hash,last_played:None};
     title.validate_import(&game)?;

@@ -3,7 +3,7 @@ use std::{path::{Path,PathBuf},process::Command};
 use sha2::{Digest,Sha256};
 
 fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
-    let status=Command::new(program).args(args).current_dir(root).status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
+    let status=Command::new(program).args(args).env("RECOMP3DS_JOBS","2").current_dir(root).status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
     if !status.success(){return Err(format!("{} failed ({status}); view build log",program.display()));}
     Ok(())
 }

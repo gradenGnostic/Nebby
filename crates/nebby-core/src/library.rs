@@ -13,6 +13,8 @@ pub struct LibraryTitle {
     pub backend: RuntimeBackend,
     pub compatible_region: Option<String>,
     pub compatible_revision: Option<String>,
+    #[serde(default)]
+    pub native_code_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +49,7 @@ pub fn catalog() -> Vec<LibraryTitle> {
         title_id:id.into(), name:name.into(), backend,
         compatible_region:(backend==RuntimeBackend::NativeRecomp).then(||"EUR".into()),
         compatible_revision:(backend==RuntimeBackend::NativeRecomp).then(||"1.0".into()),
+        native_code_sha256:(backend==RuntimeBackend::NativeRecomp).then(||"fbe0ce6da21542542f49645fff78ba1b7e5e7cc172ce4daceeb5c26ab54adba1".into()),
     }).collect()
 }
 
@@ -57,6 +60,7 @@ impl LibraryTitle {
            self.compatible_revision.as_ref().is_some_and(|r|r!=&game.revision) {
             return Err("Unsupported region or revision for native runtime".into());
         }
+        if self.native_code_sha256.as_ref().is_some_and(|hash|hash!=&game.code_sha256){return Err("Unsupported native executable hash".into());}
         Ok(())
     }
 }
@@ -72,7 +76,7 @@ mod tests {
     }
     #[test] fn native_import_rejects_unsupported_revision() {
         let moon=&catalog()[0];
-        let mut game=ImportedGame{title_id:moon.title_id.clone(),content_path:"game.cxi".into(),region:"EUR".into(),revision:"1.0".into(),code_sha256:"test".into(),last_played:None};
+        let mut game=ImportedGame{title_id:moon.title_id.clone(),content_path:"game.cxi".into(),region:"EUR".into(),revision:"1.0".into(),code_sha256:moon.native_code_sha256.clone().unwrap(),last_played:None};
         assert!(moon.validate_import(&game).is_ok());
         game.revision="1.2".into();
         assert!(moon.validate_import(&game).is_err());
@@ -83,5 +87,10 @@ mod tests {
         library.games.insert(game.title_id.clone(),game);
         let restored:Library=serde_json::from_str(&serde_json::to_string(&library).unwrap()).unwrap();
         assert_eq!(restored.games.len(),1);
+    }
+    #[test] fn matching_label_does_not_bypass_code_identity(){
+        let moon=&catalog()[0];
+        let game=ImportedGame{title_id:moon.title_id.clone(),content_path:"renamed-game.cxi".into(),region:"EUR".into(),revision:"1.0".into(),code_sha256:"wrong executable".into(),last_played:None};
+        assert!(moon.validate_import(&game).unwrap_err().contains("hash"));
     }
 }

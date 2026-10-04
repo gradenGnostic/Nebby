@@ -33,6 +33,7 @@ for relative in (
     "static-recomp-work/native-input/overrides",
     "static-recomp-work/single-screen/overrides/native_vector_sync.c",
     "static-recomp-work/native-filesystem/bridge",
+    "static-recomp-work/native-filesystem/tests",
     "static-recomp-work/native-filesystem/CMakeLists.txt",
     "static-recomp-work/native-renderer/moon_adapter",
     "tools/external/3dsrecomp/src",
@@ -67,3 +68,7 @@ for relative in (
     shutil.copy2(source/relative,target)
 
 print("Native source/bridge candidate exported; corresponding-source completeness and clean build still require validation.")
+recipe=pathlib.Path(__file__).resolve().parent.parent/"native-sdk/CMakeLists.txt"
+recipe_target=destination/"workspace/static-recomp-work/native-renderer/runtime-project/CMakeLists.txt"
+recipe_target.parent.mkdir(parents=True,exist_ok=True)
+shutil.copy2(recipe,recipe_target)
