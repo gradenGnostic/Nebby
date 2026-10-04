@@ -4,6 +4,25 @@ use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
+fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool)->bool{
+    let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),54.),egui::Sense::click());
+    let background=if selected{Color32::from_rgb(43,35,77)}else if response.hovered(){Color32::from_rgb(30,30,51)}else{Color32::from_rgb(20,21,39)};
+    let foreground=if imported{Color32::from_rgb(234,229,246)}else{Color32::from_rgb(151,150,173)};
+    let p=ui.painter();p.rect_filled(rect,8.,background);
+    if selected{p.rect_stroke(rect,8.,egui::Stroke::new(1.,Color32::from_rgb(132,109,220)),egui::StrokeKind::Inside);}
+    let badge=egui::Rect::from_center_size(egui::pos2(rect.left()+23.,rect.center().y),egui::vec2(32.,36.));
+    let badge_background=if imported{Color32::from_rgb(31,40,70)}else{Color32::from_rgb(34,34,47)};
+    p.rect_filled(badge,5.,badge_background);
+    let sun=title.name.contains("Sun");
+    let accent=if !imported{Color32::from_rgb(124,124,141)}else if sun{GOLD}else{Color32::from_rgb(169,181,247)};
+    p.circle_filled(badge.center(),10.,accent);
+    if !sun{p.circle_filled(badge.center()+egui::vec2(-4.,-3.),8.5,badge_background);}
+    let left=rect.left()+47.;
+    p.text(egui::pos2(left,rect.top()+11.),egui::Align2::LEFT_TOP,&title.name,egui::FontId::proportional(12.),foreground);
+    p.circle_filled(egui::pos2(left+3.,rect.top()+37.),2.5,if imported{Color32::from_rgb(124,207,185)}else{Color32::from_rgb(103,102,120)});
+    p.text(egui::pos2(left+10.,rect.top()+30.),egui::Align2::LEFT_TOP,if imported{"Imported"}else{"Not imported"},egui::FontId::proportional(10.),foreground);
+    response.on_hover_text(if imported{"Open game details"}else{"Select to import your own compatible game dump"}).clicked()
+}
 fn brand_pixels()->Vec<u8>{
     let mut rgba=vec![0;128*128*4];
     for y in 0..128{for x in 0..128{
@@ -227,12 +246,10 @@ impl eframe::App for Nebby {
                     ui.label(RichText::new(if backend==nebby_core::library::RuntimeBackend::NativeRecomp{"NATIVE"}else{"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
                     for t in nebby_core::library::catalog().into_iter().filter(|t|t.backend==backend){
                         let imported=self.library.games.contains_key(&t.title_id);
-                        let color=if imported{Color32::from_rgb(234,229,246)}else{Color32::from_rgb(142,141,165)};
-                        if ui.selectable_label(self.selected==t.title_id,RichText::new(&t.name).color(color)).clicked(){
+                        if library_card(ui,&t,imported,self.selected==t.title_id){
                             self.selected=t.title_id.clone();
                             if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.title=native.id.clone();self.config.features=native.features.iter().map(|f|(f.id.clone(),f.default)).collect();self.dirty=true;}
                         }
-                        if !imported{ui.label(RichText::new("Not imported").size(10.).color(Color32::from_rgb(116,115,139)));}
                     }
                 }
                 ui.add_space(20.);
