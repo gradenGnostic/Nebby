@@ -34,6 +34,15 @@ pub struct Library { pub games: BTreeMap<String, ImportedGame> }
 pub enum BuildState {
     NotImported, NeedsBuild, Building, Ready, Outdated, Failed(String),
 }
+impl BuildState {
+    pub fn label(&self)->&'static str{
+        match self{
+            Self::NotImported=>"Not imported",Self::NeedsBuild=>"Build required",
+            Self::Building=>"Building",Self::Ready=>"Ready to play",
+            Self::Outdated=>"Update required",Self::Failed(_)=>"Build failed · View log",
+        }
+    }
+}
 
 pub fn catalog() -> Vec<LibraryTitle> {
     [

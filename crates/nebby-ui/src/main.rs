@@ -305,8 +305,8 @@ impl eframe::App for Nebby {
                         .show(&mut cols[0], |ui| {
                             ui.heading("Play & build");
                             ui.label("Static recompilation · independent native runtime");
-                            let build_state=self.desktop.native_build_state(&self.config,self.title());
-                            ui.label(RichText::new(format!("Build: {build_state:?}")).color(LILAC));
+                            let build_state=if self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
+                            ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
                             let ready=build_state==nebby_core::library::BuildState::Ready&&self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Begin adventure").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
