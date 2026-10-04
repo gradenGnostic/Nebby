@@ -8,7 +8,7 @@ out.mkdir(parents=True,exist_ok=True)
 records=[]
 for library in sorted((root/"lib").iterdir()):
     candidates=[]
-    for directory in (pathlib.Path("/lib/x86_64-linux-gnu"),pathlib.Path("/usr/lib/x86_64-linux-gnu")):
+    for directory in (pathlib.Path("/lib/x86_64-linux-gnu"),pathlib.Path("/usr/lib/x86_64-linux-gnu"),pathlib.Path("/usr/lib/x86_64-linux-gnu/pulseaudio")):
         path=directory/library.name
         if path.exists():
             query=subprocess.run(["dpkg-query","-S",str(path.resolve())],capture_output=True,text=True)
