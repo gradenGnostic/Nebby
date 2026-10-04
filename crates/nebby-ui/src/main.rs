@@ -67,6 +67,8 @@ struct Nebby {
     log_open: bool,
     log_category: String,
     settings_open: bool,
+    import_open: bool,
+    import_path: String,
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
@@ -127,6 +129,8 @@ impl Nebby {
             log_open:false,
             log_category:"launch".into(),
             settings_open:false,
+            import_open:false,
+            import_path:String::new(),
         })
     }
     fn title(&self) -> &Title {
@@ -136,16 +140,18 @@ impl Nebby {
             .unwrap_or(&self.titles[0])
     }
     fn import_game(&mut self){
-        if let Some(path)=rfd::FileDialog::new().add_filter("Decrypted 3DS games",&["cxi","3ds","cci"]).pick_file(){
-            match nebby_desktop::import::inspect(&path){
+        self.import_open=true;
+    }
+    fn import_dump(&mut self,path:&std::path::Path)->bool{
+            match nebby_desktop::import::inspect(path){
                 Ok(game)=>{
                     self.selected=game.title_id.clone();
                     if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.title=title.id.clone();self.dirty=true;}
                     self.library.games.insert(game.title_id.clone(),game);
                     self.status=match self.desktop.save_library(&self.library){Ok(())=>"Game imported.".into(),Err(e)=>e};
-                },Err(error)=>self.status=error,
+                    self.status=="Game imported."
+                },Err(error)=>{self.status=error;false},
             }
-        }
     }
     fn start(&mut self, build: bool) {
         if self.job.is_some() {
@@ -426,6 +432,24 @@ impl eframe::App for Nebby {
                     });
             });
         });
+        let mut import_open=self.import_open;
+        let mut imported=false;
+        egui::Window::new("Import game").open(&mut import_open).default_width(560.).show(ui.ctx(),|ui|{
+            ui.label("Choose your own decrypted CXI / 3DS / CCI dump.");
+            ui.small("Native Moon requires EUR base v1.0. Games are never downloaded or copied.");
+            ui.label("Game file path");
+            ui.add(egui::TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY));
+            ui.horizontal(|ui|{
+                if ui.button("Browse…").clicked(){
+                    if let Some(path)=rfd::FileDialog::new().add_filter("Decrypted 3DS games",&["cxi","3ds","cci"]).pick_file(){self.import_path=path.to_string_lossy().into_owned();}
+                }
+                if ui.add_enabled(!self.import_path.trim().is_empty(),egui::Button::new("Import")).clicked(){
+                    imported=self.import_dump(&PathBuf::from(self.import_path.trim()));
+                }
+            });
+            ui.small("You can paste a path if your desktop file picker is unavailable.");
+        });
+        self.import_open=import_open&&!imported;
         egui::Window::new("Settings").open(&mut self.settings_open).default_width(560.).show(ui.ctx(),|ui|{
             ui.label("Profile");
             self.dirty |= ui.text_edit_singleline(&mut self.config.profile).changed();
