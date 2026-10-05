@@ -1,5 +1,11 @@
 # Third-party licenses and release scope
 
+The launcher also embeds egui's default fonts via `epaint_default_fonts` 0.36.2.
+These are not covered solely by the Rust crate's MIT/Apache declarations:
+the package collector preserves the upstream `fonts/OFL.txt`, `fonts/UFL.txt`,
+`fonts/Hack-Regular.txt` and `fonts/emoji-icon-font-mit-license.txt` under
+`licenses/rust-dependencies/epaint_default_fonts-0.36.2/fonts/`.
+
 Native service SDK builds use JSON for Modern C++ 3.11.3 (Niels Lohmann,
 2013–2023, MIT). Exported headers retain SPDX/copyright notices; the SDK
 also includes the installed dependency's complete copyright/license file
