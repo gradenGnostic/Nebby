@@ -37,7 +37,7 @@ for (name, version), package in sorted(packages.items()):
     root = pathlib.Path(package["manifest_path"]).parent
     notices = []
     # Local Nebby crates explicitly inherit the repository's MIT license.
-    if name.startswith("nebby-") and not package.get("source") and package.get("license") == "MIT":
+    if name.startswith("nebby-") and not package.get("source") and package.get("license") in (None, "MIT"):
         license_path = pathlib.Path(package["_workspace_root"]) / "LICENSE"
         if license_path.is_file():
             notices.append(license_path)
