@@ -22,7 +22,7 @@ class PackageGateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_private_artifacts_fail(self):
-        for artifact in ["data/profiles/alola/saves/main", "data/config/library.json", "cache/recomp/librecomp.a", "game.cxi", "game.3ds", "keys.keys", "workspace/target/runtime", "logs/run.log"]:
+        for artifact in ["data/profiles/alola/saves/main", "data/config/library.json", "cache/recomp/librecomp.a", "game.cxi", "game.3ds", "keys.keys", "workspace/target/runtime", "workspace/moon-target/runtime", "logs/run.log"]:
             with self.subTest(artifact=artifact):
                 result = self.check_files([artifact])
                 self.assertNotEqual(result.returncode, 0, result.stdout)
