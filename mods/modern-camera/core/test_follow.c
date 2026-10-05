@@ -8,7 +8,7 @@ static int obstruction(void *user,McVec3 start,McVec3 end,float radius,float *fr
 }
 int main(void) {
     McFollow state = {0}; McPose pose;
-    McFollowConfig config = {600, 0, 0, 0, 0.1f};
+    McFollowConfig config = {600, 0, 0, 0, 0.1f, 0.8f};
     McVec3 focus = {10, 20, 30};
     assert(mc_follow_step(&state, &config, focus, 1.f/30, &pose));
     close_to(pose.position.x,10); close_to(pose.position.y,20); close_to(pose.position.z,630);
@@ -20,6 +20,7 @@ int main(void) {
     assert(mc_follow_step(&twice,&config,focus,1.f/60,&b));
     assert(mc_follow_step(&twice,&config,focus,1.f/60,&b));
     close_to(a.position.x,b.position.x);
+    close_to(a.fov_y,b.fov_y);
     config.distance = NAN; assert(!mc_follow_step(&state,&config,focus,1.f/30,&pose));
     config.yaw=0; config.pitch=0;
     mc_orbit_input(&config,0.1f,0,0,0,1.f/30,2,0.01f,0.15f,0);

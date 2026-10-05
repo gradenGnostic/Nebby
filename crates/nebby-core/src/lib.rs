@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub mod library;
+pub mod modern_camera;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
@@ -53,6 +54,8 @@ pub struct Config {
     pub graphics: GraphicsSettings,
     #[serde(default)]
     pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
+    #[serde(default)]
+    pub modern_camera: BTreeMap<String,modern_camera::Settings>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -80,6 +83,7 @@ impl Config {
             mods: BTreeMap::new(),
             graphics: GraphicsSettings::default(),
             keybinds:BTreeMap::new(),
+            modern_camera:BTreeMap::new(),
         }
     }
     pub fn enabled(&self, id: &str) -> bool {
@@ -206,6 +210,19 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         .filter(|key| !env.contains_key(*key))
         .cloned()
         .collect();
+    let modern=c.mods.get("modern-camera").copied().unwrap_or(false);
+    env.insert("NEBBY_MODERN_CAMERA_FOLLOW_PROBE".into(),u8::from(modern).to_string());
+    env.insert("NEBBY_MODERN_CAMERA_TRACE".into(),"0".into());
+    if modern {
+        let key=modern_camera::profile_key(&t.id,&c.profile);
+        let settings=c.modern_camera.get(&key).cloned().unwrap_or_default();
+        env.extend(settings.environment()?);
+        if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
+            let mut bindings=default_keybinds();
+            for (action,key) in [("circle_up","W"),("circle_down","S"),("circle_left","A"),("circle_right","D"),("x","C"),("y","V")] {bindings.insert(action.into(),key.into());}
+            env.insert("NEBBY_KEYBINDS".into(),bindings.iter().map(|(action,key)|format!("{action}={key}")).collect::<Vec<_>>().join(";"));
+        }
+    }
     env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,4).to_string());
     env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
     env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
@@ -294,6 +311,20 @@ mod tests {
         assert!(p.executable.starts_with("/w space/"));
         assert_eq!(p.environment["POKEMOON_RENDERER"], "triaevum");
         assert_eq!(p.environment["ZAKURO_HID_GAMEPLAY_BYPASS"], "1");
+    }
+    #[test]
+    fn modern_camera_plan_and_original_mode() {
+        let t=title();let mut c=Config::new(&t,"/sdk".into(),"/saves".into());
+        let descriptor:ModDescriptor=serde_json::from_str(include_str!("../../../mods/modern-camera/mod.json")).unwrap();
+        let off=launch_plan(&c,&t,&[descriptor.clone()]).unwrap();
+        assert_eq!(off.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"0");
+        c.mods.insert("modern-camera".into(),true);
+        let mut settings=modern_camera::Settings::default();settings.fov_degrees=50.;
+        c.modern_camera.insert(modern_camera::profile_key(&t.id,&c.profile),settings);
+        let on=launch_plan(&c,&t,&[descriptor]).unwrap();
+        assert_eq!(on.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
+        assert_eq!(on.environment["NEBBY_MODERN_CAMERA_FOV"],"50");
+        assert!(on.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));
     }
     #[test]
     fn unavailable_mod_rejected() {

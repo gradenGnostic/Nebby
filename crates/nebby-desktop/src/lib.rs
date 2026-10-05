@@ -106,6 +106,12 @@ impl Desktop {
         Ok(m)
     }
     pub fn command(&self, p: &CommandPlan, kind: &str) -> Result<Child, String> {
+        if kind=="launch" && p.environment.get("NEBBY_MODERN_CAMERA_FOLLOW_PROBE").is_some_and(|v|v=="1") {
+            let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check Modern Camera runtime: {e}"))?;
+            if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="modern_camera=true") {
+                return Err("Modern Camera needs a camera-enabled native build. Build / Update Recomp first.".into());
+            }
+        }
         self.write(
             &format!("builds/{kind}-plan.json"),
             &serde_json::to_vec_pretty(p).map_err(|e| e.to_string())?,
@@ -271,9 +277,14 @@ mod tests {
         let root=std::env::temp_dir().join(format!("nebby-sdk-recovery-{}",std::process::id()));
         let desktop=Desktop::new(root.clone()).unwrap();
         let (titles,_)=manifests().unwrap();
-        let settings=Config::new(&titles[0],root.join("missing-sdk").to_string_lossy().into_owned(),root.join("saves").to_string_lossy().into_owned());
+        let mut settings=Config::new(&titles[0],root.join("missing-sdk").to_string_lossy().into_owned(),root.join("saves").to_string_lossy().into_owned());
+        let key=modern_camera::profile_key(&titles[0].id,&settings.profile);
+        let mut camera=modern_camera::Settings::default();camera.distance=350.;camera.recenter_key="F8".into();
+        settings.modern_camera.insert(key.clone(),camera);
         desktop.save(&settings).unwrap();
         let loaded=desktop.load().unwrap();
+        assert_eq!(loaded.modern_camera[&key].distance,350.);
+        assert_eq!(loaded.modern_camera[&key].recenter_key,"F8");
         assert_eq!(loaded.workspace,default_workspace());
         assert!(Path::new(&loaded.workspace).join("static-recomp-work/nativeization/remove-zakuro/moon-native/Cargo.toml").is_file());
         assert!(!app_root().to_string_lossy().contains("/../"));

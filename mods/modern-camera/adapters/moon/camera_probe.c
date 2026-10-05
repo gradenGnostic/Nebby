@@ -1,4 +1,5 @@
-/* Read-only semantic camera tracing. No guest camera state is modified. */
+/* Moon EUR v1.0 semantic camera adapter and optional ownership diagnostics.
+ * Camera writes are confined to verified free-roam game camera state. */
 #include "recomp.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,19 @@ static int camera_active;
 static uint32_t field_manager;
 static uint32_t field_player;
 static uint32_t recenter_pending;
+void modern_camera_host_recenter(uint32_t held) {
+    static uint32_t previous;
+    if (held && !previous) recenter_pending=1;
+    previous=held;
+}
+static float preference(const char *name,float fallback,float minimum,float maximum) {
+    const char *text=getenv(name);if (!text) return fallback;
+    char *end;float value=strtof(text,&end);
+    if (end==text || *end || !isfinite(value) || value<minimum || value>maximum) {
+        fprintf(stderr,"MODERN_CAMERA_SETTING_REJECT %s\n",name);return fallback;
+    }
+    return value;
+}
 uint32_t modern_camera_enabled(void) {
     static int mode=-1;
     if (mode<0) {
@@ -60,7 +74,7 @@ static int field_word(Context *ctx,uint32_t object,uint32_t offset,uint32_t *out
     memcpy(out,bytes,4);return 1;
 }
 static int free_field(Context *ctx) {
-    uint32_t main,view,unit,active,camera,controller,target,vtable,method,player,events,actions;
+    uint32_t main,view,unit,active,camera,controller,target,vtable,method,player,events,actions,animation;
     if (!field_word(ctx,field_manager,4,&main) || !field_word(ctx,field_manager,8,&view) ||
         !field_word(ctx,field_manager,12,&unit) || !field_word(ctx,unit,4,&active) ||
         !field_word(ctx,unit,8,&camera) || !field_word(ctx,unit,12,&controller) ||
@@ -68,12 +82,12 @@ static int free_field(Context *ctx) {
         !field_word(ctx,controller,0xF4,&target) || !field_word(ctx,target,0,&vtable) ||
         !field_word(ctx,vtable,0x30,&method) || method!=m040_base+0x87550 ||
         !field_word(ctx,target,0x150,&player) || !field_word(ctx,player,0xD8,&events) ||
-        !field_word(ctx,player,0xE0,&actions)) return 0;
-    int safe=main==0 && (view==UINT32_MAX || view==0) && active && !events && !actions;
+        !field_word(ctx,player,0xE0,&actions) || !field_word(ctx,camera,0x68,&animation)) return 0;
+    int safe=main==0 && (view==UINT32_MAX || view==0) && active && !events && !actions && !(animation&255);
     field_player=safe?player:0;
     static int previous=-1;
     if (enabled() && previous!=safe) {
-        fprintf(stderr,"CAMERA_CONTEXT free=%d manager=%08x main=%u view=%d unit=%08x player=%08x events=%u actions=%u\n",safe,field_manager,main,(int32_t)view,unit,player,events,actions);
+        fprintf(stderr,"CAMERA_CONTEXT free=%d manager=%08x main=%u view=%d unit=%08x player=%08x events=%u actions=%u animation=%u\n",safe,field_manager,main,(int32_t)view,unit,player,events,actions,animation&255);
         previous=safe;
     }
     return safe;
@@ -167,7 +181,21 @@ static void follow_probe(Context *ctx) {
     }
     if (camera != ctx->r[0]) { mc_follow_reset(&state); camera = ctx->r[0]; }
     /* ~606 units observed retail camera distance in the field trace. */
-    static McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f};
+    static McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f, 0};
+    static int configured,invert,collision;
+    static float mouse_speed,stick_speed,fov;
+    if (!configured) {
+        config.distance=preference("NEBBY_MODERN_CAMERA_DISTANCE",600,80,1200);
+        config.height=preference("NEBBY_MODERN_CAMERA_HEIGHT",0,-100,300);
+        config.smoothing_seconds=preference("NEBBY_MODERN_CAMERA_SMOOTHING",0.08f,0,0.5f);
+        mouse_speed=0.0025f*preference("NEBBY_MODERN_CAMERA_MOUSE",1,0.05f,5);
+        stick_speed=2*preference("NEBBY_MODERN_CAMERA_STICK",1,0.05f,5);
+        invert=preference("NEBBY_MODERN_CAMERA_INVERT_Y",0,0,1)!=0;
+        collision=preference("NEBBY_MODERN_CAMERA_COLLISION",0,0,1)!=0 || getenv("NEBBY_MODERN_CAMERA_COLLISION_PROBE");
+        fov=preference("NEBBY_MODERN_CAMERA_FOV",0,25,85)*0.01745329252f;
+        config.fov_y=fov;
+        configured=1;
+    }
     float seconds = previous_time && host_input.seconds >= previous_time ?
         (float)(host_input.seconds-previous_time) : 0;
     previous_time=host_input.seconds;
@@ -180,20 +208,27 @@ static void follow_probe(Context *ctx) {
         }
         recenter_pending=0;
     }
-    mc_orbit_input(&config,host_input.x,host_input.y,mouse_x,mouse_y,seconds,2.0f,0.0025f,0.15f,0);
+    mc_orbit_input(&config,host_input.x,host_input.y,mouse_x,mouse_y,seconds,stick_speed,mouse_speed,0.15f,invert);
     mouse_x=0;mouse_y=0;
     if (!state.initialized) {
         float original[3];
         if (!vector(ctx,ctx->r[1],original)) return;
         state.pose=(McPose){.position={original[0],original[1],original[2]},
             .target={focus[0],focus[1],focus[2]},.up={0,1,0}};
+        uint32_t bits;
+        if (field_word(ctx,ctx->r[0],0xAC,&bits)) memcpy(&state.pose.fov_y,&bits,4);
         state.initialized=1;
     }
     McPose pose;
     if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, seconds, &pose)) return;
-    if (getenv("NEBBY_MODERN_CAMERA_COLLISION_PROBE")) {
+    if (collision) {
         if (mc_resolve_collision(&pose,0,20,moon_collision,ctx)<0) return;
         state.pose=pose;
+    }
+    if (fov>0) {
+        uint32_t address=ctx->r[0]+0xAC;
+        for (unsigned i=0;i<4;++i) if (!ctx->write_pages[(address+i)>>12]) return;
+        for (unsigned i=0;i<4;++i) ctx->write_pages[(address+i)>>12][(address+i)&4095]=((uint8_t *)&pose.fov_y)[i];
     }
     const McVec3 *values[2] = {&pose.position, &pose.target};
     for (unsigned arg = 1; arg <= 2; ++arg)
@@ -202,7 +237,9 @@ static void follow_probe(Context *ctx) {
             ctx->write_pages[address >> 12][address & 4095] = ((const uint8_t *)values[arg-1])[i];
         }
     static unsigned writes;
-    if (++writes == 1) fprintf(stderr,"MODERN_CAMERA_FIXED_FOLLOW owner=%08x controller=%08x semantic=FieldRo.ControllerTypeArea.LookAt renderer_override=0\n",camera,ctx->r[4]);
+    if (++writes == 1) {
+        fprintf(stderr,"MODERN_CAMERA_FIXED_FOLLOW owner=%08x controller=%08x semantic=FieldRo.ControllerTypeArea.LookAt renderer_override=0 distance=%f height=%f fov=%f smoothing=%f collision=%d\n",camera,ctx->r[4],config.distance,config.height,fov,config.smoothing_seconds,collision);
+    }
 }
 static void trace(Context *ctx, uint32_t entry, const char *name) {
     if (ctx->r[15] != entry || !enabled()) return;
@@ -260,7 +297,9 @@ void __wrap_m040_f_00035DEC(Context *ctx) {
     /* Retail DIRECT mode returns true before touching the stick log.
        Refresh heading while orbiting, without changing the translator's mode. */
     uint32_t manager,events,actions;
-    if (ctx->r[15]==m040_base+0x35DEC && !ctx->thumb && camera_active &&
+    static int relative=-1;
+    if (relative<0) relative=preference("NEBBY_MODERN_CAMERA_RELATIVE",1,0,1)!=0;
+    if (relative && ctx->r[15]==m040_base+0x35DEC && !ctx->thumb && camera_active &&
         host_input.seconds-last_camera_time<0.1 &&
         field_word(ctx,ctx->r[0],0x1C,&manager) && manager==field_manager &&
         field_word(ctx,field_player,0xD8,&events) && !events &&
@@ -286,7 +325,7 @@ void __wrap_f_0040D2F8(Context *ctx) {
 extern void __real_m040_f_000338B0(Context *);
 void __wrap_m040_f_000338B0(Context *ctx) {
     static unsigned samples;
-    if (ctx->r[15]==m040_base+0x338B0 && ctx->r[14]==m040_base+0x36604)
+    if (modern_camera_enabled() && ctx->r[15]==m040_base+0x338B0 && ctx->r[14]==m040_base+0x36604)
         field_manager=ctx->r[5];
     if (enabled() && ctx->r[15] == m040_base+0x338B0 && samples++ < 3)
         fprintf(stderr,"CAMERA_AREA_UPDATE controller=%08x camera=%08x caller=%08x r4=%08x r5=%08x r6=%08x\n",ctx->r[0],ctx->r[1],ctx->r[14],ctx->r[4],ctx->r[5],ctx->r[6]);

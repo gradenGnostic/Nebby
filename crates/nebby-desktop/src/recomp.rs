@@ -180,11 +180,13 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     println!("STAGE Building native runtime");
     let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
         .env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
+        .env("NEBBY_MODERN_CAMERA_ROOT",crate::app_root().join("mods/modern-camera"))
         .env("CARGO_TARGET_DIR",workspace.join("static-recomp-work/native-renderer/moon-target")).current_dir(workspace).status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
     if !status.success(){return Err("Native build failed; view build log".into());}
     println!("STAGE Finalizing");
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
     artifacts.extend(override_files(&overrides)?);
+    sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;
     for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }

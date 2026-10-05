@@ -4,7 +4,7 @@
 typedef struct { float x, y, z; } McVec3;
 typedef struct { McVec3 position, target, up; float fov_y; } McPose;
 typedef struct {
-    float distance, height, pitch, yaw, smoothing_seconds;
+    float distance, height, pitch, yaw, smoothing_seconds, fov_y;
 } McFollowConfig;
 typedef struct { McPose pose; int initialized; } McFollow;
 

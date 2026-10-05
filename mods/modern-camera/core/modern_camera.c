@@ -46,12 +46,13 @@ int mc_follow_step(McFollow *state, const McFollowConfig *c,
     if (!state || !c || !output || !isfinite(seconds) || seconds < 0 ||
         !isfinite(c->distance) || c->distance <= 0 || !isfinite(c->height) ||
         !isfinite(c->pitch) || !isfinite(c->yaw) ||
-        !isfinite(c->smoothing_seconds) || c->smoothing_seconds < 0 ||
+        !isfinite(c->smoothing_seconds) || c->smoothing_seconds < 0 || !isfinite(c->fov_y) ||
         !isfinite(focus.x) || !isfinite(focus.y) || !isfinite(focus.z)) return 0;
     McPose desired = {0};
     desired.target = focus;
     desired.target.y += c->height;
     desired.up.y = 1;
+    desired.fov_y=c->fov_y;
     float pitch = fmaxf(-1.4f, fminf(1.4f, c->pitch));
     float horizontal = c->distance * cosf(pitch);
     desired.position = (McVec3){desired.target.x + horizontal * sinf(c->yaw),
@@ -62,6 +63,7 @@ int mc_follow_step(McFollow *state, const McFollowConfig *c,
 #define SMOOTH(field) desired.field = state->pose.field + weight * (desired.field - state->pose.field)
         SMOOTH(position.x); SMOOTH(position.y); SMOOTH(position.z);
         SMOOTH(target.x); SMOOTH(target.y); SMOOTH(target.z);
+        SMOOTH(fov_y);
 #undef SMOOTH
     }
     state->pose = desired;

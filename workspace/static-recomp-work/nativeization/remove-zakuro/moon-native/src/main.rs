@@ -21,6 +21,9 @@ fn console_identity(root:&Path)->std::io::Result<u64>{
     Ok(u64::from_le_bytes(bytes.try_into().map_err(|_|std::io::Error::new(std::io::ErrorKind::InvalidData,"console identity must contain eight bytes"))?))
 }
 fn main(){
+    if std::env::args().nth(1).as_deref()==Some("--capabilities") {
+        println!("modern_camera={}",cfg!(nebby_modern_camera));return;
+    }
     env_logger::init();
     let args:Vec<_>=std::env::args().collect();assert_eq!(args.len(),4,"pokemoon-native <game> <profile> <native CTR library>");
     let image=NativeProcessImage::open(Path::new(&args[1]),TitleProfile::load(Path::new(&args[2])).unwrap()).unwrap();
@@ -47,6 +50,23 @@ fn main(){
         if tick>=timing.frame{
             let p=&mut *process;let services=p.services.as_mut().unwrap();
             let mut input=window.input();gamepads.sample(&mut input);
+            #[cfg(nebby_modern_camera)]
+            {
+                unsafe extern "C" {
+                    fn modern_camera_enabled()->u32;
+                    fn modern_camera_host_stick(x:f32,y:f32,recenter:u32,seconds:f64);
+                    fn modern_camera_capture_requested()->u32;
+                    fn modern_camera_host_mouse(x:f32,y:f32,captured:u32);
+                    fn modern_camera_host_recenter(held:u32);
+                }
+                if unsafe { modern_camera_enabled()!=0 } {
+                let (x,y,recenter)=gamepads.camera_input();
+                unsafe { modern_camera_host_stick(x,y,u32::from(recenter),tick as f64/pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ as f64); }
+                let (x,y,captured)=window.relative_mouse(unsafe{modern_camera_capture_requested()!=0});
+                unsafe { modern_camera_host_mouse(x,y,u32::from(captured)); }
+                unsafe { modern_camera_host_recenter(u32::from(window.camera_recenter())); }
+                }
+            }
             pokemon3ds_runtime::platform::input::update(pokemon3ds_runtime::platform::input::PcInputState::new(input.buttons,input.circle_x,input.circle_y).with_press_edges(input.pressed_buttons,input.pressed_circle));
             services.hid.sample(pokemon3ds_runtime::services::hid::HidInput{buttons:input.buttons,circle_x:input.circle_x,circle_y:input.circle_y,touch:(input.touch_down!=0).then_some((input.touch_x.clamp(0,319)as u16,input.touch_y.clamp(0,239)as u16))},tick,&mut p.memory,&mut p.kernel).unwrap();
             services.gsp.vblank(&mut pokemon3ds_runtime::platform::gpu::GpuHost{memory:&mut p.memory,gpu:p.gpu.as_mut().unwrap()},&mut p.kernel).unwrap();

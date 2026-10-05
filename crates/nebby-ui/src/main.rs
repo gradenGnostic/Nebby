@@ -376,6 +376,30 @@ impl eframe::App for Nebby {
                                         .size(11.)
                                         .color(Color32::from_rgb(159, 153, 180)),
                                 );
+                                if m.id=="modern-camera" && enabled {
+                                    let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
+                                    let settings=self.config.modern_camera.entry(key).or_default();
+                                    let mut changed=false;
+                                    ui.add_enabled_ui(self.job.is_none(),|ui|{
+                                        for (label,value,min,max) in [
+                                            ("Mouse sensitivity",&mut settings.mouse_sensitivity,0.05,5.),
+                                            ("Controller sensitivity",&mut settings.controller_sensitivity,0.05,5.),
+                                            ("Distance",&mut settings.distance,80.,1200.),
+                                            ("Height",&mut settings.height,-100.,300.),
+                                            ("FOV",&mut settings.fov_degrees,25.,85.),
+                                            ("Smoothing",&mut settings.smoothing,0.,0.5)] {
+                                            changed|=ui.add(egui::Slider::new(value,min..=max).text(label)).changed();
+                                        }
+                                        changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
+                                        changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
+                                        changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
+                                        egui::ComboBox::from_id_salt("modern-camera-recenter").selected_text(format!("Recenter: {} / R3",settings.recenter_key)).show_ui(ui,|ui|{
+                                            for key in ["R","T","F","Space","F7","F8"] {changed|=ui.selectable_value(&mut settings.recenter_key,key.into(),key).changed();}
+                                        });
+                                        ui.label("Changes apply next launch.");
+                                    });
+                                    self.dirty|=changed;
+                                }
                             }
                             });
                         });
