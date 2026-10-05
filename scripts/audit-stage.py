@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only public-package gate. User-generated game executables stay private."""
-import pathlib, subprocess, sys, tomllib
+import pathlib, subprocess, sys, tomllib, re
 
 root=pathlib.Path(sys.argv[1]).resolve()
 errors=[]
@@ -26,6 +26,13 @@ for path in root.rglob("*"):
         symbols=subprocess.run(["nm","--defined-only",str(path)],capture_output=True,text=True)
         if any(line.split()[-1:] in (["recomp_entries"],["recomp_entry_count"]) for line in symbols.stdout.splitlines()):
             errors.append(f"Translated retail game executable/library: {relative}")
+    if elf:
+        dynamic = subprocess.run(["readelf", "-d", str(path)], capture_output=True, text=True)
+        if re.search(r"(?:RPATH|RUNPATH).*?/home/", dynamic.stdout):
+            errors.append(f"Developer library search path: {relative}")
+    if path.suffix.lower() in {".json", ".toml", ".cmake"} or path.name == "CMakeLists.txt":
+        if re.search(r"/home/[A-Za-z0-9_.-]+/", path.read_text(errors="replace")):
+            errors.append(f"Developer configuration path: {relative}")
 for error in errors:print(f"FAIL {error}")
 print(f"STAGE_AUDIT errors={len(errors)}")
 sys.exit(bool(errors))
