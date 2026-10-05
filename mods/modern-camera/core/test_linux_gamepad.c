@@ -1,5 +1,6 @@
 /* Linux-only test driver; not part of the portable mod/runtime.
- * stdin: '<axis code> <value>' lines; EOF destroys the virtual device. */
+ * stdin: '<axis code> <value>'; negative codes select buttons.
+ * EOF destroys the virtual device. */
 #include <linux/uinput.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -30,7 +31,7 @@ int main(void) {
     puts("TEST_GAMEPAD_READY");fflush(stdout);
     int code,value;
     while(scanf("%d %d",&code,&value)==2) {
-        struct input_event event={0};event.type=EV_ABS;event.code=code;event.value=value;
+        struct input_event event={0};event.type=code<0?EV_KEY:EV_ABS;event.code=code<0?-code:code;event.value=value;
         require(write(fd,&event,sizeof(event))==sizeof(event));
         memset(&event,0,sizeof(event));event.type=EV_SYN;event.code=SYN_REPORT;
         require(write(fd,&event,sizeof(event))==sizeof(event));

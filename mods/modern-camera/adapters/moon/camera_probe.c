@@ -15,6 +15,14 @@ static int camera_active;
 static uint32_t field_manager;
 static uint32_t field_player;
 static uint32_t recenter_pending;
+uint32_t modern_camera_enabled(void) {
+    static int mode=-1;
+    if (mode<0) {
+        const char *value=getenv("NEBBY_MODERN_CAMERA_FOLLOW_PROBE");
+        mode=value && !strcmp(value,"1");
+    }
+    return mode;
+}
 uint32_t modern_camera_capture_requested(void) {
     return camera_active && host_input.seconds >= last_camera_time &&
         host_input.seconds-last_camera_time < 0.1;
@@ -83,18 +91,67 @@ static int player_heading(Context *ctx,float *heading) {
     *heading=atan2f(2*(q[0]*q[2]+q[3]*q[1]),1-2*(q[0]*q[0]+q[1]*q[1]));
     return 1;
 }
+extern void m040_f_0006FC94(Context *);
+static int moon_collision(void *user,McVec3 start,McVec3 end,float radius,float *fraction) {
+    Context *ctx=user;
+    (void)radius; /* Thin ray first; swept radius remains pending. */
+    uint32_t scenes[2];
+    if (!field_word(ctx,field_player,0x39C,&scenes[0]) ||
+        !field_word(ctx,field_player,0x3A0,&scenes[1]) || ctx->r[13]<4112) return -1;
+    uint32_t scratch=(ctx->r[13]-4096)&~15u;
+    uint8_t saved[4096];
+    for (unsigned i=0;i<4096;++i) {
+        uint32_t a=scratch+i;
+        if (!ctx->read_pages[a>>12] || !ctx->write_pages[a>>12]) return -1;
+        saved[i]=ctx->read_pages[a>>12][a&4095];
+    }
+    float from[4]={start.x,start.y,start.z,0},to[4]={end.x,end.y,end.z,0};
+    uint32_t source=scratch+3500,destination=scratch+3520,output=scratch+3552;
+    for (unsigned i=0;i<16;++i) {
+        uint32_t a=source+i;ctx->write_pages[a>>12][a&4095]=((uint8_t *)from)[i];
+        a=destination+i;ctx->write_pages[a>>12][a&4095]=((uint8_t *)to)[i];
+    }
+    int result=0,queries=0;
+    float nearest=1;
+    for (unsigned scene=0;scene<2;++scene) {
+        if (!scenes[scene] || (scene && scenes[scene]==scenes[0])) continue;
+        uint32_t vfp[32],fpscr=*ctx->fpscr;
+        memcpy(vfp,ctx->vfp,sizeof(vfp));
+        Context call=*ctx;call.vfp=vfp;call.fpscr=&fpscr;
+        call.r[0]=scenes[scene];call.r[1]=source;call.r[2]=destination;call.r[3]=output;
+        call.r[13]=scratch+3072;call.r[14]=0xFFFFFFF0;call.r[15]=m040_base+0x6FC94;
+        call.exit=0;call.depth=0;call.budget=1000000;call.thumb=0;
+        m040_f_0006FC94(&call);
+        if (call.exit || call.r[15]!=0xFFFFFFF0) {result=-1;break;}
+        ++queries;
+        if (call.r[0]) {
+            float hit[3];
+            if (!vector(ctx,output,hit)) {result=-1;break;}
+            McVec3 d={end.x-start.x,end.y-start.y,end.z-start.z};
+            float denominator=d.x*d.x+d.y*d.y+d.z*d.z;
+            float t=((hit[0]-start.x)*d.x+(hit[1]-start.y)*d.y+(hit[2]-start.z)*d.z)/denominator;
+            if (!isfinite(t) || t<0 || t>1) {result=-1;break;}
+            nearest=fminf(nearest,t);result=1;
+        }
+    }
+    for (unsigned i=0;i<4096;++i) {
+        uint32_t a=scratch+i;ctx->write_pages[a>>12][a&4095]=saved[i];
+    }
+    if (!queries) return -1;
+    if (result==1) *fraction=nearest;
+    static int first;
+    if (!first && enabled()) {
+        fprintf(stderr,"MODERN_CAMERA_COLLISION_QUERY ground=%08x wall=%08x result=%d fraction=%f\n",scenes[0],scenes[1],result,nearest);first=1;
+    }
+    return result;
+}
 /* Explicit stage-two experiment, not the finished mod toggle. The final
  * adapter must additionally prove free-roam ownership before enabling this. */
 static void follow_probe(Context *ctx) {
-    static int mode = -1;
     static uint32_t camera;
     static McFollow state;
     static double previous_time;
-    if (mode < 0) {
-        const char *value = getenv("NEBBY_MODERN_CAMERA_FOLLOW_PROBE");
-        mode = value && !strcmp(value, "1");
-    }
-    if (!mode || ctx->r[15] != 0x0040D2F8 || !m040_base ||
+    if (!modern_camera_enabled() || ctx->r[15] != 0x0040D2F8 || !m040_base ||
         ctx->r[14] != m040_base + 0x33AFC) return;
     if (!free_field(ctx)) { camera_active=0;recenter_pending=0;previous_time=0;mc_follow_reset(&state);return; }
     camera_active=1;last_camera_time=host_input.seconds;
@@ -117,7 +174,10 @@ static void follow_probe(Context *ctx) {
     if (seconds > 0.1f) seconds=0.1f;
     if (recenter_pending) {
         float heading;
-        if (player_heading(ctx,&heading)) config.yaw=remainderf(heading+3.14159265359f,6.28318530718f);
+        if (player_heading(ctx,&heading)) {
+            config.yaw=remainderf(heading+3.14159265359f,6.28318530718f);
+            if (enabled()) fprintf(stderr,"MODERN_CAMERA_RECENTER player=%08x heading=%f yaw=%f\n",field_player,heading,config.yaw);
+        }
         recenter_pending=0;
     }
     mc_orbit_input(&config,host_input.x,host_input.y,mouse_x,mouse_y,seconds,2.0f,0.0025f,0.15f,0);
@@ -131,6 +191,10 @@ static void follow_probe(Context *ctx) {
     }
     McPose pose;
     if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, seconds, &pose)) return;
+    if (getenv("NEBBY_MODERN_CAMERA_COLLISION_PROBE")) {
+        if (mc_resolve_collision(&pose,0,20,moon_collision,ctx)<0) return;
+        state.pose=pose;
+    }
     const McVec3 *values[2] = {&pose.position, &pose.target};
     for (unsigned arg = 1; arg <= 2; ++arg)
         for (unsigned i = 0; i < 12; ++i) {

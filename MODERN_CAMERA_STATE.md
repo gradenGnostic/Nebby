@@ -130,3 +130,22 @@ Latest continuation:
   observed caller FieldRo+6FD48. Added scene-entry trace (next build).
 - Next: build current adapter; identify scene pointer from6FC94 live calls;
   connect checked query via isolated game-call context; verify wall response.
+
+Collision/recenter continuation:
+- Runtime fa0c02b: collision bindings, R3 short-click edge latch, mod-off
+  skips camera host input/capture calls. Latest source needs final rebuild.
+- Retail AdjustGround0039B1CC uses player+39C (ground), live149f32c8.
+  CheckValidGround loads player+3A0 (wall), live149ef32c.
+- NEBBY_MODERN_CAMERA_COLLISION_PROBE=1 invokes actual FieldRo+6FC94
+  with cloned registers/VFP and checked/restored4096-byte guest stack slice.
+  No fabricated geometry, no renderer hook. Thin ray, not sphere sweep.
+- /tmp/moon-camera-query-run.log: real hit fraction0.092022; eye pulled inward.
+  /tmp/moon-camera-collision-hit.png shows too-close character near room exit;
+  /tmp/moon-camera-collision-orbit.png shows orbit away from obstruction.
+  Collision query works, indoor close-camera handling still needs tuning.
+- /tmp/moon-camera-recenter-run.log and /tmp/moon-camera-r3-confirmed.png:
+  R3 heading0 yaw-pi, visible camera behind player. Cutaway interior lacks
+  geometry from some angles; this is not a renderer regression to fix here.
+- Unit obstruction test passed: hit clearance, invalid NaN, fraction0.
+- Next: configuration/FOV plus minimum-distance behavior; Nebby mod UI,
+  persistence, adapter documentation and disabled-mode runtime proof.
