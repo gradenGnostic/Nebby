@@ -94,3 +94,17 @@ is not described as successful uploader signature verification. Use
 This source collection is not legal clearance, a source offer, or a claim that
 all remaining dependency sources are supplied. Package manifests now hash the
 license/source-notice tree in addition to SDK sources and managed ELF artifacts.
+
+2026-10-05 expansion: 10 exact distro source sets / 23 archives now collected
+for ALSA, PulseAudio, libasyncns, libdecor, libgcrypt, libgpg-error, SDL2,
+libsndfile, mpg123 and systemd (about 29 MiB). A synthetic regression test proves
+hash checking, identical cache reuse, tampered-descriptor/archive rejection,
+no unchecked overwrite and honest missing-PGP-key reporting. No uploader
+signature is claimed verified (0/10); hashes come from official HTTPS descriptors.
+
+Independent RAM candidate `/dev/shm/nebby-public-candidate-20261005-v4` includes
+those source sets and the newly clean-built renderer, without changing the
+disk-backed working stages. Privacy/source/path audit passes; new renderer
+loads with RTLD_NOW against v4's relative bundled libraries. RAM staging avoids
+filling the disk, which has about 31 MiB left; this candidate is ephemeral across
+reboot and is not a public release. Other source/license coverage remains open.
