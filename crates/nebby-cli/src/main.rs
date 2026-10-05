@@ -48,13 +48,13 @@ fn run() -> Result<(), String> {
             }
         }
         "build" => {
-            let status = desktop
-                .build(&build_plan(&c, t))?
-                .wait()
-                .map_err(|e| e.to_string())?;
-            if !status.success() {
-                return Err(format!("Build exit: {status}"));
-            }
+            recomp::worker([
+                c.workspace.clone(),
+                join(&c.workspace, &t.input),
+                join(&c.workspace, &t.build_manifest),
+                managed_tool("3dsrecomp", std::path::Path::new(&c.workspace)).to_string_lossy().into_owned(),
+                desktop.root.join("builds").join(&c.title).to_string_lossy().into_owned(),
+            ].into_iter())?;
         }
         _ => return Err("Use status | plan | launch | build".into()),
     }
