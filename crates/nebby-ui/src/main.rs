@@ -56,7 +56,6 @@ fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool,art:Option<&egui::TextureH
     p.text(egui::pos2(left,rect.top()+27.),egui::Align2::LEFT_TOP,"N E B B Y   /   L I B R A R Y",egui::FontId::proportional(12.),LILAC);
     p.text(egui::pos2(left,rect.top()+57.),egui::Align2::LEFT_TOP,name,egui::FontId::proportional(if rect.width()>700.{42.}else{30.}),Color32::from_rgb(232,237,255));
     p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,if native{"EUR / v1.0    ·    NATIVE"}else{"EXPERIMENTAL    ·    ZAKURO ONLY"},egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
-    p.text(egui::pos2(left,rect.top()+156.),egui::Align2::LEFT_TOP,"Your journey, recompiled.",egui::FontId::proportional(16.),LILAC);
 }
 struct Nebby {
     desktop: Desktop,
@@ -143,7 +142,7 @@ impl Nebby {
             config,
             icon,
             artwork,
-            status: "Ready for your next adventure.".into(),
+            status: String::new(),
             job: None,
             dirty: false,
             library,
@@ -242,12 +241,7 @@ impl eframe::App for Nebby {
             .resizable(false)
             .show(ui, |ui| {
                 if ui.button("View log").clicked(){self.log_open=true;}
-                ui.label(RichText::new(&self.status).color(GOLD));
-                ui.label(
-                    RichText::new("Static recomp / native controls / original 3DS screens")
-                        .size(11.)
-                        .color(LILAC),
-                );
+                if !self.status.is_empty(){ui.label(RichText::new(&self.status).color(GOLD));}
             });
         egui::Panel::left("moon-sidebar")
             .resizable(false)
@@ -260,11 +254,6 @@ impl eframe::App for Nebby {
                 ui.vertical_centered(|ui| {
                     ui.image((self.icon.id(), egui::vec2(76., 72.)));
                     ui.label(RichText::new("NEBBY").size(32.).color(LILAC).strong());
-                    ui.label(
-                        RichText::new("Your journey, recompiled.")
-                            .color(GOLD)
-                            .size(14.),
-                    );
                 });
                 ui.add_space(14.);
                 ui.separator();
@@ -350,13 +339,11 @@ impl eframe::App for Nebby {
                         .inner_margin(16.)
                         .show(&mut cols[0], |ui| {
                             ui.heading("Play & build");
-                            ui.label("Static recompilation · independent native runtime");
                             let build_state=if self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
                             ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
                             let ready=build_state==nebby_core::library::BuildState::Ready&&self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Begin adventure").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
-                            if !ready{ui.small("Import a compatible game and build to play.");}
                             ui.add_space(12.);
                             egui::CollapsingHeader::new("Mods").show(ui,|ui|{
                             if ui.button("Import mod descriptor…").clicked() {
@@ -518,7 +505,7 @@ fn main() -> eframe::Result {
     let icon=egui::IconData{rgba:brand_pixels(),width:128,height:128};
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Nebby • Your journey, recompiled")
+            .with_title("Nebby")
             .with_icon(icon)
             .with_inner_size([1280., 720.])
             .with_min_inner_size([850., 650.]),

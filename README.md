@@ -1,5 +1,11 @@
 # Nebby
 
+The personal-server source checkout includes Linux x86_64 executables at
+`tools/3dsrecomp/3dsrecomp` and `runtimes/zakuro/zakuro`; cloning does not require
+building these tools separately. They are generic tools, not a Moon game build.
+Their donor notices remain under `licenses/`. Other host architectures need
+matching tool builds; these binaries are not universal or Android executables.
+
 A game library, recompiler frontend and mod manager for Nintendo 3DS Pokémon.
 Linux-first Rust desktop launcher using egui/eframe; native Moon uses NRI/Vulkan.
 
