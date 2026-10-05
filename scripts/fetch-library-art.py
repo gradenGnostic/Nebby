@@ -5,8 +5,10 @@ root = pathlib.Path(__file__).resolve().parent.parent / "assets/steamgriddb"
 root.mkdir(parents=True, exist_ok=True)
 key = os.environ["NEBBY_ART_API_KEY"]
 def api(path):
-    result = json.loads(subprocess.check_output(["curl", "-fsS", "--max-time", "30",
-        "-H", "Authorization: Bearer " + key, "https://www.steamgriddb.com/api/v2/" + path]))
+    response = subprocess.run(["curl", "-fsS", "--max-time", "30",
+        "-H", "Authorization: Bearer " + key, "https://www.steamgriddb.com/api/v2/" + path], capture_output=True)
+    if response.returncode: raise RuntimeError("Artwork API request failed; credentials omitted")
+    result = json.loads(response.stdout)
     if not result.get("success"): raise RuntimeError("Artwork request rejected")
     return result["data"]
 def normal(name):
