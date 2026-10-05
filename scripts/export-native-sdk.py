@@ -40,6 +40,8 @@ for relative in (
     "static-recomp-work/native-filesystem/tests",
     "static-recomp-work/native-filesystem/CMakeLists.txt",
     "static-recomp-work/native-renderer/moon_adapter",
+    "static-recomp-work/native-renderer/deps/usr/include/nlohmann",
+    "static-recomp-work/native-renderer/deps/usr/share/doc/nlohmann-json3-dev/copyright",
     "tools/external/3dsrecomp/src",
     "tools/external/3dsrecomp/abi",
     "tools/external/3dsrecomp/Cargo.toml",

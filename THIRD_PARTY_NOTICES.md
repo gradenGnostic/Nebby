@@ -1,5 +1,10 @@
 # Third-party licenses and release scope
 
+Native service SDK builds use JSON for Modern C++ 3.11.3 (Niels Lohmann,
+2013–2023, MIT). Exported headers retain SPDX/copyright notices; the SDK
+also includes the installed dependency's complete copyright/license file
+under `workspace/static-recomp-work/native-renderer/deps/usr/share/doc/nlohmann-json3-dev/copyright`.
+
 Nebby's original launcher is MIT (LICENSE). This does not relicense games, character art, runtime donors or linked dependencies.
 
 | Component | Source license declaration | Obligations to preserve |
