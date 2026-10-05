@@ -126,6 +126,24 @@ fn build_service_sdk(workspace: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+fn build_filesystem_sdk(workspace: &Path) -> Result<(), String> {
+    if !workspace.join("static-recomp-work/native-renderer/runtime-project/CMakeLists.txt").is_file() { return Ok(()); }
+    println!("STAGE Building native filesystem SDK");
+    let source = workspace.join("static-recomp-work/native-filesystem");
+    let build = source.join("build-sdk");
+    run(Path::new("cmake"), &["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../lib".into(), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()], workspace)?;
+    run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_filesystem".into(), "--parallel".into(), "2".into()], workspace)?;
+    let compiled = build.join("libctr_native_filesystem.so");
+    let destination = source.join("build-bridge/libctr_native_filesystem.so");
+    if !compiled.is_file() { return Err("Native filesystem SDK output missing".into()); }
+    std::fs::create_dir_all(destination.parent().ok_or("Filesystem output directory missing")?).map_err(|e|e.to_string())?;
+    if !destination.is_file() || file_hash(&compiled)? != file_hash(&destination)? {
+        let pending = destination.with_extension("so.pending");
+        std::fs::copy(compiled, &pending).map_err(|e|e.to_string())?;
+        std::fs::rename(pending, destination).map_err(|e|e.to_string())?;
+    }
+    Ok(())
+}
 pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:&Path)->Result<(),String>{
     println!("STAGE Preparing game");
     let game=crate::import::inspect(input)?;
@@ -157,6 +175,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     }else{println!("STAGE Recomp cache current (game, tool, overrides and archive verified)");}
     if !manifest.is_file(){return Err("Native runtime build project missing".into());}
     build_service_sdk(workspace)?;
+    build_filesystem_sdk(workspace)?;
     build_renderer_sdk(workspace)?;
     println!("STAGE Building native runtime");
     let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
@@ -166,7 +185,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     println!("STAGE Finalizing");
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
     artifacts.extend(override_files(&overrides)?);
-    for relative in ["static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
+    for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }
     for relative in ["static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"]{
