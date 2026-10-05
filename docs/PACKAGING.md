@@ -123,3 +123,20 @@ archive-coverage audits pass. Uploader PGP signatures remain unverified (0),
 explicitly recorded. This closes the exact distro archive-availability check,
 not license clearance for every composite component. The missing upstream
 3dsrecomp notices remain unresolved; do not publish this candidate as cleared.
+
+## GitHub history gate — unresolved
+
+The final Git history audit found both unlicensed legacy Cosmog images still
+reachable in commits, despite their absence from the current index. Pushing
+the existing branch would publish them. `audit-public.py` now checks current
+source AND reachable filename history by default; object-list deduplication
+alone can hide a forbidden filename when two files share a blob. A synthetic
+regression test exercises this case. Current-tree-only auditing is explicitly
+named `--current-tree-only`, not equivalent to GitHub readiness.
+
+Do not rewrite/reset the authoritative local history or delete preserved work.
+Before publication the owner must choose a clean public source snapshot while
+keeping this local history intact, or establish redistribution permission for
+the historical assets. No history rewrite, new publication branch, push or
+upstream maintainer message has been authorized/performed. Missing upstream
+3dsrecomp license/copyright notices remain a separate external release gate.
