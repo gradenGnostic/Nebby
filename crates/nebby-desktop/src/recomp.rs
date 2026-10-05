@@ -82,6 +82,7 @@ fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
         "-S".into(), source.to_string_lossy().into_owned(),
         "-B".into(), build.to_string_lossy().into_owned(),
         "-DCMAKE_BUILD_TYPE=Release".into(),
+        "-DCMAKE_BUILD_RPATH=$ORIGIN/../../../../lib".into(),
     ], workspace)?;
     run(Path::new("cmake"), &[
         "--build".into(), build.to_string_lossy().into_owned(),

@@ -2,6 +2,8 @@
 
 ## Latest checkpoint 2026-10-05
 
+Final Cargo executable smoke now attempted through staged Nebby Begin Adventure. Title screen and Continue/Lilo/Mount Lanakila render correctly in original dual-screen mode. Selecting Continue causes a real runtime panic: `native service 0 rejected command 0001: -2147483648` (`cfg:u` dispatch returns INT32_MIN). Field/walk verification therefore FAILS for this new executable; prior manual-link smoke does not prove this build. Evidence `/tmp/nebby-cargo-moon-boot.png`, `/tmp/nebby-cargo-moon-menu.png`, staged `data/logs/launch.log`. Next: diagnose config-service guest buffer/flush or backend ABI/source discrepancy; do not mark complete. No second Moon instance was launched.
+
 - Managed Cargo build previously completed in 39.61s; warm rebuild in 0.08s. New Cargo executable still needs final field smoke. Baseline untouched.
 - `b981b0a`: recorded artifact metadata drives outdated state. `2b6b6af`: Observatory checks current build and required GSP/FS/renderer libraries, not merely executable presence.
 - `8d50131`, `fba3716`: worker configures/builds packaged renderer SDK before Cargo, installs atomically, tracks SDK sources. Desktop tests: 10 pass. End-to-end updated worker verification remains pending.
