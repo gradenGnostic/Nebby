@@ -16,16 +16,17 @@ import urllib.error
 parser = argparse.ArgumentParser()
 parser.add_argument("inventory", type=pathlib.Path)
 parser.add_argument("destination", type=pathlib.Path)
-parser.add_argument("--package", action="append", required=True)
+parser.add_argument("--package", action="append", default=[])
+parser.add_argument("--all-verified", action="store_true", help="Conservatively collect every verified binary package source, irrespective of license")
 parser.add_argument("--keyring", default="/usr/share/keyrings/ubuntu-archive-keyring.gpg")
 parser.add_argument("--require-signature", action="store_true", help="Require uploader signature validation against supplied keyring")
 args = parser.parse_args()
 packages = {}
 for library in json.loads(args.inventory.read_text()):
     for source in library.get("installed_source_metadata", []):
-        if source["source_package"] in args.package and source["staged_build_id_matches"]:
+        if (args.all_verified or source["source_package"] in args.package) and source["staged_build_id_matches"]:
             packages[(source["source_package"], source["source_version"])] = True
-if set(args.package) != {name for name, version in packages}:
+if (not args.all_verified and set(args.package) != {name for name, version in packages}) or not packages:
     raise SystemExit("Selected package lacks verified staged-binary source metadata")
 args.destination.mkdir(parents=True, exist_ok=True)
 record_path = args.destination / "SOURCE_ARCHIVES.json"
@@ -75,7 +76,31 @@ for name, version in sorted(packages):
             if error.code != 404:
                 raise
     if base is None:
-        raise RuntimeError(f"Exact source unavailable: {name} {version}")
+        # Superseded versions leave the live pool but remain in Ubuntu's archive.
+        query = urllib.parse.urlencode({"ws.op": "getPublishedSources", "source_name": name, "version": version, "exact_match": "true"})
+        with urllib.request.urlopen("https://api.launchpad.net/1.0/ubuntu/+archive/primary?" + query, timeout=30) as response:
+            publications = json.load(response)
+        for publication in publications.get("entries", []):
+            publication_url = publication.get("self_link", "")
+            if not re.fullmatch(r"https://api\.launchpad\.net/1\.0/ubuntu/\+archive/primary/\+sourcepub/[0-9]+", publication_url):
+                continue
+            with urllib.request.urlopen(publication_url + "?ws.op=sourceFileUrls", timeout=30) as response:
+                urls = json.load(response)
+            descriptors = [url for url in urls if urllib.parse.urlsplit(url).scheme == "https" and urllib.parse.urlsplit(url).hostname == "launchpad.net" and urllib.parse.unquote(urllib.parse.urlsplit(url).path).split("/")[-1] == filename]
+            if not descriptors:
+                continue
+            url = descriptors[0]
+            if descriptor.exists():
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    remote = response.read(1048576)
+                if descriptor.read_bytes() != remote:
+                    raise RuntimeError("Cached source descriptor differs from official archive")
+            else:
+                download(url, descriptor)
+            base = url.rsplit("/", 1)[0] + "/"
+            break
+        if base is None:
+            raise RuntimeError(f"Exact source unavailable: {name} {version}")
     signature = subprocess.run(["gpgv", "--keyring", args.keyring, str(descriptor)], capture_output=True, text=True)
     if signature.returncode and (args.require_signature or "No public key" not in signature.stderr):
         raise RuntimeError(f"Source signature validation failed: {name}")
@@ -98,6 +123,6 @@ for name, version in sorted(packages):
             raise RuntimeError("Source archive size mismatch")
         files.append({"file": archive, "sha256": digest, "size": int(size)})
     records = [record for record in records if (record["source_package"], record["source_version"]) != (name, version)]
-    records.append({"source_package": name, "source_version": version, "signature_verified": signature.returncode == 0, "descriptor_transport": "HTTPS from official Ubuntu archive; uploader key may not be installed", "source_base_url": base, "descriptor": filename, "descriptor_sha256": hashlib.sha256(descriptor.read_bytes()).hexdigest(), "archives": files})
+    records.append({"source_package": name, "source_version": version, "signature_verified": signature.returncode == 0, "descriptor_transport": "HTTPS from official Ubuntu archive/Launchpad; uploader key may not be installed", "source_base_url": base, "descriptor": filename, "descriptor_sha256": hashlib.sha256(descriptor.read_bytes()).hexdigest(), "archives": files})
     (args.destination / "SOURCE_ARCHIVES.json").write_text(json.dumps(records, indent=2) + "\n")
     print(f"SOURCE_VERIFIED {name} {version} archives={len(files)}", flush=True)

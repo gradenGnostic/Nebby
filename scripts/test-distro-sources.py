@@ -9,6 +9,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 SCRIPT = pathlib.Path(__file__).with_name("collect-distro-sources.py")
@@ -47,6 +48,19 @@ class SourceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Refusing unchecked overwrite"):
                 run()
             self.assertEqual(archive_path.read_bytes(), b"changed archive")
+            archive_path.write_bytes(archive)
+            normal_open = open_url
+            def open_url(url, timeout):
+                if "archive.ubuntu.com/ubuntu/pool/" in url:
+                    raise urllib.error.HTTPError(url, 404, "superseded", None, None)
+                if "getPublishedSources" in url:
+                    return io.BytesIO(json.dumps({"entries": [{"self_link": "https://api.launchpad.net/1.0/ubuntu/+archive/primary/+sourcepub/1"}]}).encode())
+                if "sourceFileUrls" in url:
+                    return io.BytesIO(json.dumps(["https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/fixture/1.0/fixture_1.0.dsc"]).encode())
+                return normal_open(url, timeout)
+            run()
+            record = json.loads((output / "SOURCE_ARCHIVES.json").read_text())[0]
+            self.assertTrue(record["source_base_url"].startswith("https://launchpad.net/"))
 
 
 if __name__ == "__main__":

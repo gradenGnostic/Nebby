@@ -108,3 +108,18 @@ disk-backed working stages. Privacy/source/path audit passes; new renderer
 loads with RTLD_NOW against v4's relative bundled libraries. RAM staging avoids
 filling the disk, which has about 31 MiB left; this candidate is ephemeral across
 reboot and is not a public release. Other source/license coverage remains open.
+
+Exact distro source coverage is now complete for the staged library inventory:
+60/60 ELF library origins map to 52/52 source package/version sets, with 117
+hash/size-checked archives. `audit-distro-sources.py <stage>` verifies descriptor
+and archive content plus the origin mapping; modified fixtures are rejected by
+its regression test. Superseded AppArmor was recovered from Ubuntu Launchpad's
+exact source publication, not replaced with a newer version. Collector
+`--all-verified` conservatively gathers every package regardless of license;
+this avoids pretending notice keyword matches determine legal obligations.
+
+Independent RAM v4 includes the full source sets; privacy/source/path and
+archive-coverage audits pass. Uploader PGP signatures remain unverified (0),
+explicitly recorded. This closes the exact distro archive-availability check,
+not license clearance for every composite component. The missing upstream
+3dsrecomp notices remain unresolved; do not publish this candidate as cleared.
