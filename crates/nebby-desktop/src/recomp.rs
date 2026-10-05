@@ -77,7 +77,7 @@ fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
     let source = workspace.join("static-recomp-work/native-renderer/runtime-project");
     if !source.join("CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native renderer SDK");
-    let build = workspace.join("static-recomp-work/native-renderer/build-sdk");
+    let build = std::env::var_os("NEBBY_RENDERER_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join("static-recomp-work/native-renderer/build-sdk"));
     run(Path::new("cmake"), &[
         "-S".into(), source.to_string_lossy().into_owned(),
         "-B".into(), build.to_string_lossy().into_owned(),
@@ -106,7 +106,7 @@ fn build_service_sdk(workspace: &Path) -> Result<(), String> {
     if !workspace.join("static-recomp-work/native-renderer/runtime-project/CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native CTR service SDK");
     let source = workspace.join("static-recomp-work/nativeization/stage1-gsp");
-    let build = source.join("build-sdk");
+    let build = std::env::var_os("NEBBY_SERVICE_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||source.join("build-sdk"));
     let headers = workspace.join("static-recomp-work/native-renderer/deps/usr/include");
     let mut args = vec!["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_BUILD_RPATH=$ORIGIN/../../../../../lib".into()];
     if headers.join("nlohmann/json.hpp").is_file() { args.push(format!("-DCTR_JSON_INCLUDE_DIR={}", headers.display())); }
