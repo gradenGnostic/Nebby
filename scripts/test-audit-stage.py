@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+import shutil
 
 AUDIT = pathlib.Path(__file__).with_name("audit-stage.py")
 
@@ -14,7 +15,7 @@ class PackageGateTests(unittest.TestCase):
             for relative in files:
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b"synthetic fixture, not game content")
+                path.write_bytes(files[relative] if isinstance(files, dict) else b"synthetic fixture, not game content")
             return subprocess.run(["python3", str(AUDIT), str(root)], capture_output=True, text=True)
 
     def test_clean_source_and_notices_pass(self):
@@ -27,6 +28,30 @@ class PackageGateTests(unittest.TestCase):
                 result = self.check_files([artifact])
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("FAIL", result.stdout)
+
+    def test_declared_cargo_build_source_required(self):
+        manifest = b'[package]\nname="fixture"\nversion="0.1.0"\nbuild="build.rs"\n'
+        rejected = self.check_files({"workspace/Cargo.toml": manifest})
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Missing declared Cargo build source", rejected.stdout)
+        accepted = self.check_files({"workspace/Cargo.toml": manifest, "workspace/build.rs": b"fn main() {}"})
+        self.assertEqual(accepted.returncode, 0, accepted.stdout)
+
+    def test_developer_configuration_path_rejected(self):
+        rejected = self.check_files({"titles/profile.json": b'{"tool":"/home/developer/tool"}'})
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Developer configuration path", rejected.stdout)
+
+    @unittest.skipUnless(shutil.which("cc"), "ELF fixture requires host C compiler")
+    def test_real_elf_search_paths(self):
+        for rpath, expected in [("/home/developer/lib", 1), ("$ORIGIN/lib", 0)]:
+            with self.subTest(rpath=rpath), tempfile.TemporaryDirectory(prefix="nebby-elf-gate-") as directory:
+                root = pathlib.Path(directory)
+                source = root / "fixture.c"
+                source.write_text("int main(void) { return 0; }\n")
+                subprocess.run(["cc", str(source), f"-Wl,-rpath,{rpath}", "-o", str(root / "fixture")], check=True, capture_output=True)
+                result = subprocess.run(["python3", str(AUDIT), str(root)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stdout)
 
 if __name__ == "__main__":
     unittest.main()
