@@ -4,7 +4,7 @@ use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
-fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool)->bool{
+fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool,art:Option<&egui::TextureHandle>)->bool{
     let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),54.),egui::Sense::click());
     let background=if selected{Color32::from_rgb(43,35,77)}else if response.hovered(){Color32::from_rgb(30,30,51)}else{Color32::from_rgb(20,21,39)};
     let foreground=if imported{Color32::from_rgb(234,229,246)}else{Color32::from_rgb(151,150,173)};
@@ -17,6 +17,7 @@ fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,import
     let accent=if !imported{Color32::from_rgb(124,124,141)}else if sun{GOLD}else{Color32::from_rgb(169,181,247)};
     p.circle_filled(badge.center(),10.,accent);
     if !sun{p.circle_filled(badge.center()+egui::vec2(-4.,-3.),8.5,badge_background);}
+    if let Some(art)=art{p.image(art.id(),badge,egui::Rect::from_min_max(egui::pos2(0.,0.),egui::pos2(1.,1.)),Color32::WHITE);}
     let left=rect.left()+47.;
     p.text(egui::pos2(left,rect.top()+11.),egui::Align2::LEFT_TOP,&title.name,egui::FontId::proportional(12.),foreground);
     p.circle_filled(egui::pos2(left+3.,rect.top()+37.),2.5,if imported{Color32::from_rgb(124,207,185)}else{Color32::from_rgb(103,102,120)});
@@ -24,6 +25,9 @@ fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,import
     response.on_hover_text(if imported{"Open game details"}else{"Select to import your own compatible game dump"}).clicked()
 }
 fn brand_pixels()->Vec<u8>{
+    if let Ok(image)=image::open(nebby_desktop::app_root().join("assets/nebby.png")){
+        return image.resize_exact(128,128,image::imageops::FilterType::Lanczos3).to_rgba8().into_raw();
+    }
     let mut rgba=vec![0;128*128*4];
     for y in 0..128{for x in 0..128{
         let dx=x as f32-64.;let dy=y as f32-64.;
@@ -33,16 +37,17 @@ fn brand_pixels()->Vec<u8>{
         rgba[(y*128+x)*4..(y*128+x)*4+4].copy_from_slice(&color);
     }}rgba
 }
-fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool){
+fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool,art:Option<&egui::TextureHandle>){
     let (rect,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),200.),egui::Sense::hover());
     let p=ui.painter();
     p.rect_filled(rect,14.,Color32::from_rgb(17,23,51));
+    if let Some(art)=art{p.image(art.id(),rect,egui::Rect::from_min_max(egui::pos2(0.,0.),egui::pos2(1.,1.)),Color32::from_rgb(100,100,120));}
     for i in 0..72{
         let x=rect.left()+((i*137+23)%997)as f32/997.*rect.width();
         let y=rect.top()+((i*67+11)%193)as f32/193.*rect.height();
         p.circle_filled(egui::pos2(x,y),if i%9==0{1.5}else{0.7},Color32::from_rgba_unmultiplied(130,168,235,if i%9==0{180}else{60}));
     }
-    if rect.width()>540.{
+    if art.is_none() && rect.width()>540.{
         let center=egui::pos2(rect.right()-98.,rect.top()+92.);
         p.circle_filled(center,61.,Color32::from_rgb(159,180,242));
         p.circle_filled(center+egui::vec2(-19.,-12.),52.,Color32::from_rgb(17,23,51));
@@ -59,6 +64,7 @@ struct Nebby {
     mods: Vec<ModDescriptor>,
     config: Config,
     icon: egui::TextureHandle,
+    artwork: std::collections::BTreeMap<String,egui::TextureHandle>,
     status: String,
     job: Option<(Child, String)>,
     dirty: bool,
@@ -115,12 +121,28 @@ impl Nebby {
             egui::ColorImage::from_rgba_unmultiplied(size, &image),
             egui::TextureOptions::LINEAR,
         );
+        let mut artwork=std::collections::BTreeMap::new();
+        for title in nebby_core::library::catalog(){for kind in ["heroes","grids"]{for ext in ["png","jpg"]{
+            let key=format!("{}-{kind}",title.title_id);
+            if let Ok(image)=image::open(nebby_desktop::app_root().join("assets/steamgriddb").join(format!("{key}.{ext}"))){
+                let image=image.resize(1920,900,image::imageops::FilterType::Lanczos3);
+                for dim in [false,true]{
+                    let rgba=if dim{image.grayscale().to_rgba8()}else{image.to_rgba8()};
+                    let name=if dim{format!("{key}-dim")}else{key.clone()};
+                    let size=[rgba.width() as usize,rgba.height() as usize];
+                    let texture=cc.egui_ctx.load_texture(&name,egui::ColorImage::from_rgba_unmultiplied(size,rgba.as_raw()),egui::TextureOptions::LINEAR);
+                    artwork.insert(name,texture);
+                }
+                break;
+            }
+        }}}
         Ok(Self {
             desktop,
             titles,
             mods,
             config,
             icon,
+            artwork,
             status: "Ready for your next adventure.".into(),
             job: None,
             dirty: false,
@@ -252,7 +274,8 @@ impl eframe::App for Nebby {
                     ui.label(RichText::new(if backend==nebby_core::library::RuntimeBackend::NativeRecomp{"NATIVE"}else{"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
                     for t in nebby_core::library::catalog().into_iter().filter(|t|t.backend==backend){
                         let imported=self.library.games.contains_key(&t.title_id);
-                        if library_card(ui,&t,imported,self.selected==t.title_id){
+                        let key=format!("{}-grids{}",t.title_id,if imported{""}else{"-dim"});
+                        if library_card(ui,&t,imported,self.selected==t.title_id,self.artwork.get(&key)){
                             self.selected=t.title_id.clone();
                             if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.title=native.id.clone();self.config.features=native.features.iter().map(|f|(f.id.clone(),f.default)).collect();self.dirty=true;}
                         }
@@ -270,7 +293,7 @@ impl eframe::App for Nebby {
             let selected=nebby_core::library::catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
             if selected.backend==nebby_core::library::RuntimeBackend::Zakuro{
                 ui.add_space(26.);
-                cosmic_hero(ui,&selected.name,false);
+                cosmic_hero(ui,&selected.name,false,self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
                 ui.add_space(16.);
                 ui.label("Native recompilation support is not available for this title yet.");
                 if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
@@ -288,7 +311,7 @@ impl eframe::App for Nebby {
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.add_space(18.);
-                cosmic_hero(ui,&self.title().name,true);
+                cosmic_hero(ui,&self.title().name,true,self.artwork.get(&format!("{}-heroes",self.title().id)));
                 ui.add_space(12.);
                 if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
                 ui.separator();
