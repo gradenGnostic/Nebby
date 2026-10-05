@@ -2,6 +2,39 @@
 #include <math.h>
 
 void mc_follow_reset(McFollow *state) { state->initialized = 0; }
+static float pose_distance(const McPose *pose) {
+    return hypotf(hypotf(pose->position.x-pose->target.x,
+                         pose->position.y-pose->target.y),
+                  pose->position.z-pose->target.z);
+}
+int mc_resolve_collision_orbit(McPose *pose,float radius,float clearance,
+                               float minimum_distance,
+                               McCollisionQuery query,void *user) {
+    if (!pose || !isfinite(minimum_distance) || minimum_distance<=0) return -1;
+    McPose requested=*pose, best=requested;
+    int result=mc_resolve_collision(&best,radius,clearance,query,user);
+    if (result>=0 && pose_distance(&best)>=minimum_distance) {
+        *pose=best;return result;
+    }
+    /* Unknown geometry is not permission to rotate around an obstruction. */
+    if (result<0 && pose_distance(&requested)<=minimum_distance) return -1;
+    const float angles[]={0.7853981634f,-0.7853981634f,
+                           1.5707963268f,-1.5707963268f,3.1415926536f};
+    float dx=requested.position.x-requested.target.x;
+    float dz=requested.position.z-requested.target.z;
+    for (unsigned i=0;i<sizeof(angles)/sizeof(angles[0]);++i) {
+        float c=cosf(angles[i]),s=sinf(angles[i]);
+        McPose candidate=requested;
+        candidate.position.x=requested.target.x+c*dx+s*dz;
+        candidate.position.z=requested.target.z-s*dx+c*dz;
+        int hit=mc_resolve_collision(&candidate,radius,clearance,query,user);
+        if (hit>=0 && pose_distance(&candidate)>=minimum_distance) {
+            *pose=candidate;return 2;
+        }
+    }
+    if (result>=0) {*pose=best;return result;}
+    return -1;
+}
 int mc_resolve_collision(McPose *pose,float radius,float clearance,
                           McCollisionQuery query,void *user) {
     if (!pose || !query || !isfinite(radius) || radius<0 ||

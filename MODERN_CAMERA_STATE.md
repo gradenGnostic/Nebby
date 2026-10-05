@@ -174,3 +174,12 @@ Collision safety checkpoint 30dd4e9:
 - Moon instance closed normally after test; no save written.
 - Task-owned test artifacts moved to /dev/shm/modern-camera-test-artifacts
   to allow linking; source/build outputs otherwise preserved.
+
+Close-wall recovery experiment:
+- Generic mc_resolve_collision_orbit checks up to5 neighboring azimuths only
+  when normal collision response collapses inside minimum distance.
+- Every candidate queries real world geometry; no scene-specific corrections.
+- /tmp/moon-camera-orbit-recovery2.png: player no longer seen from inside head.
+- Recovery return2 adopts resolved yaw to avoid repeated oscillation.
+- Latest minimum180 and yaw-adoption changes unit-tested, need runtime rebuild.
+- Latest Moon process closed normally, no save writes.

@@ -6,6 +6,12 @@ static int obstruction(void *user,McVec3 start,McVec3 end,float radius,float *fr
     (void)start;(void)end;assert(radius==10);
     *fraction=*(float *)user;return 1;
 }
+static int wall(void *user,McVec3 start,McVec3 end,float radius,float *fraction) {
+    (void)start;(void)radius;
+    ++*(int *)user;
+    if (end.z>50) {*fraction=50/end.z;return 1;}
+    return 0;
+}
 int main(void) {
     McFollow state = {0}; McPose pose;
     McFollowConfig config = {600, 0, 0, 0, 0.1f, 0.8f};
@@ -44,5 +50,11 @@ int main(void) {
     fraction=0.05f; /* Hit inside clearance: cannot form a safe look-at. */
     assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==-1);
     close_to(pose.position.z,280);
+    int queries=0;
+    pose=(McPose){.position={0,0,600},.target={0,0,0}};
+    assert(mc_resolve_collision_orbit(&pose,0,20,100,wall,&queries)==2);
+    assert(queries<=6);
+    assert(hypotf(pose.position.x,pose.position.z)>=100);
+    assert(pose.position.z<=50);
     return 0;
 }

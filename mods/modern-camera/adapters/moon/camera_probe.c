@@ -222,11 +222,14 @@ static void follow_probe(Context *ctx) {
     McPose pose;
     if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, seconds, &pose)) return;
     if (collision) {
-        if (mc_resolve_collision(&pose,0,20,moon_collision,ctx)<0) {
+        int resolved=mc_resolve_collision_orbit(&pose,0,20,180,moon_collision,ctx);
+        if (resolved<0) {
             camera_active=0;
             mc_follow_reset(&state);
             return;
         }
+        if (resolved==2) config.yaw=atan2f(pose.position.x-pose.target.x,
+                                         pose.position.z-pose.target.z);
         state.pose=pose;
     }
     if (fov>0) {
