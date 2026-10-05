@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Read-only public-package gate. User-generated game executables stay private."""
-import pathlib, subprocess, sys
+import pathlib, subprocess, sys, tomllib
 
 root=pathlib.Path(sys.argv[1]).resolve()
 errors=[]
 for path in root.rglob("*"):
     if not path.is_file():continue
     relative=path.relative_to(root)
+    if path.name == "Cargo.toml":
+        manifest = tomllib.loads(path.read_text())
+        build = manifest.get("package", {}).get("build")
+        if isinstance(build, str) and not (path.parent / build).is_file():
+            errors.append(f"Missing declared Cargo build source: {relative.parent / build}")
     if any(part.endswith("-target") or part in {"savedata", "saves", "profiles", "cache", "logs", "target", "source_imports", "source_overlays"} for part in relative.parts):
         errors.append(f"Private data or build cache: {relative}")
     if path.name in {"main", "librecomp.a", "nebby-recomp.json", "library.json"} or path.suffix.lower() in {".keys", ".env"}:

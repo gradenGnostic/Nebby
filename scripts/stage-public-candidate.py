@@ -39,7 +39,7 @@ for path in source.rglob("*"):
         continue
     if path.name in {"main", "library.json", "nebby-recomp.json"}:
         continue
-    if any(part.startswith("build") for part in relative.parts) and relative.as_posix() not in bridges:
+    if any(part.startswith("build") for part in relative.parts[:-1]) and relative.as_posix() not in bridges:
         continue
     target = destination / relative
     target.parent.mkdir(parents=True, exist_ok=True)
