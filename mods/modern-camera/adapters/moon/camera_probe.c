@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include "../../core/modern_camera.h"
 
 extern uint32_t m040_base;
 static int enabled(void) {
@@ -23,6 +24,42 @@ static int vector(Context *ctx, uint32_t address, float out[3]) {
         ((uint8_t *)out)[i] = page[a & 4095];
     }
     return 1;
+}
+/* Explicit stage-two experiment, not the finished mod toggle. The final
+ * adapter must additionally prove free-roam ownership before enabling this. */
+static void follow_probe(Context *ctx) {
+    static int mode = -1;
+    static uint32_t camera;
+    static McFollow state;
+    if (mode < 0) {
+        const char *value = getenv("NEBBY_MODERN_CAMERA_FOLLOW_PROBE");
+        mode = value && !strcmp(value, "1");
+    }
+    if (!mode || ctx->r[15] != 0x0040D2F8 || !m040_base ||
+        ctx->r[14] != m040_base + 0x33AFC) return;
+    float focus[3];
+    if (!vector(ctx, ctx->r[2], focus) || !ctx->write_pages) return;
+    /* Validate every destination before altering any byte. These are the
+     * controller's live stack vectors consumed by BaseCamera::LookAt. */
+    for (unsigned arg = 1; arg <= 2; ++arg) {
+        uint32_t address = ctx->r[arg];
+        if (address > UINT32_MAX - 11) return;
+        for (unsigned i = 0; i < 12; ++i)
+            if (!ctx->write_pages[(address + i) >> 12]) return;
+    }
+    if (camera != ctx->r[0]) { mc_follow_reset(&state); camera = ctx->r[0]; }
+    /* ~606 units observed retail camera distance in the field trace. */
+    const McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f};
+    McPose pose;
+    if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, 1.f/30, &pose)) return;
+    const McVec3 *values[2] = {&pose.position, &pose.target};
+    for (unsigned arg = 1; arg <= 2; ++arg)
+        for (unsigned i = 0; i < 12; ++i) {
+            uint32_t address = ctx->r[arg] + i;
+            ctx->write_pages[address >> 12][address & 4095] = ((const uint8_t *)values[arg-1])[i];
+        }
+    static unsigned writes;
+    if (++writes == 1) fprintf(stderr,"MODERN_CAMERA_FIXED_FOLLOW owner=%08x controller=%08x semantic=FieldRo.ControllerTypeArea.LookAt renderer_override=0\n",camera,ctx->r[4]);
 }
 static void trace(Context *ctx, uint32_t entry, const char *name) {
     if (ctx->r[15] != entry || !enabled()) return;
@@ -58,4 +95,9 @@ static void trace(Context *ctx, uint32_t entry, const char *name) {
     extern void __real_##symbol(Context *); \
     void __wrap_##symbol(Context *ctx) { trace(ctx,address,name); __real_##symbol(ctx); }
 PROBE(f_0040D03C, 0x0040D03C, "BaseCamera.SetPosition")
-PROBE(f_0040D2F8, 0x0040D2F8, "BaseCamera.SetupCameraLookAt")
+extern void __real_f_0040D2F8(Context *);
+void __wrap_f_0040D2F8(Context *ctx) {
+    trace(ctx, 0x0040D2F8, "BaseCamera.SetupCameraLookAt");
+    follow_probe(ctx);
+    __real_f_0040D2F8(ctx);
+}

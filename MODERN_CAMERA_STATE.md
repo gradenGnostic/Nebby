@@ -1,7 +1,8 @@
-# Modern Camera — active discovery
+# Modern Camera — fixed-follow prototype verified
 
 - Nebby baseline 1b7bb64; native runtime baseline 41539af; decomp 3d8bfef.
-- No modern camera behavior implemented yet. No renderer writes.
+- Generic fixed-follow core and experimental semantic Moon adapter work.
+  No renderer writes. Full context safety/input/collision/UI remain pending.
 - Added `mods/modern-camera/adapters/moon/camera_probe.c`: read-only checked
   guest-span probe of BaseCamera SetPosition 0040D03C / LookAt 0040D2F8.
 - Native `moon-native/build.rs` optionally links probe when
@@ -51,3 +52,25 @@
 - Next: load save with current service library; trace FieldRo LookAt callers;
   inspect those generated functions to identify controller/owner and contexts.
 - Single process maximum; no pushes; no unrelated source edits.
+
+## Latest stage-two evidence
+- Discovery commits Nebby d3a7f45, runtime e0c8c58.
+- Generic core core/modern_camera.{h,c}, tests core/test_follow.c.
+  cc -std=c11 -Wall -Wextra -Werror core/modern_camera.c core/test_follow.c
+  -lm -o /tmp/modern-camera-follow-test; test passes.
+- Experimental NEBBY_MODERN_CAMERA_FOLLOW_PROBE=1 overrides only the
+  authoritative area controller's final BaseCamera::SetupCameraLookAt call.
+  Checked writes to controller stack position/target vectors. Fixed yaw0.5,
+  pitch0.22, distance600 (observed game scale), smoothing0.08seconds.
+- /tmp/moon-camera-follow.log confirms owner149f515c/controller149f3ae8.
+  /tmp/moon-camera-fixed-follow.png and -walk.png show changed field camera
+  following player during movement; dual screens. Quit normally, no live game.
+- Target object149fc85c, vtable0077deac, pointer from controller+F4.
+- Probe stays OFF by default; do not expose it as finished mod until semantic
+  context safety is proven. Target focus currently uses game's resolved focus.
+- Next3: native gamepad right-stick snapshot through generic mod input bridge;
+  test orbit; add relative mouse via SDL host abstraction (no single-screen edits).
+- Native host gamepad source runtime/src/platform/gamepad.rs (gilrs).
+  SDL window host currently exports input through renderer shared library.
+  bootstrap main.rs samples once/vblank. Need keep mod-specific generic logic
+  under mods/modern-camera, title binding under adapters/moon.
