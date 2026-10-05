@@ -75,7 +75,7 @@ are required by the independent Moon executable.
 
 Build/Update invokes managed `3dsrecomp analyze` and, when the verified cache is
 not current, `3dsrecomp port` with the native input overrides. Packaged SDK builds
-also compile native CTR services and the production renderer through CMake,
+also compile native CTR services, filesystem and the production renderer through CMake,
 then build the independent runtime using incremental Cargo. Generated game code
 and build caches remain local. Desktop build prerequisites include a C/C++ toolchain,
 Rust/Cargo, CMake 3.30+ and the SDK's Vulkan/SDL development dependencies; missing tools
@@ -90,20 +90,17 @@ gameplay remains unverified without a compatible user-owned test dump.
 
 ## Branding
 
-`assets/nebby-original.jpg`: downloaded user-specified Pinterest image:
-https://i.pinimg.com/736x/10/5e/8d/105e8d4544d3a1d21be202c934576c00.jpg
-
-`assets/nebby.png`: transparent-background adaptation using the built-in imagegen
-tool, used in both the app header and native window icon. Prompt: remove only the
-baked checkerboard, preserve Cosmog colors/shape/stars/crescent/droplets, clean
-transparent app-icon edges. The adaptation slightly varies the illustration.
-Original artist/license unknown; Pokémon imagery remains its owners' property.
-Do not redistribute branded assets without appropriate permission. No retail
-game data, translated retail code or save files are included in this repository.
+The current launcher uses original procedural crescent/star branding and abstract
+title artwork; no scraped Pokémon artwork is bundled. See
+[asset provenance](assets/ATTRIBUTION.md). Earlier Cosmog bitmaps have unknown
+redistribution rights: they remain untracked, ignored local development assets,
+are not used by the redesigned launcher, and must not be packaged without permission.
+No retail game data, translated retail code or save files are included in the
+public repository/package candidate.
 
 ## Next
 
-Binary patch installation, full recomp generation wizard, build variants,
+Binary patch installation, build variants,
 shader-cache inspection/clear, richer multiple-profile selection and Android UI.
 Existing shader cache behavior remains runtime-owned; Nebby reserves cache metadata
 storage without pretending to override unsupported runtime cache paths.
