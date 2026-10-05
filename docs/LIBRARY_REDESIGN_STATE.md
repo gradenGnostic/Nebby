@@ -1,5 +1,16 @@
 # Library redesign checkpoint
 
+## Latest checkpoint 2026-10-05
+
+- Managed Cargo build previously completed in 39.61s; warm rebuild in 0.08s. New Cargo executable still needs final field smoke. Baseline untouched.
+- `b981b0a`: recorded artifact metadata drives outdated state. `2b6b6af`: Observatory checks current build and required GSP/FS/renderer libraries, not merely executable presence.
+- `8d50131`, `fba3716`: worker configures/builds packaged renderer SDK before Cargo, installs atomically, tracks SDK sources. Desktop tests: 10 pass. End-to-end updated worker verification remains pending.
+- Existing production renderer build warm verification: `/tmp/nebby-sdk-renderer-config`, `cmake --build ... --target moon_triaevum_frontend_native --parallel 2`; Ninja reports no work. Log `/tmp/nebby-sdk-warm-build.log`.
+- `5e90eed`, `a63070b`: package audit rejects saves, imported library configuration, caches and translated archives/executables. Synthetic package tests pass. Private test stage is correctly rejected (13 findings); do not publish it.
+- Tracked-source public audit: zero findings. This is not binary licensing/source-completeness proof. Complete corresponding-source/notice audit and clean public packaging remain pending.
+- Latest UI release binary predates SDK worker changes; rebuild/stage before final UI smoke. No Moon process launched during these checkpoints.
+
+
 Visual reference: user attachment image-1.png (2026-10-04). Native egui stack retained. Use original abstract cosmic graphics; do not import unlicensed Pokémon art into public assets.
 
 Existing dirty core/desktop/UI edits and unpublished Android/single-screen work preserved. Private transfer ZIP remains separate; never include its ROM or generated game executable in public repository packaging.
