@@ -83,6 +83,8 @@ fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
         "-B".into(), build.to_string_lossy().into_owned(),
         "-DCMAKE_BUILD_TYPE=Release".into(),
         "-DCMAKE_BUILD_RPATH=$ORIGIN/../../../../lib".into(),
+        "-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../lib".into(),
+        "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into(),
     ], workspace)?;
     run(Path::new("cmake"), &[
         "--build".into(), build.to_string_lossy().into_owned(),
@@ -109,6 +111,7 @@ fn build_service_sdk(workspace: &Path) -> Result<(), String> {
     let build = std::env::var_os("NEBBY_SERVICE_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||source.join("build-sdk"));
     let headers = workspace.join("static-recomp-work/native-renderer/deps/usr/include");
     let mut args = vec!["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_BUILD_RPATH=$ORIGIN/../../../../../lib".into()];
+    args.extend(["-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../../lib".into(), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()]);
     if headers.join("nlohmann/json.hpp").is_file() { args.push(format!("-DCTR_JSON_INCLUDE_DIR={}", headers.display())); }
     run(Path::new("cmake"), &args, workspace)?;
     run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_gsp".into(), "--parallel".into(), "2".into()], workspace)?;
