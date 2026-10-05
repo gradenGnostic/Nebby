@@ -11,11 +11,14 @@ import shutil
 import subprocess
 import re
 import urllib.request
+import tomllib
+import os
 
 parser = argparse.ArgumentParser()
 parser.add_argument("stage", type=pathlib.Path)
 parser.add_argument("manifests", nargs="+", type=pathlib.Path)
 parser.add_argument("--fetch-upstream", action="store_true", help="Fetch missing notices only from exact crate GitHub revision")
+parser.add_argument("--lockfile", action="append", type=pathlib.Path, default=[], help="Audit cached registry sources from an existing lockfile without resolving or modifying it")
 args = parser.parse_args()
 output = args.stage.resolve() / "licenses" / "rust-dependencies"
 output.mkdir(parents=True, exist_ok=True)
@@ -32,6 +35,21 @@ for manifest in args.manifests:
     for package in metadata["packages"]:
         package["_workspace_root"] = metadata["workspace_root"]
         packages[(package["name"], package["version"])] = package
+for lockfile in args.lockfile:
+    registry = pathlib.Path(os.environ.get("CARGO_HOME", pathlib.Path.home() / ".cargo")) / "registry" / "src"
+    for package in tomllib.loads(lockfile.read_text())["package"]:
+        if not package.get("source", "").startswith("registry+"):
+            continue
+        name, version = package["name"], package["version"]
+        manifests = list(registry.glob(f"*/{name}-{version}/Cargo.toml"))
+        if not manifests:
+            failed.append(f"{name}-{version}")
+            print(f"REVIEW locked crate source unavailable: {name} {version}")
+            continue
+        manifest = manifests[0]
+        declared = tomllib.loads(manifest.read_text())["package"]
+        declared.update({"manifest_path": str(manifest), "source": package["source"], "_workspace_root": str(lockfile.parent)})
+        packages[(name, version)] = declared
 records = []
 for (name, version), package in sorted(packages.items()):
     root = pathlib.Path(package["manifest_path"]).parent
@@ -73,6 +91,7 @@ for (name, version), package in sorted(packages.items()):
                     pass
     records.append({"name": name, "version": version, "license": package.get("license"), "notices": names, "upstream_notice_sources": upstream, "source_kind": "registry" if package.get("source", "") and package["source"].startswith("registry+") else "git-or-local"})
 (output / "inventory.json").write_text(json.dumps(records, indent=2) + "\n")
+(output / "coverage.json").write_text(json.dumps({"manifest_names": [path.parent.name for path in args.manifests], "lockfile_names": [path.parent.name for path in args.lockfile], "unresolved": failed, "scope": "Dependency/source notice inventory, not proof of exact linked binary versions"}, indent=2) + "\n")
 missing = [f"{record['name']} {record['version']}" for record in records if not record["notices"]]
 print(f"RUST_NOTICE_AUDIT packages={len(records)} missing={len(missing)} unresolved_manifests={len(failed)}")
 for name in missing:
