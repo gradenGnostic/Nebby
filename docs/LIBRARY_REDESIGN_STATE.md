@@ -98,6 +98,17 @@ Clean source compile session 3250 TERMINAL failed at 227/383 solely because GCC 
 LIVE clean renderer compile: exec session 3250; command `/tmp/nebby-build-tools/cmake/data/bin/cmake --build /dev/shm/nebby-vendor-config --target moon_triaevum_frontend_native -j2`; log `/tmp/nebby-vendor-build.log`. Last observed 23/383, still live. Inspect handle/process before restarting. Configuration references candidate v2 vendor trees and uses original extracted development-package prefix for installed headers (shaderc etc.); no original fetched donor source directories. Build outputs only in RAM, not user baseline. Next: finish/retry actual build, validate resulting library dependencies/symbols, then refresh candidate notices/docs atomically and resolve remaining binary source/license release gates. No game launched during this source build.
 # Current artifact revalidation (2026-10-05)
 
+Rust recovery audit: 271 packages inventoried from Linux-filtered metadata plus
+actual launcher/Zakuro/3dsrecomp compiled dep-info, zero unresolved manifests.
+Exactly two missing code notices remain: `recomp-abi 0.1.0`, `recomp3ds 0.1.0`.
+Log `/tmp/nebby-recovery-rust-compiled.log`; exit 1 correctly retains release
+failure. Whole Zakuro lockfile also includes uncompiled Apple-target notices;
+that broader earlier audit is not substituted for Linux compiled scope.
+Dep-info can include stale/build-only crates: inventory is conservative, not
+proof that all 271 packages are linked. Original binaries/source unchanged.
+Build session `71053` re-polled live at 38/383; GCC workers active, no restart.
+Owner question pending: separate clean public snapshot vs artwork rights.
+
 Recovery follow-up: exact distro-source audit now passes: 60/60 library origins,
 52/52 source sets; collector cache/tamper and coverage regression tests pass.
 Archives are in recovered candidate `licenses/corresponding-sources`; uploader
