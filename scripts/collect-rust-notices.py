@@ -9,10 +9,13 @@ import json
 import pathlib
 import shutil
 import subprocess
+import re
+import urllib.request
 
 parser = argparse.ArgumentParser()
 parser.add_argument("stage", type=pathlib.Path)
 parser.add_argument("manifests", nargs="+", type=pathlib.Path)
+parser.add_argument("--fetch-upstream", action="store_true", help="Fetch missing notices only from exact crate GitHub revision")
 args = parser.parse_args()
 output = args.stage.resolve() / "licenses" / "rust-dependencies"
 output.mkdir(parents=True, exist_ok=True)
@@ -27,11 +30,17 @@ for manifest in args.manifests:
         continue
     metadata = json.loads(result.stdout)
     for package in metadata["packages"]:
+        package["_workspace_root"] = metadata["workspace_root"]
         packages[(package["name"], package["version"])] = package
 records = []
 for (name, version), package in sorted(packages.items()):
     root = pathlib.Path(package["manifest_path"]).parent
     notices = []
+    # Local Nebby crates explicitly inherit the repository's MIT license.
+    if name.startswith("nebby-") and not package.get("source") and package.get("license") == "MIT":
+        license_path = pathlib.Path(package["_workspace_root"]) / "LICENSE"
+        if license_path.is_file():
+            notices.append(license_path)
     for path in root.iterdir():
         if path.is_file() and path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE", "COPYRIGHT")):
             notices.append(path)
@@ -43,7 +52,26 @@ for (name, version), package in sorted(packages.items()):
     target.mkdir(exist_ok=True)
     for path in notices:
         shutil.copy2(path, target / path.name)
-    records.append({"name": name, "version": version, "license": package.get("license"), "notices": [path.name for path in notices], "source_kind": "registry" if package.get("source", "") and package["source"].startswith("registry+") else "git-or-local"})
+    names = [path.name for path in notices]
+    upstream = []
+    if not names and args.fetch_upstream:
+        vcs = root / ".cargo_vcs_info.json"
+        revision = json.loads(vcs.read_text()).get("git", {}).get("sha1", "") if vcs.is_file() else ""
+        repository = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?", package.get("repository") or "")
+        if repository and re.fullmatch(r"[0-9a-f]{40}", revision):
+            for filename in ["LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "COPYING"]:
+                url = f"https://raw.githubusercontent.com/{repository[1]}/{repository[2]}/{revision}/{filename}"
+                try:
+                    with urllib.request.urlopen(url, timeout=10) as response:
+                        content = response.read(200000)
+                    if not content or content.lstrip().startswith(b"<!DOCTYPE"):
+                        continue
+                    (target / filename).write_bytes(content)
+                    names.append(filename)
+                    upstream.append(url)
+                except (OSError, ValueError):
+                    pass
+    records.append({"name": name, "version": version, "license": package.get("license"), "notices": names, "upstream_notice_sources": upstream, "source_kind": "registry" if package.get("source", "") and package["source"].startswith("registry+") else "git-or-local"})
 (output / "inventory.json").write_text(json.dumps(records, indent=2) + "\n")
 missing = [f"{record['name']} {record['version']}" for record in records if not record["notices"]]
 print(f"RUST_NOTICE_AUDIT packages={len(records)} missing={len(missing)} unresolved_manifests={len(failed)}")
