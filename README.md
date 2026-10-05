@@ -78,7 +78,7 @@ not current, `3dsrecomp port` with the native input overrides. Packaged SDK buil
 also compile native CTR services and the production renderer through CMake,
 then build the independent runtime using incremental Cargo. Generated game code
 and build caches remain local. Desktop build prerequisites include a C/C++ toolchain,
-Rust/Cargo, CMake and the SDK's Vulkan/SDL development dependencies; missing tools
+Rust/Cargo, CMake 3.30+ and the SDK's Vulkan/SDL development dependencies; missing tools
 produce an actionable build failure, never an automatic Zakuro launch.
 Buttons start real processes asynchronously, prevent duplicate app-owned jobs,
 report exit status and retain logs. Closing Nebby does not kill a running game.
