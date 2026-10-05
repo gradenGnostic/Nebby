@@ -17,8 +17,9 @@ Identity comes from NCCH metadata and executable hash, not filenames.
 Imports and keyboard mappings persist per title. Build / Update Recomp invokes
 managed 3dsrecomp analysis/generation and the independent native build without
 blocking the UI. View log exposes details. Existing generated Moon archives and
-Cargo incremental builds are reused. Clean-machine packaging and fresh-generation
-validation remain in development.
+Cargo incremental builds are reused. Recompilation caches validate the game,
+tool, overrides and generated archive; runtime/source changes mark builds outdated.
+Clean-machine public packaging remains under validation.
 
 No ROMs, keys, firmware, generated retail code or saves are distributed by the
 public project. Supply your own game data. See THIRD_PARTY_NOTICES.md and
@@ -53,8 +54,8 @@ are required by the independent Moon executable.
   storage/build/launch traits without OS APIs.
 - `nebby-desktop`: disk persistence, file detection, native process execution,
   redirected build/runtime logs and folder opening.
-- `nebby-ui`: custom indigo/lilac/gold RPG-menu theme, icon, collection,
-  runtime switches, mod catalog, build/play, folder pickers and asset status.
+- `nebby-ui`: native cosmic library/sidebar, Native/Experimental sections,
+  title details, import/build/play, graphics controls, settings and logs.
 - `nebby-cli`: same core plans and desktop implementation without a GUI.
 - `nebby-android-stub`: SAF document URI access and activity/runtime contracts;
   never interprets content URIs as Linux paths. An Android shell can share the
@@ -72,11 +73,20 @@ are required by the independent Moon executable.
 - `data/configs`, `profiles`, `builds`, `shader-caches`, `mods`, `logs`: predictable
   launcher data layout. Existing game builds remain in the authoritative workspace.
 
-Build/Update invokes incremental `cargo build --release -j2` on the working native
-filesystem port, retaining its existing target directory and generated recomp.
-It updates the runtime; full ROM analysis/code-generation orchestration is future
-work. Buttons start real processes asynchronously, prevent duplicate app-owned
-jobs, report exit status and retain logs. Closing Nebby does not kill a running game.
+Build/Update invokes managed `3dsrecomp analyze` and, when the verified cache is
+not current, `3dsrecomp port` with the native input overrides. Packaged SDK builds
+also compile native CTR services and the production renderer through CMake,
+then build the independent runtime using incremental Cargo. Generated game code
+and build caches remain local. Desktop build prerequisites include a C/C++ toolchain,
+Rust/Cargo, CMake and the SDK's Vulkan/SDL development dependencies; missing tools
+produce an actionable build failure, never an automatic Zakuro launch.
+Buttons start real processes asynchronously, prevent duplicate app-owned jobs,
+report exit status and retain logs. Closing Nebby does not kill a running game.
+
+The staged native build has been launched from Nebby with a copied save:
+loading, field movement, a normal menu and orderly quit were verified in dual-screen
+mode. Experimental backend routing has structural tests; real experimental-title
+gameplay remains unverified without a compatible user-owned test dump.
 
 ## Branding
 
