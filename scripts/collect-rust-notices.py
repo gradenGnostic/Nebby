@@ -57,10 +57,10 @@ for (name, version), package in sorted(packages.items()):
     if not names and args.fetch_upstream:
         vcs = root / ".cargo_vcs_info.json"
         revision = json.loads(vcs.read_text()).get("git", {}).get("sha1", "") if vcs.is_file() else ""
-        repository = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?", package.get("repository") or "")
+        repository = re.fullmatch(r"https://(github\.com|gitlab\.com)/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/[^?#]+)?/?", package.get("repository") or "")
         if repository and re.fullmatch(r"[0-9a-f]{40}", revision):
             for filename in ["LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "COPYING"]:
-                url = f"https://raw.githubusercontent.com/{repository[1]}/{repository[2]}/{revision}/{filename}"
+                url = (f"https://raw.githubusercontent.com/{repository[2]}/{repository[3]}/{revision}/{filename}" if repository[1] == "github.com" else f"https://gitlab.com/{repository[2]}/{repository[3]}/-/raw/{revision}/{filename}")
                 try:
                     with urllib.request.urlopen(url, timeout=10) as response:
                         content = response.read(200000)
