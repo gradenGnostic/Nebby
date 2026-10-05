@@ -66,13 +66,22 @@ for (name, version), package in sorted(packages.items()):
         path = root / package["license_file"]
         if path.is_file() and path not in notices:
             notices.append(path)
+    has_code_notice = bool(notices)
+    # Font assets have separate licenses; crate MIT/Apache notices do not cover them.
+    fonts = root / "fonts"
+    if fonts.is_dir():
+        notices.extend(path for path in fonts.rglob("*.txt") if path.is_file() and not path.is_symlink())
     target = output / f"{name}-{version}"
     target.mkdir(exist_ok=True)
+    names = []
     for path in notices:
-        shutil.copy2(path, target / path.name)
-    names = [path.name for path in notices]
+        relative = path.relative_to(root) if path.is_relative_to(root) else pathlib.Path(path.name)
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, destination)
+        names.append(relative.as_posix())
     upstream = []
-    if not names and args.fetch_upstream:
+    if not has_code_notice and args.fetch_upstream:
         vcs = root / ".cargo_vcs_info.json"
         revision = json.loads(vcs.read_text()).get("git", {}).get("sha1", "") if vcs.is_file() else ""
         repository = re.fullmatch(r"https://(github\.com|gitlab\.com)/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/[^?#]+)?/?", package.get("repository") or "")
@@ -89,10 +98,10 @@ for (name, version), package in sorted(packages.items()):
                     upstream.append(url)
                 except (OSError, ValueError):
                     pass
-    records.append({"name": name, "version": version, "license": package.get("license"), "notices": names, "upstream_notice_sources": upstream, "source_kind": "registry" if package.get("source", "") and package["source"].startswith("registry+") else "git-or-local"})
+    records.append({"name": name, "version": version, "license": package.get("license"), "notices": names, "code_notice_present": has_code_notice or bool(upstream), "upstream_notice_sources": upstream, "source_kind": "registry" if package.get("source", "") and package["source"].startswith("registry+") else "git-or-local"})
 (output / "inventory.json").write_text(json.dumps(records, indent=2) + "\n")
 (output / "coverage.json").write_text(json.dumps({"manifest_names": [path.parent.name for path in args.manifests], "lockfile_names": [path.parent.name for path in args.lockfile], "unresolved": failed, "scope": "Dependency/source notice inventory, not proof of exact linked binary versions"}, indent=2) + "\n")
-missing = [f"{record['name']} {record['version']}" for record in records if not record["notices"]]
+missing = [f"{record['name']} {record['version']}" for record in records if not record["code_notice_present"]]
 print(f"RUST_NOTICE_AUDIT packages={len(records)} missing={len(missing)} unresolved_manifests={len(failed)}")
 for name in missing:
     print(f"REVIEW {name}")
