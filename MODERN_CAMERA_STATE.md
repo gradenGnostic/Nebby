@@ -149,3 +149,15 @@ Collision/recenter continuation:
 - Unit obstruction test passed: hit clearance, invalid NaN, fraction0.
 - Next: configuration/FOV plus minimum-distance behavior; Nebby mod UI,
   persistence, adapter documentation and disabled-mode runtime proof.
+
+Settings checkpoint 7def20b:
+- Per-title/profile settings, UI sliders/toggles/recenter binding implemented.
+- Real UI changed distance350 and bindingT; configs/settings.json persisted both.
+- Core/desktop tests passed in /tmp/camera-settings-final-tests.log.
+- Native build capability gate rejects old camera-less executables.
+- FOV50, keyboardR, menu release/resume and mod-off mouse tested previously:
+  /tmp/moon-camera-fov50.log, /tmp/moon-camera-original-mode.log.
+- Packaged SDK sources synchronized; no push.
+- Remaining: close-wall camera behavior, dialogue-return/map-transition proof,
+  latest native rebuild and final launcher smoke. Disk free ~160MB: linker
+  needs more room; preserve original backup in /dev/shm.

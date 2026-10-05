@@ -39,7 +39,10 @@ int main(void) {
     assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==-1);
     close_to(pose.position.z,280);
     fraction=0;
-    assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==1);
-    close_to(pose.position.z,0);
+    assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==-1);
+    close_to(pose.position.z,280);
+    fraction=0.05f; /* Hit inside clearance: cannot form a safe look-at. */
+    assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==-1);
+    close_to(pose.position.z,280);
     return 0;
 }

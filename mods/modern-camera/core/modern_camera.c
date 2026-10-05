@@ -17,6 +17,10 @@ int mc_resolve_collision(McPose *pose,float radius,float clearance,
     if (hit==0) return 0;
     if (hit!=1 || !isfinite(fraction) || fraction<0 || fraction>1) return -1;
     float scale=fmaxf(0,fraction-clearance/length);
+    /* No valid look-at direction remains when the obstruction overlaps the
+     * focus/clearance. Preserve the pose and let the adapter relinquish
+     * ownership rather than submit an eye equal to its target. */
+    if (scale*length<=0.00001f) return -1;
     pose->position=(McVec3){pose->target.x+delta.x*scale,
                             pose->target.y+delta.y*scale,
                             pose->target.z+delta.z*scale};
