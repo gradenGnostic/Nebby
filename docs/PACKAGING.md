@@ -24,3 +24,12 @@ Their manifests declare MIT but upstream license text/owner attribution is
 still missing; do not invent it or consider the binary release cleared.
 Candidate privacy/source/path audit remains zero errors. GPL/LGPL source
 availability coverage remains a separate release gate.
+
+Desktop dependency provenance now records staged ELF SHA256/build IDs and
+installed binary/source package versions. Candidate v2 has 60 notice matches;
+57 libraries match installed-package build IDs. The extracted donor versions
+of fmt, spdlog and tinyxml2 still need exact package provenance. Referenced
+`/usr/share/common-licenses` texts are copied alongside distro copyright files,
+not left as paths unavailable on a recipient's system. A synthetic regression
+test covers that behavior. These records explicitly mark corresponding source
+as not supplied: installed source metadata is not a source offer or clearance.
