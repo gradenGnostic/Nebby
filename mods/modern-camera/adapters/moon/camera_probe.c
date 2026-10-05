@@ -7,6 +7,22 @@
 #include "../../core/modern_camera.h"
 
 extern uint32_t m040_base;
+static struct { float x,y; uint32_t recenter; double seconds; } host_input;
+static float mouse_x,mouse_y;
+static double last_camera_time;
+static int camera_active;
+uint32_t modern_camera_capture_requested(void) {
+    return camera_active && host_input.seconds >= last_camera_time &&
+        host_input.seconds-last_camera_time < 0.1;
+}
+void modern_camera_host_mouse(float x,float y,uint32_t captured) {
+    if (captured) { mouse_x+=x;mouse_y+=y; }
+    else { mouse_x=0;mouse_y=0; }
+}
+/* Called by the same cooperative execution thread as game camera updates. */
+void modern_camera_host_stick(float x,float y,uint32_t recenter,double seconds) {
+    host_input.x=x;host_input.y=y;host_input.recenter=recenter;host_input.seconds=seconds;
+}
 static int enabled(void) {
     static int mode = -1;
     if (mode < 0) {
@@ -37,6 +53,7 @@ static void follow_probe(Context *ctx) {
     }
     if (!mode || ctx->r[15] != 0x0040D2F8 || !m040_base ||
         ctx->r[14] != m040_base + 0x33AFC) return;
+    camera_active=1;last_camera_time=host_input.seconds;
     float focus[3];
     if (!vector(ctx, ctx->r[2], focus) || !ctx->write_pages) return;
     /* Validate every destination before altering any byte. These are the
@@ -49,9 +66,16 @@ static void follow_probe(Context *ctx) {
     }
     if (camera != ctx->r[0]) { mc_follow_reset(&state); camera = ctx->r[0]; }
     /* ~606 units observed retail camera distance in the field trace. */
-    const McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f};
+    static McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f};
+    static double previous_time;
+    float seconds = previous_time && host_input.seconds >= previous_time ?
+        (float)(host_input.seconds-previous_time) : 0;
+    previous_time=host_input.seconds;
+    if (seconds > 0.1f) seconds=0.1f;
+    mc_orbit_input(&config,host_input.x,host_input.y,mouse_x,mouse_y,seconds,2.0f,0.0025f,0.15f,0);
+    mouse_x=0;mouse_y=0;
     McPose pose;
-    if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, 1.f/30, &pose)) return;
+    if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, seconds, &pose)) return;
     const McVec3 *values[2] = {&pose.position, &pose.target};
     for (unsigned arg = 1; arg <= 2; ++arg)
         for (unsigned i = 0; i < 12; ++i) {
@@ -82,12 +106,13 @@ static void trace(Context *ctx, uint32_t entry, const char *name) {
     if (t) fprintf(stderr, " target=(%.3f,%.3f,%.3f)", target[0],target[1],target[2]);
     if (entry == 0x0040D2F8 && m040_base && ctx->r[14] == m040_base + 0x33AFC) {
         float bytes[3];
-        uint32_t owner = ctx->r[4], target_object = 0, target_vtable = 0;
+        uint32_t owner = ctx->r[4], target_object = 0, target_vtable = 0, target_method = 0;
         if (owner <= UINT32_MAX - 0x100 && vector(ctx, owner + 0xF4, bytes)) {
             memcpy(&target_object, bytes, 4);
             if (vector(ctx, target_object, bytes)) memcpy(&target_vtable, bytes, 4);
+            if (target_vtable <= UINT32_MAX-0x3C && vector(ctx, target_vtable+0x30, bytes)) memcpy(&target_method,bytes,4);
         }
-        fprintf(stderr, " area_controller=%08x target_object=%08x target_vtable=%08x", owner, target_object, target_vtable);
+        fprintf(stderr, " area_controller=%08x target_object=%08x target_vtable=%08x target_method=%08x", owner, target_object, target_vtable,target_method);
     }
     fputc('\n', stderr);
 }
@@ -100,4 +125,11 @@ void __wrap_f_0040D2F8(Context *ctx) {
     trace(ctx, 0x0040D2F8, "BaseCamera.SetupCameraLookAt");
     follow_probe(ctx);
     __real_f_0040D2F8(ctx);
+}
+extern void __real_m040_f_000338B0(Context *);
+void __wrap_m040_f_000338B0(Context *ctx) {
+    static unsigned samples;
+    if (enabled() && ctx->r[15] == m040_base+0x338B0 && samples++ < 3)
+        fprintf(stderr,"CAMERA_AREA_UPDATE controller=%08x camera=%08x caller=%08x r4=%08x r5=%08x r6=%08x\n",ctx->r[0],ctx->r[1],ctx->r[14],ctx->r[4],ctx->r[5],ctx->r[6]);
+    __real_m040_f_000338B0(ctx);
 }

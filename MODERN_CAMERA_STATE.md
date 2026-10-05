@@ -74,3 +74,22 @@
   SDL window host currently exports input through renderer shared library.
   bootstrap main.rs samples once/vblank. Need keep mod-specific generic logic
   under mods/modern-camera, title binding under adapters/moon.
+
+## Controller/mouse progress
+- Generic orbit core radial deadzone, normalized stick speed/time, pitch clamp,
+  mouse deltas independent of frame time/deadzone. Strict core tests pass.
+- Host gamepad right-stick sampling and optional bootstrap C bridge linked.
+  Guest seconds use scheduler::CPU_CLOCK_HZ (268111856), no duplicate clock.
+- Virtual Linux uinput controller exercised real gilrs input path:
+  /tmp/moon-camera-controller-{before,yaw,pitch,walk}.png.
+  Pitch and yaw visibly change; left-stick movement remains possible.
+  Recenter button sampled but heading/recenter behavior NOT implemented yet.
+- Native HostWindow relative mouse adapter resolves SDL dependency APIs once;
+  no X11-specific runtime calls, no single-screen source changes.
+  Mouse capture only when probe observes field update; timeout relinquishes.
+  Capture/drop flush deltas. Context detection remains prototype/incomplete.
+- /tmp/moon-camera-mouse-{orbit,walk}.png prove no-drag relative yaw/pitch
+  and simultaneous keyboard movement (IJKL current mapping, WASD pending).
+- Quit both tests normally; virtual controller destroyed. No game running.
+- Next build adds area-controller entry caller trace plus target virtual
+  method address, to identify manager/player/context ownership precisely.

@@ -14,4 +14,9 @@ typedef struct { McPose pose; int initialized; } McFollow;
 int mc_follow_step(McFollow *state, const McFollowConfig *config,
                    McVec3 focus, float seconds, McPose *output);
 void mc_follow_reset(McFollow *state);
+/* Stick velocity is radians/second, mouse deltas radians/pixel. */
+void mc_orbit_input(McFollowConfig *config, float stick_x, float stick_y,
+                    float mouse_x, float mouse_y, float seconds,
+                    float stick_speed, float mouse_speed, float deadzone,
+                    int invert_y);
 #endif

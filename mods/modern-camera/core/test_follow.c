@@ -17,5 +17,14 @@ int main(void) {
     assert(mc_follow_step(&twice,&config,focus,1.f/60,&b));
     close_to(a.position.x,b.position.x);
     config.distance = NAN; assert(!mc_follow_step(&state,&config,focus,1.f/30,&pose));
+    config.yaw=0; config.pitch=0;
+    mc_orbit_input(&config,0.1f,0,0,0,1.f/30,2,0.01f,0.15f,0);
+    close_to(config.yaw,0);
+    mc_orbit_input(&config,1,0,0,0,0.5f,2,0.01f,0.15f,0);
+    close_to(config.yaw,1);
+    mc_orbit_input(&config,0,0,10,10,0,2,0.01f,0.15f,0);
+    close_to(config.yaw,1.1f); close_to(config.pitch,-0.1f);
+    mc_orbit_input(&config,0,1,0,0,1,2,0.01f,0.15f,0);
+    close_to(config.pitch,1.3f);
     return 0;
 }
