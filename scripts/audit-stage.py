@@ -3,6 +3,10 @@
 import pathlib, subprocess, sys, tomllib, re, hashlib
 
 root=pathlib.Path(sys.argv[1]).resolve()
+if not root.is_dir() or not any(root.iterdir()):
+    print(f"FAIL Package directory missing or empty: {root}")
+    print("STAGE_AUDIT errors=1")
+    sys.exit(1)
 errors=[]
 for path in root.rglob("*"):
     if not path.is_file():continue

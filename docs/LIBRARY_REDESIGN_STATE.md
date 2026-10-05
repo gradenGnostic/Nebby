@@ -96,3 +96,13 @@ Clean source compile session 3250 TERMINAL failed at 227/383 solely because GCC 
 2026-10-05: candidate v3 regenerated from game-free v2 with hardlinks (do not modify linked content in place). Privacy/source/path audit passes; manifest covers 2807 SDK source files. Seven generic patched vendor trees now present and CMake uses bundle-relative source paths. Export regression test proves patch/license retention, Git/object exclusion, overwrite refusal and safe identical resume. Original executable inode/size/mtime and save SHA still match baseline.
 
 LIVE clean renderer compile: exec session 3250; command `/tmp/nebby-build-tools/cmake/data/bin/cmake --build /dev/shm/nebby-vendor-config --target moon_triaevum_frontend_native -j2`; log `/tmp/nebby-vendor-build.log`. Last observed 23/383, still live. Inspect handle/process before restarting. Configuration references candidate v2 vendor trees and uses original extracted development-package prefix for installed headers (shaderc etc.); no original fetched donor source directories. Build outputs only in RAM, not user baseline. Next: finish/retry actual build, validate resulting library dependencies/symbols, then refresh candidate notices/docs atomically and resolve remaining binary source/license release gates. No game launched during this source build.
+# Current artifact revalidation (2026-10-05)
+
+The previous `/tmp/nebby-public-candidate-*`, private managed `/tmp` stage,
+and RAM `/dev/shm/nebby-public-candidate-20261005-v4` are no longer present.
+Earlier build/smoke reports are historical evidence, not an available package.
+Recreate and re-audit a candidate before describing it as ready to transfer.
+`audit-stage.py` now rejects missing and empty roots; seven regression tests pass.
+Existing source/history and Moon working setup remain untouched.
+Local-server `origin/main` was pushed and verified at `3bd2861`; this does not
+clear the separate public historical-art and upstream license-notice gates.

@@ -11,6 +11,13 @@ AUDIT = pathlib.Path(__file__).with_name("audit-stage.py")
 DEVELOPER_ROOT = pathlib.PurePosixPath("/", "home", "developer")
 
 class PackageGateTests(unittest.TestCase):
+    def test_missing_or_empty_package_fails(self):
+        with tempfile.TemporaryDirectory(prefix="nebby-missing-package-") as directory:
+            for root in [pathlib.Path(directory), pathlib.Path(directory) / "missing"]:
+                result = subprocess.run(["python3", str(AUDIT), str(root)], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Package directory missing or empty", result.stdout)
+
     def check_files(self, files):
         with tempfile.TemporaryDirectory(prefix="nebby-package-gate-") as directory:
             root = pathlib.Path(directory)
