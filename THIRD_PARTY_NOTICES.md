@@ -20,7 +20,19 @@ Nebby's original launcher is MIT (LICENSE). This does not relicense games, chara
 | coccofresco/TriAevum | GPL-3.0-or-later, mixed provenance | LICENSE, LICENSE_SCOPE.md, LICENSES and source-file notices |
 | Azahar-derived TriAevum portions | GPL-2.0-or-later | Original donor notices; see TriAevum's combined-product license scope |
 | NRI | MIT | TriAevum LICENSES/NRI-MIT.txt and copyrights |
+| Prism | MIT | Exported `vendor/prism/LICENSE`, source notices and local changes |
+| Dear ImGui | MIT | Exported `vendor/imgui/LICENSE.txt` and separately licensed example dependencies |
+| Monocypher | BSD-2-Clause / CC0 dual-license | Exported `vendor/monocypher/LICENCE.md` and individual file notices |
+| BS thread-pool | MIT | Exported `vendor/threadpool/LICENSE.txt` and source notices |
+| Vulkan Memory Allocator | MIT | Exported `vendor/vma/LICENSE.txt` and source notices |
+| Vulkan-Headers | Apache-2.0 / MIT by file | Exported `vendor/vulkan_headers/LICENSE.md`, `LICENSES/` and SPDX headers |
 | Rust dependencies | Per-package licenses | Audit locked metadata and preserve required notices per release |
+
+Renderer donor sources and local patches are exported under the SDK's
+`workspace/static-recomp-work/native-renderer/vendor/`. `PROVENANCE.json`
+records Git commits where available, pinned archive declarations and exported
+source-tree hashes. It is not an assertion that system-library corresponding
+source obligations or the missing 3dsrecomp notice have been satisfied.
 
 The native renderer/game executable are not relicensed MIT by the launcher. Conveying GPL-covered binaries requires corresponding source and applicable license obligations. A link to unmodified upstream does not replace sources of local modifications. Record exact donor commits and ship notices/sources with releases. These are recorded source declarations, not a legal opinion.
 

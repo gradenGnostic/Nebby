@@ -9,6 +9,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import hashlib
 
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=pathlib.Path)
@@ -35,7 +36,8 @@ for path in source.rglob("*"):
         continue
     if path.is_symlink():
         raise SystemExit(f"Review symlink before packaging: {relative}")
-    if any(part in private or part.endswith("-target") for part in relative.parts) or path.suffix.lower() in forbidden:
+    khronos_profile = relative.as_posix() == "workspace/static-recomp-work/native-renderer/vendor/vulkan_headers/registry/profiles/VP_KHR_roadmap.json" and hashlib.sha256(path.read_bytes()).hexdigest() == "41d8e5b2421bcd78e36d346de18933f5e8ac8e13a82bbcb197bed3fb7fec066d"
+    if (not khronos_profile and any(part in private or part.endswith("-target") for part in relative.parts)) or path.suffix.lower() in forbidden:
         continue
     if path.name in {"main", "library.json", "nebby-recomp.json"}:
         continue
