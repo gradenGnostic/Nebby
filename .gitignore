@@ -17,9 +17,7 @@ __pycache__/
 *.apk
 *.zip
 *.keys
-/assets/nebby.png
 /assets/nebby-original.jpg
-/assets/steamgriddb/
 /workspace/**/target/
 /workspace/**/build*/
 /workspace/**/*.log

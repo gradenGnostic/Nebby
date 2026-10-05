@@ -4,6 +4,11 @@ pub mod recomp;
 pub fn app_root()->PathBuf {
     fn normalized(path:PathBuf)->PathBuf{path.canonicalize().unwrap_or(path)}
     if let Some(path)=std::env::var_os("NEBBY_APP_ROOT"){return normalized(path.into());}
+    if let Ok(cwd)=std::env::current_dir(){
+        for root in cwd.ancestors(){
+            if root.join("titles").is_dir() && root.join("Cargo.toml").is_file(){return normalized(root.to_path_buf());}
+        }
+    }
     if let Ok(exe)=std::env::current_exe(){
         if let Some(parent)=exe.parent(){
             for root in parent.ancestors(){if root.join("titles").is_dir(){return normalized(root.to_path_buf());}}
@@ -211,7 +216,8 @@ pub fn default_workspace() -> String {
         let root=app_root();
         let packaged=root.join("workspace");
         let development=root.join("../pokemonMoondecomp");
-        if packaged.is_dir()||!development.is_dir(){packaged}else{development}.to_string_lossy().into_owned()
+        let selected=if packaged.is_dir()||!development.is_dir(){packaged}else{development};
+        selected.canonicalize().unwrap_or(selected).to_string_lossy().into_owned()
     })
 }
 pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
