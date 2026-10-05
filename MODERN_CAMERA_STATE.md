@@ -183,3 +183,12 @@ Close-wall recovery experiment:
 - Recovery return2 adopts resolved yaw to avoid repeated oscillation.
 - Latest minimum180 and yaw-adoption changes unit-tested, need runtime rebuild.
 - Latest Moon process closed normally, no save writes.
+
+Latest runtime verification:
+- /tmp/moon-camera-recovery-final-build.log rebuilt minimum180/yaw adoption.
+- /tmp/moon-camera-recovery-final2.png and recovery-walking.png show no
+  inside-head clipping at saved exit location; walking/mouse orbit still work.
+- NPC dialogue takeover events2, then events0 modern resume verified in
+  /tmp/moon-camera-recovery-final.log. Screenshots dialogue-text.png and
+  dialogue-choice.png show original dialogue then resumed modern view.
+- Process closed normally after brief test, save unchanged.

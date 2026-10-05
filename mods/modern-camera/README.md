@@ -38,7 +38,8 @@ The current query is a thin ray, not a sphere sweep.
 
 ## Current limitations
 
-Very close indoor walls can pull the camera into the character. Cutaway
+Close-wall recovery checks neighboring azimuths using real world collision;
+fully enclosed locations may still require a very close camera. Cutaway
 interiors lack geometry from some orbit angles. Deeper battle/story ownership
 testing remains the user's task; unrecognized states fail back to original.
 
