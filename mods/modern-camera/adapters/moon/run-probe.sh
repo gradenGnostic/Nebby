@@ -8,6 +8,9 @@ if pgrep -x pokemoon-native >/dev/null; then
 fi
 cd "$POKEMOON_WORKSPACE"
 export NEBBY_MODERN_CAMERA_TRACE=1
+export NEBBY_MODERN_CAMERA_FOLLOW_PROBE="${NEBBY_MODERN_CAMERA_FOLLOW_PROBE:-1}"
+# WASD must not also open X/Y actions while walking.
+export NEBBY_KEYBINDS="${NEBBY_KEYBINDS:-circle_up=W;circle_down=S;circle_left=A;circle_right=D;x=C;y=V}"
 export POKEMOON_RENDERER=triaevum POKEMOON_SINGLE_SCREEN=0 TRIAEVUM_DUAL_SCREEN_SCANOUT=1
 export POKEMOON_TRIAEVUM_FRONTEND_LIB="$PWD/static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"
 export POKEMOON_NATIVE_FS_LIB="$PWD/static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"

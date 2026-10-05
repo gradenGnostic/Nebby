@@ -93,3 +93,40 @@
 - Quit both tests normally; virtual controller destroyed. No game running.
 - Next build adds area-controller entry caller trace plus target virtual
   method address, to identify manager/player/context ownership precisely.
+
+## Context/ownership verification
+- Field manager149f3998 from area-entry caller LR=FieldRo+36604,r5.
+  Real manager update m040_f_365D8 updates target at+38 then units array+C.
+- Field unit149f5118: active+4, BaseCamera+8, controller+C (retail code331B0).
+- Manager main+4=0, view+8=-1; validated against source and observed unit loop.
+- Target GetCameraTargetPosition method FieldRo+87550: model pointer+150.
+  Player18b87180; event-request count+D8, action flag+E0 confirmed retail
+  player PostUpdate 0039FD1C's guard before IncRecord (39FD9C..39FDB8).
+- Gate requires field main/view, active matching unit/controller/camera,
+  expected target method, valid player, zero event/action requests. Unknown
+  pointers/context = original. Gate still needs transition/battle evidence.
+- /tmp/moon-camera-context-gated.log: initial events1→0, menu events1, normal0,
+  Nurse dialogue events2; camera visibly original in menu/dialogue.
+  /tmp/moon-camera-context-menu.png and -dialogue2.png. Dialogue return
+  animation was still pending when test quit; resume verification remains.
+- Baseline executable backup moved intact to
+  /dev/shm/pokemoon-native-before-modern-camera to free task build space.
+- Added smooth re-entry from retail pose (pending new build/test).
+- Added R3 press-edge latch and player quaternion heading for recenter:
+  player+F8 CharaModel, model+4 ModelInstanceNode, quaternion node+38..44.
+  Verified by retail BaseModel::GetRotationQuat 004A5674. Pending test.
+
+Latest continuation:
+- Native movement-angle check FieldRo+35DEC, manager at translator+1C,
+  live translator149f57ec matches manager149f3998. Override DIRECT semantics
+  only with current safe field ownership/events0/actions0.
+- WASD + mouse orbit verified: /tmp/moon-camera-wasd-relative.png.
+- Probe launcher now defaults follow ON, WASD, C menu/V Y action.
+- bb10953 optional NEBBY_REMOTE_INPUT=1 buffers short key taps three snapshots;
+  unit test passes and rapid simulated X taps loaded existing save.
+- 6f98ed5 generic collision query/response with validated hit fraction and
+  clearance. Not connected to Moon yet, no collision success claim.
+- Mesh scene raycast identified FieldRo+6FC94; static intersection0036C140
+  observed caller FieldRo+6FD48. Added scene-entry trace (next build).
+- Next: build current adapter; identify scene pointer from6FC94 live calls;
+  connect checked query via isolated game-call context; verify wall response.
