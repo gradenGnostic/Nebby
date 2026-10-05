@@ -19,13 +19,14 @@ parser.add_argument("stage", type=pathlib.Path)
 parser.add_argument("manifests", nargs="+", type=pathlib.Path)
 parser.add_argument("--fetch-upstream", action="store_true", help="Fetch missing notices only from exact crate GitHub revision")
 parser.add_argument("--lockfile", action="append", type=pathlib.Path, default=[], help="Audit cached registry sources from an existing lockfile without resolving or modifying it")
+parser.add_argument("--dep-info-dir", action="append", type=pathlib.Path, default=[], help="Collect registry sources observed in compiled Cargo .d files; conservative build-directory scope, not exact binary linkage")
 args = parser.parse_args()
 output = args.stage.resolve() / "licenses" / "rust-dependencies"
 output.mkdir(parents=True, exist_ok=True)
 packages = {}
 failed = []
 for manifest in args.manifests:
-    command = ["cargo", "metadata", "--offline", "--filter-platform", "x86_64-unknown-linux-gnu", "--format-version", "1", "--manifest-path", str(manifest.resolve())]
+    command = ["cargo", "metadata", "--locked", "--offline", "--filter-platform", "x86_64-unknown-linux-gnu", "--format-version", "1", "--manifest-path", str(manifest.resolve())]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
         failed.append(manifest.parent.name)
@@ -50,6 +51,19 @@ for lockfile in args.lockfile:
         declared = tomllib.loads(manifest.read_text())["package"]
         declared.update({"manifest_path": str(manifest), "source": package["source"], "_workspace_root": str(lockfile.parent)})
         packages[(name, version)] = declared
+for directory in args.dep_info_dir:
+    observed = set()
+    for depfile in directory.glob("*.d"):
+        # Paths originate in Cargo, not retail resources. Keep host paths out of inventory.
+        observed.update(re.findall(r"([^\s:]+/registry/src/[^/\s]+/[^/\s]+)/", depfile.read_text(errors="replace")))
+    for source in sorted(observed):
+        manifest = pathlib.Path(source) / "Cargo.toml"
+        if not manifest.is_file():
+            failed.append(pathlib.Path(source).name)
+            continue
+        declared = tomllib.loads(manifest.read_text())["package"]
+        declared.update({"manifest_path": str(manifest), "source": "registry+compiled-dep-info", "_workspace_root": str(manifest.parent)})
+        packages[(declared["name"], declared["version"])] = declared
 records = []
 for (name, version), package in sorted(packages.items()):
     root = pathlib.Path(package["manifest_path"]).parent
@@ -100,7 +114,7 @@ for (name, version), package in sorted(packages.items()):
                     pass
     records.append({"name": name, "version": version, "license": package.get("license"), "notices": names, "code_notice_present": has_code_notice or bool(upstream), "upstream_notice_sources": upstream, "source_kind": "registry" if package.get("source", "") and package["source"].startswith("registry+") else "git-or-local"})
 (output / "inventory.json").write_text(json.dumps(records, indent=2) + "\n")
-(output / "coverage.json").write_text(json.dumps({"manifest_names": [path.parent.name for path in args.manifests], "lockfile_names": [path.parent.name for path in args.lockfile], "unresolved": failed, "scope": "Dependency/source notice inventory, not proof of exact linked binary versions"}, indent=2) + "\n")
+(output / "coverage.json").write_text(json.dumps({"manifest_names": [path.parent.name for path in args.manifests], "lockfile_names": [path.parent.name for path in args.lockfile], "compiled_dep_info_directories": len(args.dep_info_dir), "unresolved": failed, "scope": "Dependency/source notice inventory; compiled dep-info includes stale/build-only crates, not proof of exact linked binary versions"}, indent=2) + "\n")
 missing = [f"{record['name']} {record['version']}" for record in records if not record["code_notice_present"]]
 print(f"RUST_NOTICE_AUDIT packages={len(records)} missing={len(missing)} unresolved_manifests={len(failed)}")
 for name in missing:
