@@ -5,8 +5,10 @@ import subprocess
 import tempfile
 import unittest
 import shutil
+import json
 
 AUDIT = pathlib.Path(__file__).with_name("audit-stage.py")
+DEVELOPER_ROOT = pathlib.PurePosixPath("/", "home", "developer")
 
 class PackageGateTests(unittest.TestCase):
     def check_files(self, files):
@@ -38,13 +40,13 @@ class PackageGateTests(unittest.TestCase):
         self.assertEqual(accepted.returncode, 0, accepted.stdout)
 
     def test_developer_configuration_path_rejected(self):
-        rejected = self.check_files({"titles/profile.json": b'{"tool":"/home/developer/tool"}'})
+        rejected = self.check_files({"titles/profile.json": json.dumps({"tool": str(DEVELOPER_ROOT / "tool")}).encode()})
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn("Developer configuration path", rejected.stdout)
 
     @unittest.skipUnless(shutil.which("cc"), "ELF fixture requires host C compiler")
     def test_real_elf_search_paths(self):
-        for rpath, expected in [("/home/developer/lib", 1), ("$ORIGIN/lib", 0)]:
+        for rpath, expected in [(str(DEVELOPER_ROOT / "lib"), 1), ("$ORIGIN/lib", 0)]:
             with self.subTest(rpath=rpath), tempfile.TemporaryDirectory(prefix="nebby-elf-gate-") as directory:
                 root = pathlib.Path(directory)
                 source = root / "fixture.c"
