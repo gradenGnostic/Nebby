@@ -192,3 +192,15 @@ Latest runtime verification:
   /tmp/moon-camera-recovery-final.log. Screenshots dialogue-text.png and
   dialogue-choice.png show original dialogue then resumed modern view.
 - Process closed normally after brief test, save unchanged.
+
+Nebby integration audit:
+- Built current nebby-cli; used Desktop::launch and normal manifest/profile.
+- Isolated test configuration /tmp/nebby-modern-camera-ui-test, not user profile.
+- Enabled persisted distance350/FOV45/collision/recenterT; loaded existing save.
+  /tmp/moon-camera-nebby-enabled.png; normal native launch plan recorded.
+- Disabled mod launch restores IJKL/original camera and no relative mouse;
+  /tmp/moon-camera-nebby-disabled.png and nebby-off-walk.png.
+- Native CTR artifact refreshed from identical current-source test build to
+  replace stale cfg-birthday implementation; original preserved at
+  /dev/shm/modern-camera-test-artifacts/libctr_native_gsp-before-camera.so.
+- Both native processes closed, save unchanged. No push.
