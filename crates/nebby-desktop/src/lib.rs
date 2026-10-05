@@ -2,13 +2,14 @@ use nebby_core::*;
 pub mod import;
 pub mod recomp;
 pub fn app_root()->PathBuf {
-    if let Some(path)=std::env::var_os("NEBBY_APP_ROOT"){return path.into();}
+    fn normalized(path:PathBuf)->PathBuf{path.canonicalize().unwrap_or(path)}
+    if let Some(path)=std::env::var_os("NEBBY_APP_ROOT"){return normalized(path.into());}
     if let Ok(exe)=std::env::current_exe(){
         if let Some(parent)=exe.parent(){
-            for root in [parent.to_path_buf(),parent.join("..")]{if root.join("titles").is_dir(){return root;}}
+            for root in parent.ancestors(){if root.join("titles").is_dir(){return normalized(root.to_path_buf());}}
         }
     }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    normalized(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 pub fn managed_tool(name:&str,development:&Path)->PathBuf {
     let override_name=if name=="zakuro"{"NEBBY_ZAKURO"}else{"NEBBY_3DSRECOMP"};
@@ -50,6 +51,8 @@ impl Desktop {
             .map_err(|e| e.to_string())?;
         if let Ok(p) = Path::new(&c.workspace).canonicalize() {
             c.workspace = p.to_string_lossy().into_owned();
+        } else if app_root().join("workspace/static-recomp-work/nativeization/remove-zakuro/moon-native/Cargo.toml").is_file(){
+            c.workspace=default_workspace();
         }
         if std::env::var("NEBBY_PORTABLE").as_deref()==Ok("1"){
             c.workspace=default_workspace();
@@ -118,7 +121,14 @@ impl Desktop {
             .stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log)
-            .spawn()
+            ;
+        let libraries=app_root().join("lib");
+        if libraries.is_dir(){
+            let mut paths=vec![libraries];
+            if let Some(existing)=std::env::var_os("LD_LIBRARY_PATH"){paths.extend(std::env::split_paths(&existing));}
+            if let Ok(value)=std::env::join_paths(paths){command.env("LD_LIBRARY_PATH",value);}
+        }
+        command.spawn()
             .map_err(|e| e.to_string())
     }
     pub fn verify(&self, c: &Config, t: &Title) -> Vec<(String, bool)> {
@@ -250,6 +260,19 @@ pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_workspace_recovers_bundled_sdk() {
+        let root=std::env::temp_dir().join(format!("nebby-sdk-recovery-{}",std::process::id()));
+        let desktop=Desktop::new(root.clone()).unwrap();
+        let (titles,_)=manifests().unwrap();
+        let settings=Config::new(&titles[0],root.join("missing-sdk").to_string_lossy().into_owned(),root.join("saves").to_string_lossy().into_owned());
+        desktop.save(&settings).unwrap();
+        let loaded=desktop.load().unwrap();
+        assert_eq!(loaded.workspace,default_workspace());
+        assert!(Path::new(&loaded.workspace).join("static-recomp-work/nativeization/remove-zakuro/moon-native/Cargo.toml").is_file());
+        assert!(!app_root().to_string_lossy().contains("/../"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn storage_roundtrip_and_escape_rejection() {
         let root = std::env::temp_dir().join(format!(

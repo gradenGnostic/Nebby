@@ -1,5 +1,15 @@
 # Nebby
 
+Personal-server checkout: artwork, the generic native SDK under `workspace/`,
+Linux runtime shared libraries under `lib/`, and both managed tools are included
+in Git. Paths resolve from the checkout/executable, not another development tree.
+Run `cargo run --release -p nebby-ui`. Import your compatible game dump before
+Build/Update. Existing missing workspace settings automatically select the
+bundled SDK. Native builds still need the C/C++/Rust and CMake/development
+dependencies described below; games and generated game code are not in Git.
+The included community artwork is for this personal server, not cleared for a
+public release.
+
 The personal-server source checkout includes Linux x86_64 executables at
 `tools/3dsrecomp/3dsrecomp` and `runtimes/zakuro/zakuro`; cloning does not require
 building these tools separately. They are generic tools, not a Moon game build.
