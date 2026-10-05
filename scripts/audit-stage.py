@@ -34,8 +34,9 @@ for path in root.rglob("*"):
             errors.append(f"Translated retail game executable/library: {relative}")
     if elf:
         dynamic = subprocess.run(["readelf", "-d", str(path)], capture_output=True, text=True)
-        if re.search(r"(?:RPATH|RUNPATH).*?/home/", dynamic.stdout):
-            errors.append(f"Developer library search path: {relative}")
+        for search_path in re.findall(r"(?:RPATH|RUNPATH).*?\[([^\]]*)\]", dynamic.stdout):
+            if any(entry.startswith("/") for entry in search_path.split(":")):
+                errors.append(f"Non-relative library search path: {relative}")
     if path.suffix.lower() in {".json", ".toml", ".cmake"} or path.name == "CMakeLists.txt":
         if re.search(r"/home/[A-Za-z0-9_.-]+/", path.read_text(errors="replace")):
             errors.append(f"Developer configuration path: {relative}")

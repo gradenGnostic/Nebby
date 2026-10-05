@@ -98,6 +98,19 @@ Clean source compile session 3250 TERMINAL failed at 227/383 solely because GCC 
 LIVE clean renderer compile: exec session 3250; command `/tmp/nebby-build-tools/cmake/data/bin/cmake --build /dev/shm/nebby-vendor-config --target moon_triaevum_frontend_native -j2`; log `/tmp/nebby-vendor-build.log`. Last observed 23/383, still live. Inspect handle/process before restarting. Configuration references candidate v2 vendor trees and uses original extracted development-package prefix for installed headers (shaderc etc.); no original fetched donor source directories. Build outputs only in RAM, not user baseline. Next: finish/retry actual build, validate resulting library dependencies/symbols, then refresh candidate notices/docs atomically and resolve remaining binary source/license release gates. No game launched during this source build.
 # Current artifact revalidation (2026-10-05)
 
+Recovery renderer build COMPLETE: session 71053 exited 0, 383/383 steps.
+New independently built renderer installed ONLY into recovered RAM candidate;
+RUNPATH set to `$ORIGIN/../../../../lib`. RTLD_NOW load passes and ldd reports
+no missing libraries. Original Moon binaries/libraries were not replaced.
+Audit now rejects ALL absolute RPATH/RUNPATH entries, including temporary/RAM
+paths (not merely `/home`); regression tests pass. Recovered candidate privacy
+and relative-path audit passes, distro source coverage remains 60/60 libraries,
+52/52 sets; manifest refreshed (six artifacts, 2808 source files).
+Logs `/tmp/nebby-recovery-build.log`, `/tmp/nebby-recovery-portability-tests.log`.
+No game smoke claimed for recovered candidate: shared-library loading is not
+gameplay evidence. Public 3dsrecomp notices and historical-art permission remain
+unresolved; owner snapshot question pending. All RAM artifacts are ephemeral.
+
 Rust recovery audit: 271 packages inventoried from Linux-filtered metadata plus
 actual launcher/Zakuro/3dsrecomp compiled dep-info, zero unresolved manifests.
 Exactly two missing code notices remain: `recomp-abi 0.1.0`, `recomp3ds 0.1.0`.

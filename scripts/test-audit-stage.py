@@ -58,7 +58,7 @@ class PackageGateTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("cc"), "ELF fixture requires host C compiler")
     def test_real_elf_search_paths(self):
-        for rpath, expected in [(str(DEVELOPER_ROOT / "lib"), 1), ("$ORIGIN/lib", 0)]:
+        for rpath, expected in [(str(DEVELOPER_ROOT / "lib"), 1), ("/tmp/staged/lib", 1), ("/dev/shm/staged/lib", 1), ("$ORIGIN/lib:/tmp/staged/lib", 1), ("$ORIGIN/lib", 0)]:
             with self.subTest(rpath=rpath), tempfile.TemporaryDirectory(prefix="nebby-elf-gate-") as directory:
                 root = pathlib.Path(directory)
                 source = root / "fixture.c"
