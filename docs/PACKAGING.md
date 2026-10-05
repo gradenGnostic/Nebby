@@ -56,3 +56,10 @@ headers are bundled. Package audit passes with 2807 source files. The only
 `profiles` source exception is the exact hashed Khronos roadmap API profile;
 modified content is rejected by the synthetic audit test. System-library
 corresponding-source coverage and upstream 3dsrecomp notices remain open.
+
+SDK exports also record logical component Git revisions and tracked-dirty flags
+in `workspace/SOURCE_PROVENANCE.json`, without developer paths/private file lists.
+`export-native-sdk.py <workspace> <stage> --provenance-only` refreshes that record
+without replacing any source or library. This identifies source origins, not a
+claim that dirty exported trees are pristine upstream or that binaries match a
+Git commit alone. Candidate v3 now audits 2808 SDK files including this record.

@@ -2,11 +2,30 @@
 """Mechanical export of generic/native runtime source and local shared bridges.
 Never copies a game dump, save, generated recomp archive or game executable.
 """
-import pathlib, shutil, sys
+import pathlib, shutil, sys, json, subprocess
 
 source=pathlib.Path(sys.argv[1]).resolve()
 destination=pathlib.Path(sys.argv[2]).resolve()
 if not destination.is_dir():raise SystemExit("Create a desktop stage first")
+def write_provenance():
+    # Logical labels only: no developer paths or private file lists.
+    provenance=[]
+    for label,relative in (
+        ("native-runtime","static-recomp-work/nativeization/remove-zakuro"),
+        ("triaevum","tools/external/triaevum"),
+        ("3dsrecomp","tools/external/3dsrecomp"),
+        ("zakuro-reference","tools/external/zakuro"),
+    ):
+        repository=source/relative
+        commit=subprocess.run(["git","-C",str(repository),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
+        changed=subprocess.run(["git","-C",str(repository),"status","--porcelain","--untracked-files=no"],capture_output=True,text=True,check=True).stdout
+        provenance.append({"component":label,"commit":commit,"tracked_local_changes":bool(changed),"scope":"Source origin; exported tree hashes are recorded separately, not a claim of pristine upstream binaries"})
+    (destination/"workspace").mkdir(exist_ok=True)
+    (destination/"workspace/SOURCE_PROVENANCE.json").write_text(json.dumps(provenance,indent=2)+"\n")
+if "--provenance-only" in sys.argv[3:]:
+    write_provenance()
+    print("SDK_SOURCE_PROVENANCE recorded=4; no source/library replacement")
+    sys.exit(0)
 skip={".git","target","build","build-core","build-probe","build-bridge","__pycache__","node_modules","evidence","source_imports","source_overlays"}
 forbidden={".cxi",".3ds",".cci",".cia",".cro",".crs",".a",".o",".zip",".bin",".pyc"}
 def copy(relative):
@@ -78,3 +97,5 @@ recipe=pathlib.Path(__file__).resolve().parent.parent/"native-sdk/CMakeLists.txt
 recipe_target=destination/"workspace/static-recomp-work/native-renderer/runtime-project/CMakeLists.txt"
 recipe_target.parent.mkdir(parents=True,exist_ok=True)
 shutil.copy2(recipe,recipe_target)
+
+write_provenance()
