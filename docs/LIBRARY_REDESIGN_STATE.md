@@ -2,6 +2,8 @@
 
 ## Latest checkpoint 2026-10-05
 
+Latest smoke RESULT: native CFG birthday block `0xA0001` was missing, not a save corruption. TriAevum commit `0ae280c` adds profile month/day. Generic native service library rebuilt from exported sources in `/tmp/nebby-gsp-config-fix` and installed ONLY into private stage. New Cargo executable then launches through Nebby, loads Lilo/Mount Lanakila, walks left, opens/closes normal menu and quits through Alt+F4. Original dual-screen presentation retained; no battles/story or writes to original save. Evidence `/tmp/nebby-birthday-field.png`, `/tmp/nebby-birthday-walk.png`, `/tmp/nebby-birthday-menu.png`; staged launch log reports `aot_fallback_instructions=0`, `missing_svc_calls=0`, `zakuro_runtime_libraries=0`, renderer shutdown complete. Audio listening/capture and complete public package/source-license gates remain unverified. The failure paragraph below describes the now-fixed earlier run.
+
 Final Cargo executable smoke now attempted through staged Nebby Begin Adventure. Title screen and Continue/Lilo/Mount Lanakila render correctly in original dual-screen mode. Selecting Continue causes a real runtime panic: `native service 0 rejected command 0001: -2147483648` (`cfg:u` dispatch returns INT32_MIN). Field/walk verification therefore FAILS for this new executable; prior manual-link smoke does not prove this build. Evidence `/tmp/nebby-cargo-moon-boot.png`, `/tmp/nebby-cargo-moon-menu.png`, staged `data/logs/launch.log`. Next: diagnose config-service guest buffer/flush or backend ABI/source discrepancy; do not mark complete. No second Moon instance was launched.
 
 - Managed Cargo build previously completed in 39.61s; warm rebuild in 0.08s. New Cargo executable still needs final field smoke. Baseline untouched.
