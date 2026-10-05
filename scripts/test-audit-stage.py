@@ -44,6 +44,11 @@ class PackageGateTests(unittest.TestCase):
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn("Developer configuration path", rejected.stdout)
 
+    def test_khronos_profile_path_cannot_hide_private_data(self):
+        rejected = self.check_files({"workspace/static-recomp-work/native-renderer/vendor/vulkan_headers/registry/profiles/VP_KHR_roadmap.json": b'{"save":"private"}'})
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Private data or build cache", rejected.stdout)
+
     @unittest.skipUnless(shutil.which("cc"), "ELF fixture requires host C compiler")
     def test_real_elf_search_paths(self):
         for rpath, expected in [(str(DEVELOPER_ROOT / "lib"), 1), ("$ORIGIN/lib", 0)]:

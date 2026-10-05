@@ -37,3 +37,22 @@ Referenced
 not left as paths unavailable on a recipient's system. A synthetic regression
 test covers that behavior. These records explicitly mark corresponding source
 as not supplied: installed source metadata is not a source offer or clearance.
+
+## Patched renderer dependency sources
+
+After native SDK export, run `scripts/export-sdk-dependencies.py <donor-workspace> <stage>`.
+It preserves the actual NRI, Prism, ImGui, Monocypher, thread-pool, VMA and
+Vulkan-Headers source trees, donor license files, local patches and per-tree
+provenance hashes, excluding Git metadata and compiled binaries. Existing
+component exports are refused; `--resume` accepts only byte-identical partial
+exports. The SDK CMake recipe prefers these bundle-relative source trees.
+
+Candidate v2 now contains all seven donor dependency trees. A fresh Ninja
+configuration resolves them from the candidate, including patched NRI, without
+the original fetched source directories. Configure succeeded using CMake
+3.31.10 and the locally extracted development-package prefix (shaderc etc.);
+this is configuration proof, not a new full compile or a claim that development
+headers are bundled. Package audit passes with 2807 source files. The only
+`profiles` source exception is the exact hashed Khronos roadmap API profile;
+modified content is rejected by the synthetic audit test. System-library
+corresponding-source coverage and upstream 3dsrecomp notices remain open.

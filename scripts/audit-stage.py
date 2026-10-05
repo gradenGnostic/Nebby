@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only public-package gate. User-generated game executables stay private."""
-import pathlib, subprocess, sys, tomllib, re
+import pathlib, subprocess, sys, tomllib, re, hashlib
 
 root=pathlib.Path(sys.argv[1]).resolve()
 errors=[]
@@ -12,7 +12,9 @@ for path in root.rglob("*"):
         build = manifest.get("package", {}).get("build")
         if isinstance(build, str) and not (path.parent / build).is_file():
             errors.append(f"Missing declared Cargo build source: {relative.parent / build}")
-    if any(part.endswith("-target") or part in {"savedata", "saves", "profiles", "cache", "logs", "target", "source_imports", "source_overlays"} for part in relative.parts):
+    # This pinned Khronos API profile is SDK source, not a user/save profile.
+    khronos_profile = relative.as_posix() == "workspace/static-recomp-work/native-renderer/vendor/vulkan_headers/registry/profiles/VP_KHR_roadmap.json" and hashlib.sha256(path.read_bytes()).hexdigest() == "41d8e5b2421bcd78e36d346de18933f5e8ac8e13a82bbcb197bed3fb7fec066d"
+    if not khronos_profile and any(part.endswith("-target") or part in {"savedata", "saves", "profiles", "cache", "logs", "target", "source_imports", "source_overlays"} for part in relative.parts):
         errors.append(f"Private data or build cache: {relative}")
     if path.name in {"main", "librecomp.a", "nebby-recomp.json", "library.json"} or path.suffix.lower() in {".keys", ".env"}:
         errors.append(f"Private game/save/config artifact: {relative}")
