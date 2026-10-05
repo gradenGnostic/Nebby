@@ -48,5 +48,13 @@ manifest = {
     "sdk_source_tree_sha256": sources.hexdigest(),
     "source_hash_scope": "Exported workspace files excluding compiled libraries/objects",
 }
+license_tree = hashlib.sha256()
+license_count = 0
+for path in sorted((root / "licenses").rglob("*")):
+    if path.is_file():
+        license_tree.update(path.relative_to(root).as_posix().encode() + b"\0" + digest(path).encode() + b"\n")
+        license_count += 1
+manifest["license_and_source_notice_files"] = license_count
+manifest["license_and_source_notice_tree_sha256"] = license_tree.hexdigest()
 (root / "PACKAGE_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"PACKAGE_MANIFEST artifacts={len(artifacts)} source_files={count}; license approval not implied")

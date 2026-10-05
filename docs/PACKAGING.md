@@ -73,3 +73,24 @@ artifact was not substituted for known-good staged/user renderer binaries;
 this proves exported source build/link/load, not a new gameplay validation.
 Library staging now refuses shared hardlinks before calling any patcher;
 use independent copied stages for RUNPATH patching, not audit hardlink candidates.
+
+## Exact distro source collection
+
+`collect-distro-sources.py <desktop-inventory.json> <new-source-directory>
+--package alsa-lib --package pulseaudio` retrieves exact source versions whose
+staged ELF build IDs match package provenance. Descriptor identity, archive
+SHA256 and sizes are checked; existing archives must match and cached descriptors
+are compared against the official Ubuntu HTTPS archive before reuse. Source
+versions/URLs/hashes are recorded without developer paths.
+
+Candidate v3 now includes complete upstream+distribution source archive sets for
+alsa-lib `1.2.11-1ubuntu0.3` (3 archives) and pulseaudio
+`1:16.1+dfsg1-2ubuntu10.1` (2 archives), under
+`licenses/corresponding-sources/`. Downloaded archives total about 2.6 MiB.
+Uploader PGP public keys are not in the installed Ubuntu archive keyring:
+`signature_verified` honestly remains false; HTTPS identity/hash verification
+is not described as successful uploader signature verification. Use
+`--require-signature` with an appropriate trusted uploader keyring when needed.
+This source collection is not legal clearance, a source offer, or a claim that
+all remaining dependency sources are supplied. Package manifests now hash the
+license/source-notice tree in addition to SDK sources and managed ELF artifacts.
