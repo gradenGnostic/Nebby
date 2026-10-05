@@ -161,3 +161,16 @@ Settings checkpoint 7def20b:
 - Remaining: close-wall camera behavior, dialogue-return/map-transition proof,
   latest native rebuild and final launcher smoke. Disk free ~160MB: linker
   needs more room; preserve original backup in /dev/shm.
+
+Collision safety checkpoint 30dd4e9:
+- Zero-distance look-at rejected, pose unchanged; adapter releases ownership.
+- Strict C tests pass. Native rebuild /tmp/moon-camera-collision-safe-build.log.
+- Latest smoke /tmp/moon-camera-collision-final.log loaded save, walked,
+  mouse/R recenter worked; C menu restored original, Z resumed modern.
+- /tmp/moon-camera-final-owned-menu.png verifies original menu camera.
+- Near room exit still produces too-close head view (fraction0.092022).
+  Thin-ray obstruction response is real; minimum-distance/orbit recovery
+  remains unresolved. Do not claim finished camera polish.
+- Moon instance closed normally after test; no save written.
+- Task-owned test artifacts moved to /dev/shm/modern-camera-test-artifacts
+  to allow linking; source/build outputs otherwise preserved.
