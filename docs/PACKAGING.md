@@ -63,3 +63,13 @@ in `workspace/SOURCE_PROVENANCE.json`, without developer paths/private file list
 without replacing any source or library. This identifies source origins, not a
 claim that dirty exported trees are pristine upstream or that binaries match a
 Git commit alone. Candidate v3 now audits 2808 SDK files including this record.
+
+Clean packaged-vendor renderer compilation subsequently completed all 383
+actions (incremental retry after disk-temporary exhaustion used RAM temporaries).
+The resulting generic library was relinked with bundle-relative RUNPATH and
+successfully loaded with `RTLD_NOW` against candidate v3 libraries. No missing
+or developer-home dynamic dependencies were observed. The newly compiled RAM
+artifact was not substituted for known-good staged/user renderer binaries;
+this proves exported source build/link/load, not a new gameplay validation.
+Library staging now refuses shared hardlinks before calling any patcher;
+use independent copied stages for RUNPATH patching, not audit hardlink candidates.
