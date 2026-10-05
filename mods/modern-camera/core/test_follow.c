@@ -37,6 +37,15 @@ int main(void) {
     close_to(config.yaw,1.1f); close_to(config.pitch,-0.1f);
     mc_orbit_input(&config,0,1,0,0,1,2,0.01f,0.15f,0);
     close_to(config.pitch,1.3f);
+    McFollowConfig frame30={0},frame60={0};
+    for (unsigned i=0;i<30;++i)
+        mc_orbit_input(&frame30,.6f,.2f,0,0,1.f/30,2,.01f,.15f,0);
+    for (unsigned i=0;i<60;++i)
+        mc_orbit_input(&frame60,.6f,.2f,0,0,1.f/60,2,.01f,.15f,0);
+    close_to(frame30.yaw,frame60.yaw);close_to(frame30.pitch,frame60.pitch);
+    McFollowConfig inverted={0};
+    mc_orbit_input(&inverted,0,0,1,1,0,2,.01f,.15f,1);
+    close_to(inverted.yaw,.01f);close_to(inverted.pitch,.01f);
     pose=(McPose){.position={0,0,600},.target={0,0,0}};
     float fraction=0.5f;
     assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==1);
