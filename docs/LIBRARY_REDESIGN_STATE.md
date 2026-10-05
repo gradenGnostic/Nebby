@@ -98,6 +98,17 @@ Clean source compile session 3250 TERMINAL failed at 227/383 solely because GCC 
 LIVE clean renderer compile: exec session 3250; command `/tmp/nebby-build-tools/cmake/data/bin/cmake --build /dev/shm/nebby-vendor-config --target moon_triaevum_frontend_native -j2`; log `/tmp/nebby-vendor-build.log`. Last observed 23/383, still live. Inspect handle/process before restarting. Configuration references candidate v2 vendor trees and uses original extracted development-package prefix for installed headers (shaderc etc.); no original fetched donor source directories. Build outputs only in RAM, not user baseline. Next: finish/retry actual build, validate resulting library dependencies/symbols, then refresh candidate notices/docs atomically and resolve remaining binary source/license release gates. No game launched during this source build.
 # Current artifact revalidation (2026-10-05)
 
+Recovered candidate: `/dev/shm/nebby-public-recovery-20261005` (ephemeral).
+Fresh staging and SDK/vendor export succeeded; all seven vendor trees retained.
+Independent copied binaries have relative RUNPATHs; 60 shared dependencies
+staged, notice inventory matched 60 with zero unresolved origins.
+Privacy/path audit passes (zero findings); manifest fingerprints six artifacts
+and 2808 source files. Logs: `/tmp/nebby-recovery-libraries.log` and
+`/tmp/nebby-recovery-notices.log`. No game was launched or copied.
+Exact distro corresponding-source collection and clean-build revalidation of
+this recovered candidate remain outstanding; previous RAM results do not prove
+these gates for the replacement. Upstream license API currently returns 404.
+
 The previous `/tmp/nebby-public-candidate-*`, private managed `/tmp` stage,
 and RAM `/dev/shm/nebby-public-candidate-20261005-v4` are no longer present.
 Earlier build/smoke reports are historical evidence, not an available package.
