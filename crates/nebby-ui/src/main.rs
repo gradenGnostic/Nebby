@@ -53,7 +53,6 @@ fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool,art:Option<&egui::TextureH
         p.circle_filled(center+egui::vec2(-19.,-12.),52.,Color32::from_rgb(17,23,51));
     }
     let left=rect.left()+24.;
-    p.text(egui::pos2(left,rect.top()+27.),egui::Align2::LEFT_TOP,"N E B B Y   /   L I B R A R Y",egui::FontId::proportional(12.),LILAC);
     p.text(egui::pos2(left,rect.top()+57.),egui::Align2::LEFT_TOP,name,egui::FontId::proportional(if rect.width()>700.{42.}else{30.}),Color32::from_rgb(232,237,255));
     p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,if native{"EUR / v1.0    ·    NATIVE"}else{"EXPERIMENTAL    ·    ZAKURO ONLY"},egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
 }
@@ -270,10 +269,6 @@ impl eframe::App for Nebby {
                         }
                     }
                 }
-                ui.add_space(20.);
-                ui.add_space(22.);
-                ui.label(RichText::new("ALOLA / AFTER DARK").size(11.).color(GOLD));
-                ui.label("Desktop • Linux\nAndroid core ready");
                 });
                 ui.separator();
                 if ui.button("⚙ Settings").clicked(){self.settings_open=true;}
@@ -284,7 +279,7 @@ impl eframe::App for Nebby {
                 ui.add_space(26.);
                 cosmic_hero(ui,&selected.name,false,self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
                 ui.add_space(16.);
-                ui.label("Native recompilation support is not available for this title yet.");
+                ui.label("Uses Zakuro.");
                 if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
                 if let Some(game)=self.library.games.get(&self.selected).cloned(){
                     ui.label(format!("{} / {}",game.region,game.revision));
@@ -311,7 +306,6 @@ impl eframe::App for Nebby {
                         .inner_margin(16.)
                         .show(&mut cols[1], |ui| {
                             ui.heading("Graphics & display");
-                            ui.label("Native PICA · NRI / Vulkan");
                             egui::ComboBox::from_id_salt("render_resolution")
                                 .selected_text(format!("Render resolution: {}×",self.config.graphics.render_scale))
                                 .show_ui(ui,|ui|{
@@ -327,11 +321,9 @@ impl eframe::App for Nebby {
                                         if ui.selectable_label(selected,format!("{w}×{h}")).clicked(){self.config.graphics.window_width=w;self.config.graphics.window_height=h;self.dirty=true;}
                                     }
                                 });
-                            ui.small("Applies on next launch. Higher render resolution costs GPU performance.");
+                            ui.small("Applies on next launch.");
                             ui.add_space(10.);
                             ui.label(RichText::new("Runtime · Native").color(LILAC));
-                            ui.label("Recommended / Default");
-                            ui.small("Independent CTR runtime. No automatic Zakuro fallback.");
                         });
                     egui::Frame::group(cols[0].style())
                         .corner_radius(12)
@@ -342,7 +334,7 @@ impl eframe::App for Nebby {
                             let build_state=if self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
                             ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
                             let ready=build_state==nebby_core::library::BuildState::Ready&&self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
-                            if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Begin adventure").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
+                            if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Play").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
                             ui.add_space(12.);
                             egui::CollapsingHeader::new("Mods").show(ui,|ui|{
@@ -410,7 +402,7 @@ impl eframe::App for Nebby {
                     .inner_margin(14.)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.heading("Observatory");
+                        ui.heading("Status");
                         for (n, ok) in self.desktop.verify(&self.config, self.title()) {
                             ui.label(
                                 RichText::new(format!(
