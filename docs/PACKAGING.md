@@ -4,9 +4,9 @@ Launcher resources resolve relative to the installed executable or NEBBY_APP_ROO
 
 scripts/stage-desktop.sh creates a NEW staging directory and refuses overwrites. It stages the actual local launcher and both tools, title metadata and license notices. scripts/LaunchNebby.sh sets relative resource/data/workspace paths. It deliberately copies no retail dump, saves, console identity, generated C, game archive or game executable.
 
-This is not yet a complete public release recipe: native SDK/runtime sources and frontend dependency libraries must be exported with complete corresponding donor sources and notices, then verified by importing and compiling a user's own Moon dump into the staged workspace. The current working development runtime must not be replaced to conceal missing packaged SDK pieces.
+The staged SDK and managed Build worker have been exercised with an imported compatible Moon dump: generated archive reuse, source builds of services/filesystem/renderer, Cargo build, native launch, existing-save load, walking, menu and normal quit. This is not yet a cleared public binary release: exact corresponding-source coverage and outstanding license notices remain gates. The current working development runtime must not be replaced to conceal missing packaged SDK pieces.
 
-scripts/export-native-sdk.py mechanically exports native Rust/bootstrap sources, native overrides, generic C++ services/frontend source groups, donor notices and generic shared bridges, excluding game/archive/build outputs. scripts/stage-libraries.py collects dynamic ELF dependencies and uses a supplied patchelf executable to set relative `$ORIGIN` RUNPATHs in staged copies only. Original workspace libraries are never patched. Exported Rust bootstrap metadata resolves successfully; a full clean build and complete C++ source-build recipe are still required. Dependency license/source obligations must be audited, not assumed from ldd success.
+scripts/export-native-sdk.py mechanically exports native Rust/bootstrap sources, native overrides, generic C++ services/frontend source groups, donor notices and generic shared bridges, excluding game/archive/build outputs. scripts/stage-libraries.py collects dynamic ELF dependencies and uses a supplied patchelf executable to set relative `$ORIGIN` RUNPATHs in staged copies only. Original workspace libraries are never patched. The actual worker builds all three shared SDK components before Cargo; production CMake/NRI requires CMake 3.30 or newer. The verified recomp archive originated from the prior real port/recovery, not a falsely claimed fresh UI regeneration. Dependency license/source obligations must be audited, not assumed from ldd success.
 
 Do not publish local managed binaries until component provenance/license notices are resolved (especially missing upstream 3dsrecomp license text). Source-only audit success is not a binary release license/dependency audit. Experimental retail runtime testing remains dependent on a user-supplied experimental title; fabricated import fixtures cannot prove gameplay compatibility.
 # Compiled Rust dependency notice scope
@@ -27,8 +27,12 @@ availability coverage remains a separate release gate.
 
 Desktop dependency provenance now records staged ELF SHA256/build IDs and
 installed binary/source package versions. Candidate v2 has 60 notice matches;
-57 libraries match installed-package build IDs. The extracted donor versions
-of fmt, spdlog and tinyxml2 still need exact package provenance. Referenced
+57 libraries match installed-package build IDs. The remaining three now match
+ELF build IDs extracted from the preserved donor .deb files: fmtlib
+`9.1.0+ds1-2`, spdlog `1:1.12.0+ds-2build1`, tinyxml2 `10.0.0+dfsg-2`.
+Archive SHA256 values are recorded: all 60 staged libraries have verified
+binary/source package provenance, but corresponding sources are not supplied.
+Referenced
 `/usr/share/common-licenses` texts are copied alongside distro copyright files,
 not left as paths unavailable on a recipient's system. A synthetic regression
 test covers that behavior. These records explicitly mark corresponding source

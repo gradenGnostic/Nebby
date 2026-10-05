@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Collect existing distro notices; unresolved matches remain release blockers."""
-import pathlib, shutil, subprocess, sys, json, re, hashlib
+import pathlib, shutil, subprocess, sys, json, re, hashlib, io, tarfile, tempfile
 def build_id(path):
     result=subprocess.run(["readelf","-n",str(path)],capture_output=True,text=True)
     match=re.search(r"Build ID: ([0-9a-f]+)",result.stdout)
@@ -32,7 +32,23 @@ for library in sorted((root/"lib").iterdir()):
         # Explicit donor dependency names only, never guess license ownership.
         stems={"libzip.so.4":"libzip4","libtinyxml2.so.10":"libtinyxml2-10","libspdlog.so.1.12":"libspdlog1.12","libfmt.so.9":"libfmt9","libshaderc.so.1":"libshaderc1"}
         package=stems.get(library.name)
-        if package and (prefix/package/"copyright").is_file():candidates.append((package,prefix/package/"copyright"))
+        if package and (prefix/package/"copyright").is_file():
+            candidates.append((package,prefix/package/"copyright"))
+            for archive in sorted((donor/"static-recomp-work/native-renderer/deps").rglob("*.deb")):
+                info=subprocess.run(["dpkg-deb","-f",str(archive),"Package","Version","Source"],capture_output=True,text=True)
+                fields=dict(line.split(": ",1) for line in info.stdout.splitlines() if ": " in line)
+                if fields.get("Package")!=package:continue
+                payload=subprocess.run(["dpkg-deb","--fsys-tarfile",str(archive)],capture_output=True,check=True).stdout
+                with tarfile.open(fileobj=io.BytesIO(payload)) as contents:
+                    matches=[entry for entry in contents.getmembers() if entry.isfile() and pathlib.PurePosixPath(entry.name).name.startswith(library.name)]
+                    if len(matches)!=1:continue
+                    with tempfile.NamedTemporaryFile() as extracted:
+                        extracted.write(contents.extractfile(matches[0]).read())
+                        extracted.flush()
+                        archive_id=build_id(extracted.name)
+                source=fields.get("Source",package)
+                source_match=re.fullmatch(r"([^ ]+)(?: \(([^)]+)\))?",source)
+                source_records.append({"binary_package":package,"binary_version":fields.get("Version"),"source_package":source_match[1] if source_match else source,"source_version":(source_match[2] if source_match else None) or fields.get("Version"),"deb_sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),"archive_build_id":archive_id,"staged_build_id_matches":bool(staged_id and staged_id==archive_id),"corresponding_source_supplied":False})
     packages=[]
     for package,notice in candidates:
         target=out/package
