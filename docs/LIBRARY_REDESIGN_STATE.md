@@ -98,6 +98,18 @@ Clean source compile session 3250 TERMINAL failed at 227/383 solely because GCC 
 LIVE clean renderer compile: exec session 3250; command `/tmp/nebby-build-tools/cmake/data/bin/cmake --build /dev/shm/nebby-vendor-config --target moon_triaevum_frontend_native -j2`; log `/tmp/nebby-vendor-build.log`. Last observed 23/383, still live. Inspect handle/process before restarting. Configuration references candidate v2 vendor trees and uses original extracted development-package prefix for installed headers (shaderc etc.); no original fetched donor source directories. Build outputs only in RAM, not user baseline. Next: finish/retry actual build, validate resulting library dependencies/symbols, then refresh candidate notices/docs atomically and resolve remaining binary source/license release gates. No game launched during this source build.
 # Current artifact revalidation (2026-10-05)
 
+Recovery follow-up: exact distro-source audit now passes: 60/60 library origins,
+52/52 source sets; collector cache/tamper and coverage regression tests pass.
+Archives are in recovered candidate `licenses/corresponding-sources`; uploader
+PGP signatures remain unverified, not claimed verified. Manifest refreshed.
+Clean renderer configuration succeeds using CMake 3.31.10 and independently
+extracted development headers/libraries; source is the recovered candidate.
+Live build session `71053`, last verified 5/383, command:
+`TMPDIR=/dev/shm /dev/shm/nebby-recovery-build-tools/cmake/data/bin/cmake --build /dev/shm/nebby-recovery-renderer-build --target moon_triaevum_frontend_native -j2`.
+Log `/tmp/nebby-recovery-build.log`; poll handle before restarting. No game live.
+Next: finish build, validate shared-library load/dependencies, install only into
+recovered candidate, refresh notices/manifest/audits. Public license gates remain.
+
 Recovered candidate: `/dev/shm/nebby-public-recovery-20261005` (ephemeral).
 Fresh staging and SDK/vendor export succeeded; all seven vendor trees retained.
 Independent copied binaries have relative RUNPATHs; 60 shared dependencies
