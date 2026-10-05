@@ -2,6 +2,10 @@
 #include <assert.h>
 #include <math.h>
 static void close_to(float a, float b) { assert(fabsf(a-b)<0.002f); }
+static int obstruction(void *user,McVec3 start,McVec3 end,float radius,float *fraction) {
+    (void)start;(void)end;assert(radius==10);
+    *fraction=*(float *)user;return 1;
+}
 int main(void) {
     McFollow state = {0}; McPose pose;
     McFollowConfig config = {600, 0, 0, 0, 0.1f};
@@ -26,5 +30,15 @@ int main(void) {
     close_to(config.yaw,1.1f); close_to(config.pitch,-0.1f);
     mc_orbit_input(&config,0,1,0,0,1,2,0.01f,0.15f,0);
     close_to(config.pitch,1.3f);
+    pose=(McPose){.position={0,0,600},.target={0,0,0}};
+    float fraction=0.5f;
+    assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==1);
+    close_to(pose.position.z,280);
+    fraction=NAN;
+    assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==-1);
+    close_to(pose.position.z,280);
+    fraction=0;
+    assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==1);
+    close_to(pose.position.z,0);
     return 0;
 }

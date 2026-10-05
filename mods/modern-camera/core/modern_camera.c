@@ -2,6 +2,26 @@
 #include <math.h>
 
 void mc_follow_reset(McFollow *state) { state->initialized = 0; }
+int mc_resolve_collision(McPose *pose,float radius,float clearance,
+                          McCollisionQuery query,void *user) {
+    if (!pose || !query || !isfinite(radius) || radius<0 ||
+        !isfinite(clearance) || clearance<0) return -1;
+    McVec3 delta={pose->position.x-pose->target.x,
+                  pose->position.y-pose->target.y,
+                  pose->position.z-pose->target.z};
+    float length=hypotf(hypotf(delta.x,delta.y),delta.z);
+    if (!isfinite(length)) return -1;
+    if (length<=0.00001f) return 0;
+    float fraction=NAN;
+    int hit=query(user,pose->target,pose->position,radius,&fraction);
+    if (hit==0) return 0;
+    if (hit!=1 || !isfinite(fraction) || fraction<0 || fraction>1) return -1;
+    float scale=fmaxf(0,fraction-clearance/length);
+    pose->position=(McVec3){pose->target.x+delta.x*scale,
+                            pose->target.y+delta.y*scale,
+                            pose->target.z+delta.z*scale};
+    return 1;
+}
 void mc_orbit_input(McFollowConfig *c, float x, float y,
                     float mx, float my, float seconds,
                     float stick_speed, float mouse_speed, float deadzone,
