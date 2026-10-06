@@ -159,18 +159,23 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         run(tool,&["analyze".into(),input.to_string_lossy().into_owned()],workspace)?;
         std::fs::write(&analysis_stamp,&identity).map_err(|e|e.to_string())?;
     }else{println!("STAGE Analysis cache current");}
-    let overrides=workspace.join("static-recomp-work/native-input/overrides");
-    let generation_identity=format!("{identity}:{}",override_hash(&overrides)?);
+    // Retail-address overrides belong to Moon, never to another title.
+    let moon=game.title_id=="0004000000175E00";
+    let overrides=moon.then(||workspace.join("static-recomp-work/native-input/overrides"));
+    let override_identity=match &overrides{Some(path)=>override_hash(path)?,None=>"no-title-overrides-v1".into()};
+    let generation_identity=format!("{identity}:{override_identity}");
     let key=format!("{:x}",Sha256::digest(generation_identity.as_bytes()));
     let mut generated=std::env::var_os("NEBBY_RECOMP_DIR").map(PathBuf::from).unwrap_or_else(||cache.join("recomp").join(&key));
     if !current_archive(&generated,&generation_identity){
         println!("STAGE Generating recompilation");
-        if !overrides.is_dir(){return Err("Native input overrides missing; cannot build correct native target".into());}
+        if overrides.as_ref().is_some_and(|path|!path.is_dir()){return Err("Native input overrides missing; cannot build correct native target".into());}
         // Never regenerate over an unverified/modified existing export.
         if generated.exists(){
             generated=cache.join("recomp").join(format!("{key}-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos()));
         }
-        run(tool,&["port".into(),input.to_string_lossy().into_owned(),generated.to_string_lossy().into_owned(),"--overrides".into(),overrides.to_string_lossy().into_owned()],workspace)?;
+        let mut args=vec!["port".into(),input.to_string_lossy().into_owned(),generated.to_string_lossy().into_owned()];
+        if let Some(path)=&overrides{args.extend(["--overrides".into(),path.to_string_lossy().into_owned()]);}
+        run(tool,&args,workspace)?;
         stamp_archive(&generated,&generation_identity)?;
     }else{println!("STAGE Recomp cache current (game, tool, overrides and archive verified)");}
     if !manifest.is_file(){return Err("Native runtime build project missing".into());}
@@ -185,8 +190,8 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     if !status.success(){return Err("Native build failed; view build log".into());}
     println!("STAGE Finalizing");
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
-    artifacts.extend(override_files(&overrides)?);
-    sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;
+    if let Some(path)=&overrides{artifacts.extend(override_files(path)?);}
+    if moon{sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;}
     for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }

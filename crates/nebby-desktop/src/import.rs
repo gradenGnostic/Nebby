@@ -42,10 +42,10 @@ pub fn inspect(path:&Path)->Result<ImportedGame,String>{
     let offset=u32_at(entry,8)as u64+512;
     let size=u32_at(entry,12)as usize;
     if size==0||size>64*1024*1024||offset.checked_add(size as u64).is_none_or(|end|end>exefs_size){return Err("Invalid executable span".into());}
-    let code=read(&mut file,base+exefs_offset+offset,size)?;
+    let raw_code=read(&mut file,base+exefs_offset+offset,size)?;
+    let code=if ex[0x0d]&1!=0{decode_code(&raw_code)?}else{raw_code};
     let hash=format!("{:x}",Sha256::digest(code));
     let (region,revision)=if title.backend==RuntimeBackend::NativeRecomp{
-        if ex[0x0d]&1!=0{return Err("Compressed Moon executable is not yet supported by this importer".into());}
         if title.native_code_sha256.as_deref()!=Some(hash.as_str()){return Err("Unsupported executable revision for this native title profile".into());}
         (title.compatible_region.clone().ok_or("Native region profile missing")?,title.compatible_revision.clone().ok_or("Native revision profile missing")?)
     }else{("Unknown (metadata pending)".into(),"Unknown".into())};
@@ -54,8 +54,56 @@ pub fn inspect(path:&Path)->Result<ImportedGame,String>{
     Ok(game)
 }
 
+// CTR backwards-LZSS: footer describes the compressed suffix and expanded size.
+// Checked independently here so native identity always hashes decoded code.
+fn decode_code(bytes:&[u8])->Result<Vec<u8>,String>{
+    let size=bytes.len();
+    if size<8{return Err("Compressed executable footer missing".into());}
+    let footer=u32_at(bytes,size-8);
+    let padding=(footer>>24)as usize;
+    let span=(footer&0xffffff)as usize;
+    let expanded=size.checked_add(u32_at(bytes,size-4)as usize).filter(|n|*n<=64*1024*1024).ok_or("Expanded executable too large")?;
+    if padding<8||padding>span||span>size{return Err("Invalid executable compression footer".into());}
+    let stop=size-span;let mut input=size-padding;let mut output=expanded;
+    let mut decoded=vec![0;expanded];decoded[..size].copy_from_slice(bytes);
+    while input>stop{
+        input-=1;let flags=bytes[input];
+        for bit in 0..8{
+            if input<=stop{break;}
+            if flags&(0x80>>bit)==0{
+                input-=1;output=output.checked_sub(1).ok_or("Executable literal overflow")?;
+                decoded[output]=bytes[input];
+            }else{
+                if input-stop<2{return Err("Truncated executable back-reference".into());}
+                input-=2;let pair=u16::from_le_bytes([bytes[input],bytes[input+1]])as usize;
+                let count=(pair>>12)+3;let distance=(pair&4095)+2;
+                if output<count{return Err("Executable run overflow".into());}
+                for _ in 0..count{
+                    let source=output.checked_add(distance).filter(|n|*n<expanded).ok_or("Executable reference outside output")?;
+                    output-=1;decoded[output]=decoded[source];
+                }
+            }
+        }
+    }
+    if output!=stop{return Err("Executable decompression length mismatch".into());}
+    Ok(decoded)
+}
+
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn compressed_code_rejects_invalid_footer(){
+        assert!(decode_code(&[]).is_err());
+        assert!(decode_code(&[0;8]).is_err());
+    }
+    #[test]
+    #[ignore = "requires user-provided Alpha Sapphire dump"]
+    fn local_alpha_native_identity(){
+        let input=std::env::var("ALPHA_INPUT").expect("ALPHA_INPUT");
+        let game=inspect(Path::new(&input)).unwrap();
+        assert_eq!(game.title_id,"000400000011C500");
+        assert_eq!(game.revision,"Rev 2");
+        assert_eq!(game.code_sha256,"b7f9ce60361f3709ed0ce879658afe10a712f7db060640fa72bba826301b7c16");
+    }
     #[test]fn absent_dump_is_an_error(){assert!(inspect(Path::new("/missing/nebby-game.cxi")).is_err());}
     #[test]fn synthetic_experimental_import_and_truncation(){
         let directory=std::env::temp_dir().join(format!("nebby-import-fixture-{}",std::process::id()));

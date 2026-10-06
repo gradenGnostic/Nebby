@@ -49,6 +49,8 @@ for relative in (
     "static-recomp-work/nativeization/remove-zakuro/runtime",
     "static-recomp-work/nativeization/remove-zakuro/moon-native",
     "static-recomp-work/nativeization/remove-zakuro/titles",
+    "static-recomp-work/alpha-sapphire/native",
+    "static-recomp-work/alpha-sapphire/profile.json",
     "static-recomp-work/nativeization/remove-zakuro/stage1-services",
     "static-recomp-work/nativeization/stage1-gsp/ctr_native_gsp.cpp",
     "static-recomp-work/nativeization/stage1-gsp/ctr_native_memory.cpp",

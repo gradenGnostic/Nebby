@@ -53,12 +53,12 @@ pub fn catalog() -> Vec<LibraryTitle> {
         ("0004000000055D00", "Pokémon X", RuntimeBackend::Zakuro),
         ("0004000000055E00", "Pokémon Y", RuntimeBackend::Zakuro),
         ("000400000011C400", "Pokémon Omega Ruby", RuntimeBackend::Zakuro),
-        ("000400000011C500", "Pokémon Alpha Sapphire", RuntimeBackend::Zakuro),
+        ("000400000011C500", "Pokémon Alpha Sapphire", RuntimeBackend::NativeRecomp),
     ].into_iter().map(|(id,name,backend)|LibraryTitle {
         title_id:id.into(), name:name.into(), backend,
         compatible_region:(backend==RuntimeBackend::NativeRecomp).then(||"EUR".into()),
-        compatible_revision:(backend==RuntimeBackend::NativeRecomp).then(||"1.0".into()),
-        native_code_sha256:(backend==RuntimeBackend::NativeRecomp).then(||"fbe0ce6da21542542f49645fff78ba1b7e5e7cc172ce4daceeb5c26ab54adba1".into()),
+        compatible_revision:(backend==RuntimeBackend::NativeRecomp).then(||if id=="000400000011C500"{"Rev 2".into()}else{"1.0".into()}),
+        native_code_sha256:(backend==RuntimeBackend::NativeRecomp).then(||if id=="000400000011C500"{"b7f9ce60361f3709ed0ce879658afe10a712f7db060640fa72bba826301b7c16".into()}else{"fbe0ce6da21542542f49645fff78ba1b7e5e7cc172ce4daceeb5c26ab54adba1".into()}),
     }).collect()
 }
 
@@ -77,10 +77,10 @@ impl LibraryTitle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn only_moon_is_native() {
+    #[test] fn moon_and_alpha_are_native() {
         let titles=catalog();
         assert_eq!(titles.len(),8);
-        assert_eq!(titles.iter().filter(|t|t.backend==RuntimeBackend::NativeRecomp).count(),1);
+        assert_eq!(titles.iter().filter(|t|t.backend==RuntimeBackend::NativeRecomp).count(),2);
         assert_eq!(titles[0].name,"Pokémon Moon");
     }
     #[test] fn native_import_rejects_unsupported_revision() {

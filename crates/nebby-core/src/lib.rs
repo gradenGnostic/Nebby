@@ -229,7 +229,8 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
     env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
     let arguments=if let Some(profile)=&t.native_profile{
-        if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Moon native runtime requires native renderer and filesystem".into());}
+        env.insert("POKEMON3DS_WINDOW_TITLE".into(),t.name.clone());
+        if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Native runtime requires native renderer and filesystem".into());}
         vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")]
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
@@ -276,6 +277,16 @@ mod tests {
     }
     fn title() -> Title {
         serde_json::from_str(include_str!("../../../titles/moon.json")).unwrap()
+    }
+    #[test]
+    fn alpha_uses_own_native_profile_and_executable(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let c=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
+        let plan=launch_plan(&c,&t,&[]).unwrap();
+        assert!(plan.executable.ends_with("/oras-native"));
+        assert!(plan.arguments[1].ends_with("/alpha-sapphire/profile.json"));
+        assert_eq!(plan.environment["POKEMON3DS_WINDOW_TITLE"],"Pokémon Alpha Sapphire");
+        assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
     }
     #[test]
     fn persistence_roundtrip() {
