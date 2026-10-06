@@ -15,6 +15,11 @@ firmware, encryption keys, saves or translated retail game code.
 
 ## Linux
 
+The current prebuilt package requires Linux x86_64 with glibc 2.39 or newer
+(for example, Ubuntu 24.04), an X11/Wayland desktop and a working Vulkan driver.
+Older distributions need a source build; bundled libraries do not replace glibc
+or GPU drivers.
+
 Extract the release folder and run `./LaunchNebby.sh`. Keep its folders together:
 the launcher uses the included Zakuro and 3dsrecomp executables. Import your game,
 then choose **Build / Update Recomp** and **Play**.
