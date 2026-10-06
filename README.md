@@ -70,14 +70,6 @@ The desktop bundle includes the generic recompilation tools and native SDK, not 
 
 ## Getting Started
 
-Extract the Linux bundle and run:
-
-```sh
-./LaunchNebby.sh
-```
-
-Keep the bundle's folders together. Import your compatible decrypted game dump, choose **Build / Update Recomp**, then **Play**. The included 3dsrecomp and Zakuro executables are found relative to the bundle, not a developer's home directory.
-
 From the source checkout:
 
 ```sh
@@ -152,9 +144,9 @@ Use **View log** for launch and build errors. Audio may stutter on slower hardwa
 
 ## Project Goals
 
-Nebby aims to become a reusable platform for Nintendo 3DS Pokémon recompilation rather than a launcher tied to one game.
+Nebby is starting with Nintendo 3DS Pokémon games, with plans to support Nintendo DS and Nintendo Switch Pokémon games in the future.
 
-The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Support for each additional title still needs implementation and testing.
+The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Support for additional titles and platforms still needs implementation and testing; DS and Switch support is not available yet.
 
 ## Status
 
