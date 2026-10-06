@@ -22,6 +22,9 @@ class DesktopStageTests(unittest.TestCase):
                 "LICENSE": "license",
                 "THIRD_PARTY_NOTICES.md": "notices",
                 "scripts/LaunchNebby.sh": "#!/bin/sh\n",
+                "assets/steamgriddb/test-heroes.png": "artwork",
+                "assets/steamgriddb/PROVENANCE.json": "[]",
+                "assets/nebby.png": "icon",
             }
             for relative, content in files.items():
                 path = root / relative
@@ -35,6 +38,10 @@ class DesktopStageTests(unittest.TestCase):
             self.assertEqual((stage / "tools/3dsrecomp/3dsrecomp").read_text(), "recompiler")
             self.assertEqual((stage / "runtimes/zakuro/zakuro").read_text(), "runtime")
             self.assertTrue((stage / "titles/alpha-sapphire.json").is_file())
+            self.assertEqual((stage / "assets/steamgriddb/test-heroes.png").read_text(), "artwork")
+            self.assertTrue((stage / "assets/steamgriddb/PROVENANCE.json").is_file())
+            self.assertEqual((stage / "assets/nebby.png").read_text(), "icon")
+            self.assertFalse((stage / "android").exists())
             again = subprocess.run(["bash", str(script), str(stage)], capture_output=True)
             self.assertNotEqual(again.returncode, 0)
 

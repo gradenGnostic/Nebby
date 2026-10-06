@@ -1,4 +1,0 @@
-<full-backup-content>
-    <include domain="file" path="saves/" />
-    <include domain="file" path="library.json" />
-</full-backup-content>

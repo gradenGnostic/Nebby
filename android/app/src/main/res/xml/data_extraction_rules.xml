@@ -1,4 +1,0 @@
-<data-extraction-rules>
-    <cloud-backup><include domain="file" path="saves/"/><include domain="file" path="library.json"/></cloud-backup>
-    <device-transfer><include domain="file" path="saves/"/><include domain="file" path="library.json"/></device-transfer>
-</data-extraction-rules>

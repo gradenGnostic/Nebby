@@ -1,7 +1,0 @@
-build/
-.gradle/
-runtime/target/
-local.properties
-app/build/
-titles/pokemon_moon/arm64/
-

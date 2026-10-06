@@ -40,6 +40,8 @@ for name in ("README.md","LICENSE","THIRD_PARTY_NOTICES.md"):
     if not(root/name).is_file():problems.append(f"Missing release document: {name}")
 if "assets/nebby.png" in tracked or "assets/nebby-original.jpg" in tracked:
     problems.append("Legacy branding rights unresolved: verify permission or replace assets before public release")
+if any(name.startswith("assets/steamgriddb/") for name in tracked):
+    problems.append("Personal-server SteamGridDB artwork: obtain permission or exclude before public release")
 if not args.current_tree_only:
     # Object names are deduplicated by blob hash and can hide a second filename.
     history=subprocess.run(["git","-C",str(root),"log","--format=","--name-only","--no-renames","-z","HEAD"],capture_output=True,text=True,check=True)
