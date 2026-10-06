@@ -36,7 +36,7 @@ for name in filter(None,tracked):
         text=path.read_bytes().decode("utf-8",errors="ignore")
         if re.search(r"/home/[A-Za-z0-9_.-]+/",text):
             problems.append(f"Developer absolute path: {name}")
-for name in ("README.md","LICENSE","THIRD_PARTY_NOTICES.md","assets/ATTRIBUTION.md"):
+for name in ("README.md","LICENSE","THIRD_PARTY_NOTICES.md"):
     if not(root/name).is_file():problems.append(f"Missing release document: {name}")
 if "assets/nebby.png" in tracked or "assets/nebby-original.jpg" in tracked:
     problems.append("Legacy branding rights unresolved: verify permission or replace assets before public release")

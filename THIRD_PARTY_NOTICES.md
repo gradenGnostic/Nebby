@@ -38,6 +38,12 @@ The native renderer/game executable are not relicensed MIT by the launcher. Conv
 
 Public repository/releases exclude ROMs, keys, firmware, generated recompilation C, game archives/assets, console identities and user saves. Users provide their own compatible dumps and generate game code locally. The earlier private personal-transfer ZIP is not a public release artifact.
 
-Legacy branding permission is unresolved (assets/ATTRIBUTION.md). Exclude or replace it before public distribution unless rights/provenance are established.
+The procedural crescent/star and library hero geometry are original Nebby code
+under MIT. Optional local Cosmog branding and SteamGridDB images are not cleared
+for public redistribution. Their per-image provenance remains in the ignored
+local artwork directory. Hosting on SteamGridDB does not grant redistribution
+rights. These images must remain excluded from public repositories and packages
+unless permission is established; Pokémon characters and marks are not licensed
+by Nebby's MIT license.
 
 Current UI uses original procedural cosmic branding. Legacy bitmaps are ignored/untracked and preserved locally, not public assets. The local 3dsrecomp checkout declares MIT in Cargo.toml; see licenses/3dsrecomp/NOTICE.md for the available upstream metadata. Other components retain their own licenses. No public binary release is claimed by the source-only audit.

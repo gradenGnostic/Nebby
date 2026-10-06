@@ -51,7 +51,7 @@ for path in source.rglob("*"):
         shutil.copy2(path, target)
     count += 1
 repo = pathlib.Path(__file__).resolve().parent.parent
-for name in ["README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md"]:
+for name in ["README.md", "LICENSE", "LICENSE.md", "THIRD_PARTY_NOTICES.md"]:
     shutil.copy2(repo / name, destination / name)
 result = subprocess.run(["python3", str(repo / "scripts/audit-stage.py"), str(destination)])
 print(f"PUBLIC_CANDIDATE files={count} audit_pass={result.returncode == 0}; source/license completeness still requires review")

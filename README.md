@@ -162,7 +162,7 @@ Nebby builds on and/or integrates work from projects including:
 - [Zakuro](https://github.com/fearkov/zakuro) — compatibility runtime and behavioral reference
 - [TriAevum](https://github.com/coccofresco/TriAevum) — native 3DS/PICA rendering and shared runtime architecture
 
-See [licensing and component scope](LICENSE.md), [third-party notices](THIRD_PARTY_NOTICES.md), `licenses/`, and [artwork attribution](assets/ATTRIBUTION.md). Preserve the applicable licenses, notices, and corresponding source when redistributing packages. The 3dsrecomp MIT declaration does not relicense other components.
+See [licensing and component scope](LICENSE.md), [third-party notices](THIRD_PARTY_NOTICES.md), and `licenses/`. Preserve the applicable licenses, notices, and corresponding source when redistributing packages. The 3dsrecomp MIT declaration does not relicense other components.
 
 ## Legal
 

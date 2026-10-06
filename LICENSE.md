@@ -57,4 +57,4 @@ This file grants no rights to Nintendo or Pokémon ROMs, firmware, keys,
 trademarks, character artwork, game assets, generated retail-code translations,
 or other third-party material not covered by its owner's license. Users must
 provide their own compatible game data. See
-[`assets/ATTRIBUTION.md`](assets/ATTRIBUTION.md) for artwork provenance.
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for artwork provenance.

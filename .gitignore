@@ -26,3 +26,9 @@ __pycache__/
 /workspace/**/*.log
 /workspace/**/field-*.png
 /workspace/**/run-services.sh
+
+# Local documentation and screenshots; keep licensing tracked.
+/docs/
+/screenshots/
+/CONTRIBUTING.md
+/assets/ATTRIBUTION.md
