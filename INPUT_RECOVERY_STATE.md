@@ -29,3 +29,14 @@ Recovered and fixed:
 - Evidence /tmp/moon-nebby-fixed-dual.png,
   /tmp/moon-nebby-fixed-walk-camera.png, /tmp/moon-nebby-fixed-menu.png.
 - Test instance closed normally, save untouched.
+
+Storage and next-title availability:
+- cargo clean --profile dev removed only Nebby target/debug: 5190 generated
+  files,1.1GiB. Release launcher/game binaries checked intact. Rebuildable
+  from local source; no saves, retail data or unpublished source deleted.
+- Available root storage now1.3GiB.
+- Local search Downloads/Pictures/media depth6 found only Moon's decrypted
+  CXI. No mounted USB dump; Alpha Sapphire input not available locally.
+- Existing Nebby Alpha Sapphire entry TitleID000400000011C500 is experimental
+  Zakuro, not a native title. Native migration cannot be validated without
+  the user's actual dump. Retail ROM archive was not downloaded.
