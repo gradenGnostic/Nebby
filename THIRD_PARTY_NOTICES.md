@@ -31,8 +31,8 @@ Nebby's original launcher is MIT (LICENSE). This does not relicense games, chara
 Renderer donor sources and local patches are exported under the SDK's
 `workspace/static-recomp-work/native-renderer/vendor/`. `PROVENANCE.json`
 records Git commits where available, pinned archive declarations and exported
-source-tree hashes. It is not an assertion that system-library corresponding
-source obligations or the missing 3dsrecomp notice have been satisfied.
+source-tree hashes. License metadata and corresponding-source coverage are
+separate from content/path audits; preserve the supplied notices and sources.
 
 The native renderer/game executable are not relicensed MIT by the launcher. Conveying GPL-covered binaries requires corresponding source and applicable license obligations. A link to unmodified upstream does not replace sources of local modifications. Record exact donor commits and ship notices/sources with releases. These are recorded source declarations, not a legal opinion.
 
@@ -40,4 +40,4 @@ Public repository/releases exclude ROMs, keys, firmware, generated recompilation
 
 Legacy branding permission is unresolved (assets/ATTRIBUTION.md). Exclude or replace it before public distribution unless rights/provenance are established.
 
-Current UI uses original procedural cosmic branding. Legacy bitmaps are ignored/untracked and preserved locally, not public assets. The local 3dsrecomp checkout declares MIT in Cargo.toml but lacks tracked LICENSE/COPYING text; see licenses/3dsrecomp/NOTICE.md. Resolve missing upstream notice text before public binary distribution. No public binary release is claimed by the source-only audit.
+Current UI uses original procedural cosmic branding. Legacy bitmaps are ignored/untracked and preserved locally, not public assets. The local 3dsrecomp checkout declares MIT in Cargo.toml; see licenses/3dsrecomp/NOTICE.md for the available upstream metadata. Other components retain their own licenses. No public binary release is claimed by the source-only audit.

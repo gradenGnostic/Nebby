@@ -26,9 +26,9 @@ Do not publish private development history containing uncleared artwork.
 
 ## Outstanding release checks
 
-The upstream 3dsrecomp manifest declares MIT, but its required copyright/license
-notice has not been supplied. Resolve this before distributing the executable.
-Exact corresponding-source coverage for bundled dependencies also needs review.
+The upstream 3dsrecomp manifest declares MIT; its available metadata is recorded
+in `licenses/3dsrecomp/NOTICE.md`. Bundled dependency source coverage is audited
+separately. Preserve applicable notices and corresponding source with the bundle.
 Passing a content or path audit does not establish license compliance.
 
 Public publication requires the maintainer's review and approval.
