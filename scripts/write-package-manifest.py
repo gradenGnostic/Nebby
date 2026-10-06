@@ -56,5 +56,17 @@ for path in sorted((root / "licenses").rglob("*")):
         license_count += 1
 manifest["license_and_source_notice_files"] = license_count
 manifest["license_and_source_notice_tree_sha256"] = license_tree.hexdigest()
+package_tree = hashlib.sha256()
+package_files = 0
+for path in sorted(root.rglob("*")):
+    if not path.is_file() or path == root / "PACKAGE_MANIFEST.json":
+        continue
+    if path.is_symlink():
+        raise SystemExit(f"Review symlink before packaging: {path.relative_to(root)}")
+    package_tree.update(path.relative_to(root).as_posix().encode() + b"\0" + digest(path).encode() + b"\n")
+    package_files += 1
+manifest["package_files"] = package_files
+manifest["package_tree_sha256"] = package_tree.hexdigest()
+manifest["package_hash_scope"] = "All regular package files except PACKAGE_MANIFEST.json"
 (root / "PACKAGE_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"PACKAGE_MANIFEST artifacts={len(artifacts)} source_files={count}; license approval not implied")
