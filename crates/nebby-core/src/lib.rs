@@ -170,6 +170,8 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         ("OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING".into(), "0".into()),
         ("TRIAEVUM_NRI_SCANOUT".into(), "0".into()),
         ("TRIAEVUM_DUAL_SCREEN_SCANOUT".into(), "1".into()),
+        // Remote desktops may coalesce down/up between guest menu samples.
+        ("NEBBY_REMOTE_INPUT".into(), "1".into()),
     ]);
     let bindings=c.keybinds.get(&t.id).cloned().unwrap_or_else(default_keybinds);
     if bindings.keys().any(|action|!default_keybinds().contains_key(action))||bindings.values().any(|key|!keyboard_keys().contains(&key.as_str())){return Err("Invalid keyboard binding".into());}
