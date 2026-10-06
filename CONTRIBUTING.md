@@ -6,4 +6,4 @@ Native support is a capability, not a label for emulator compatibility. Moon nor
 
 Do not contribute ROMs, keys, firmware, saves, console identity, generated retail-derived C or game archives. Do not add unlicensed Pokémon artwork. Preserve donor notices and document exact source provenance; review THIRD_PARTY_NOTICES.md.
 
-Tests may use fabricated container headers but must not claim retail gameplay success. Record actual launch evidence separately. Never launch multiple Moon instances on low-memory test hosts. Android, Single Screen and gameplay changes are outside this library redesign.
+Tests may use synthetic container headers. Report gameplay compatibility only when verified with a real, user-owned dump. Keep test logs and local development notes outside release packages.

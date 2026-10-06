@@ -28,12 +28,13 @@ if "--provenance-only" in sys.argv[3:]:
     sys.exit(0)
 skip={".git","target","build","build-core","build-probe","build-bridge","__pycache__","node_modules","evidence","source_imports","source_overlays"}
 forbidden={".cxi",".3ds",".cci",".cia",".cro",".crs",".a",".o",".zip",".bin",".pyc"}
+private_notes={"FINAL_STATUS.md","SESSION_STATE.md","BASELINE.md","DEBUG_HISTORY.md","MODLOG.md","ACCEPTANCE.md"}
 def copy(relative):
     original=source/relative
     if not original.exists():raise SystemExit(f"SDK source missing: {relative}")
     files=[original] if original.is_file() else original.rglob("*")
     for path in files:
-        if not path.is_file() or path.is_symlink():continue
+        if not path.is_file() or path.is_symlink() or path.name in private_notes:continue
         parts=path.relative_to(original).parts
         if any(part in skip or part.startswith("build-") for part in parts):continue
         # Title gameplay/source-native reconstruction is not a Moon runtime
