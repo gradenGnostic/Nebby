@@ -1,19 +1,25 @@
 use nebby_core::*;
 pub mod import;
 pub mod recomp;
+fn discover_app_root(executable:Option<&Path>,cwd:Option<&Path>)->Option<PathBuf>{
+    if let Some(parent)=executable.and_then(Path::parent){
+        for root in parent.ancestors(){
+            if root.join("titles").is_dir(){return Some(root.to_path_buf());}
+        }
+    }
+    if let Some(cwd)=cwd{
+        for root in cwd.ancestors(){
+            if root.join("titles").is_dir()&&root.join("Cargo.toml").is_file(){return Some(root.to_path_buf());}
+        }
+    }
+    None
+}
 pub fn app_root()->PathBuf {
     fn normalized(path:PathBuf)->PathBuf{path.canonicalize().unwrap_or(path)}
     if let Some(path)=std::env::var_os("NEBBY_APP_ROOT"){return normalized(path.into());}
-    if let Ok(cwd)=std::env::current_dir(){
-        for root in cwd.ancestors(){
-            if root.join("titles").is_dir() && root.join("Cargo.toml").is_file(){return normalized(root.to_path_buf());}
-        }
-    }
-    if let Ok(exe)=std::env::current_exe(){
-        if let Some(parent)=exe.parent(){
-            for root in parent.ancestors(){if root.join("titles").is_dir(){return normalized(root.to_path_buf());}}
-        }
-    }
+    let executable=std::env::current_exe().ok();
+    let cwd=std::env::current_dir().ok();
+    if let Some(root)=discover_app_root(executable.as_deref(),cwd.as_deref()){return normalized(root);}
     normalized(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 pub fn managed_tool(name:&str,development:&Path)->PathBuf {
@@ -271,6 +277,17 @@ pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installed_resources_win_over_another_checkout_cwd(){
+        let unique=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let temporary=std::env::temp_dir().join(format!("nebby-roots-{}-{unique}",std::process::id()));
+        let bundle=temporary.join("bundle");let other=temporary.join("other-checkout");
+        std::fs::create_dir_all(bundle.join("titles")).unwrap();
+        std::fs::create_dir_all(other.join("titles")).unwrap();
+        std::fs::write(other.join("Cargo.toml"),b"fixture").unwrap();
+        assert_eq!(super::discover_app_root(Some(&bundle.join("nebby-ui")),Some(&other)),Some(bundle));
+        std::fs::remove_dir_all(temporary).unwrap();
+    }
     use super::*;
     #[test]
     fn missing_workspace_recovers_bundled_sdk() {
