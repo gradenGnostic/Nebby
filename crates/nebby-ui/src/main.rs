@@ -37,7 +37,7 @@ fn brand_pixels()->Vec<u8>{
         rgba[(y*128+x)*4..(y*128+x)*4+4].copy_from_slice(&color);
     }}rgba
 }
-fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool,art:Option<&egui::TextureHandle>){
+fn cosmic_hero(ui:&mut egui::Ui,name:&str,subtitle:&str,art:Option<&egui::TextureHandle>){
     let (rect,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),200.),egui::Sense::hover());
     let p=ui.painter();
     p.rect_filled(rect,14.,Color32::from_rgb(17,23,51));
@@ -54,7 +54,7 @@ fn cosmic_hero(ui:&mut egui::Ui,name:&str,native:bool,art:Option<&egui::TextureH
     }
     let left=rect.left()+24.;
     p.text(egui::pos2(left,rect.top()+57.),egui::Align2::LEFT_TOP,name,egui::FontId::proportional(if rect.width()>700.{42.}else{30.}),Color32::from_rgb(232,237,255));
-    p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,if native{"EUR / v1.0    ·    NATIVE"}else{"EXPERIMENTAL    ·    ZAKURO ONLY"},egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
+    p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,subtitle,egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
 }
 struct Nebby {
     desktop: Desktop,
@@ -277,7 +277,7 @@ impl eframe::App for Nebby {
             let selected=nebby_core::library::catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
             if selected.backend==nebby_core::library::RuntimeBackend::Zakuro{
                 ui.add_space(26.);
-                cosmic_hero(ui,&selected.name,false,self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
+                cosmic_hero(ui,&selected.name,"EXPERIMENTAL · ZAKURO ONLY",self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
                 ui.add_space(16.);
                 ui.label("Uses Zakuro.");
                 if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
@@ -295,7 +295,10 @@ impl eframe::App for Nebby {
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.add_space(18.);
-                cosmic_hero(ui,&self.title().name,true,self.artwork.get(&format!("{}-heroes",self.title().id)));
+                let title=self.title();
+                let status=if title.id=="000400000011C500"{"NATIVE PREVIEW"}else{"NATIVE"};
+                let subtitle=format!("{} / {} · {status}",title.region,title.revision);
+                cosmic_hero(ui,&title.name,&subtitle,self.artwork.get(&format!("{}-heroes",title.id)));
                 ui.add_space(12.);
                 if ui.add_enabled(self.job.is_none(),egui::Button::new("Import game")).clicked(){self.import_game();}
                 ui.separator();
