@@ -1,4 +1,4 @@
-//! Moon title composition, independent of any Zakuro application/runtime crate.
+// Native title composition, independent of any Zakuro application/runtime crate.
 use pokemon3ds_runtime::{process::{image::{NativeProcessImage,TitleProfile},owner::{NativeProcess,ProcessLayout,ProcessServices},pages::KernelPages},execution::aot::{Linked,Stop},scheduler::ThreadProfile,services::{directory::ServiceNamespace,objects::ServiceObjects,router::ServiceRouter,hid::HidSession,dsp::DspSession,gsp::GspSession}};
 use std::{ffi::c_void,ptr::addr_of,path::Path};
 unsafe extern "C"{static recomp_abi:u32;static recomp_entry_count:u32;static recomp_entries:u8;static recomp_module_count:u32;static recomp_modules:u8;}
