@@ -9,7 +9,7 @@ Nebby is a cross-platform launcher, recompiler, and mod manager for native-recom
 It is designed to make recompiling, configuring, modding, and launching supported games as simple as possible. Nebby uses [3dsrecomp](https://github.com/fearkov/3dsrecomp) for native recompilation and provides a Zakuro-based compatibility backend for experimental titles before native replacements are available. Native Pokémon Moon does not silently fall back to Zakuro.
 
 > [!NOTE]
-> Nebby is an experimental project and is still under active development. Linux desktop is the current tested platform; Android remains in development.
+> Nebby is an experimental project and is still under active development. It has only been tested on Linux. I don't use Windows, so Windows support is untested. Android remains in development.
 
 ## Features
 
@@ -142,11 +142,21 @@ Saves use separate profiles; existing saves are never imported automatically. Se
 
 Use **View log** for launch and build errors. Audio may stutter on slower hardware. Experimental titles may fail to boot or encounter unsupported services.
 
+## Switch / Nemo preview
+
+Select Pokémon Violet to use Nemo. Violet is the tested title; other imported Switch titles remain unverified. Nemo currently uses hybrid AOT recompilation and interpreter/JIT fallback, not a fully source-native runtime.
+
+Import an existing extracted title folder containing `exefs/` and `romfs/`, or a base-game NSP, XCI, or NCA. Container extraction uses optional [hactool](https://github.com/SciresM/hactool); install the local tool with `bash scripts/prepare-switch-extractor.sh`, or set its executable path in Switch settings. Supply your own compatible `prod.keys`. Rights-encrypted content also needs your own `title.keys` in hactool's standard `~/.switch/` location. No games or keys are downloaded.
+
+Imports validate NPDM title identity and NSO metadata. Original dumps are left untouched; extracted files go into Nebby's private data directory. Updates/DLC alone and NSZ/XCZ are unsupported. Encrypted retail-container extraction still needs end-to-end testing with compatible user data.
+
+Set the Nemo executable and source directory in Switch settings. Play uses that executable; Build / Update Switch Recomp creates a separate per-title build and requires the source checkout's built `build/nemo-recomp` tool plus its development dependencies. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
+
 ## Project Goals
 
 Nebby is starting with Nintendo 3DS Pokémon games, with plans to support Nintendo DS and Nintendo Switch Pokémon games in the future.
 
-The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Support for additional titles and platforms still needs implementation and testing; DS and Switch support is not available yet.
+The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Switch integration is an experimental Nemo preview; DS support is not available yet. Additional titles and platforms still need implementation and testing.
 
 ## Status
 

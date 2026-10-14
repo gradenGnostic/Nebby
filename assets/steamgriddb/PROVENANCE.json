@@ -206,5 +206,31 @@
       "avatar": "https://avatars.steamstatic.com/fdb60d46f1a6afbacfb29d45cd2769a112dbac32_medium.jpg"
     },
     "rights": "SteamGridDB community artwork; redistribution rights not established. Local use only."
+  },
+  {
+    "title_id": "01008F6008C5E000",
+    "game": "Pok\u00e9mon Violet",
+    "filename": "01008F6008C5E000-heroes.png",
+    "asset_id": 98135,
+    "url": "https://cdn2.steamgriddb.com/hero/411e1a58352bba7808f023f69932736c.png",
+    "author": {
+      "name": "bjdealey",
+      "steam64": "76561198350560879",
+      "avatar": "https://avatars.steamstatic.com/f523b2ee75552d070ba531a8a17cd10ce7a0dfca_medium.jpg"
+    },
+    "rights": "SteamGridDB community artwork; redistribution rights not established. Local use only."
+  },
+  {
+    "title_id": "01008F6008C5E000",
+    "game": "Pok\u00e9mon Violet",
+    "filename": "01008F6008C5E000-grids.png",
+    "asset_id": 397892,
+    "url": "https://cdn2.steamgriddb.com/grid/880a283c2f66dcd1b986420a0f08a06c.png",
+    "author": {
+      "name": "Magnus69",
+      "steam64": "76561198251411592",
+      "avatar": "https://avatars.steamstatic.com/9db4379c2531f5accd95570c7ac358f7169393dc_medium.jpg"
+    },
+    "rights": "SteamGridDB community artwork; redistribution rights not established. Local use only."
   }
 ]

@@ -8,6 +8,15 @@ __pycache__/
 /dist/
 /runtimes/
 /tools/3dsrecomp/
+/tools/hactool/
+/tools/external/hactool/
+*.nsp
+*.xci
+*.nca
+*.nsz
+*.xcz
+*.tik
+*.nso
 *.cxi
 *.3ds
 *.cci
@@ -18,8 +27,6 @@ __pycache__/
 *.zip
 *.keys
 /assets/nebby-original.jpg
-/assets/nebby.png
-/assets/steamgriddb/
 /ANDROID_PORT_STATE.md
 /workspace/**/target/
 /workspace/**/build*/
@@ -33,3 +40,4 @@ __pycache__/
 /CONTRIBUTING.md
 /assets/ATTRIBUTION.md
 /android/
+/tools/external/.hactool-download.*/

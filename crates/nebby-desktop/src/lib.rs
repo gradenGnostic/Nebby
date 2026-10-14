@@ -1,6 +1,7 @@
 use nebby_core::*;
 pub mod import;
 pub mod recomp;
+pub mod switch;
 fn discover_app_root(executable:Option<&Path>,cwd:Option<&Path>)->Option<PathBuf>{
     if let Some(parent)=executable.and_then(Path::parent){
         for root in parent.ancestors(){
@@ -112,6 +113,7 @@ impl Desktop {
         Ok(m)
     }
     pub fn command(&self, p: &CommandPlan, kind: &str) -> Result<Child, String> {
+        if kind=="launch"&&p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo"){switch::ensure_single_instance()?;}
         if kind=="launch" && p.environment.get("NEBBY_MODERN_CAMERA_FOLLOW_PROBE").is_some_and(|v|v=="1") {
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check Modern Camera runtime: {e}"))?;
             if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="modern_camera=true") {

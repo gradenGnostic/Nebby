@@ -73,6 +73,8 @@ struct Nebby {
     settings_open: bool,
     import_open: bool,
     import_path: String,
+    switch_settings: nebby_desktop::switch::Settings,
+    switch_import: Option<std::sync::mpsc::Receiver<Result<nebby_core::library::ImportedGame,String>>>,
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
@@ -134,6 +136,7 @@ impl Nebby {
                 break;
             }
         }}}
+        let switch_settings=std::fs::read(desktop.root.join("configs/switch.json")).ok().and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         Ok(Self {
             desktop,
             titles,
@@ -151,6 +154,8 @@ impl Nebby {
             settings_open:false,
             import_open:false,
             import_path:String::new(),
+            switch_settings,
+            switch_import:None,
         })
     }
     fn title(&self) -> &Title {
@@ -163,6 +168,14 @@ impl Nebby {
         self.import_open=true;
     }
     fn import_dump(&mut self,path:&std::path::Path)->bool{
+            let extension=path.extension().and_then(|e|e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if path.is_dir() || ["nsp","xci","nca","nsz","xcz"].contains(&extension.as_str()){
+                if self.switch_import.is_some()||self.job.is_some(){self.status="Wait for the current operation to finish.".into();return false;}
+                let input=path.to_path_buf();let root=self.desktop.root.clone();let settings=self.switch_settings.clone();
+                let(tx,rx)=std::sync::mpsc::channel();self.switch_import=Some(rx);self.status="Importing Switch content…".into();
+                std::thread::spawn(move||{let _=tx.send(nebby_desktop::switch::import(&input,&root,&settings));});
+                return true;
+            }
             match nebby_desktop::import::inspect(path){
                 Ok(game)=>{
                     self.selected=game.title_id.clone();
@@ -208,6 +221,16 @@ impl Nebby {
 }
 impl eframe::App for Nebby {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(rx)=&self.switch_import {
+            match rx.try_recv(){
+                Ok(result)=>{self.switch_import=None;match result{
+                    Ok(game)=>{self.selected=game.title_id.clone();self.library.games.insert(game.title_id.clone(),game);self.status=self.desktop.save_library(&self.library).map(|_|"Switch game imported.".into()).unwrap_or_else(|e|e);},
+                    Err(error)=>self.status=error,
+                }},
+                Err(std::sync::mpsc::TryRecvError::Disconnected)=>{self.switch_import=None;self.status="Switch importer stopped unexpectedly.".into();},
+                Err(std::sync::mpsc::TryRecvError::Empty)=>{ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));},
+            }
+        }
         if let Some((child, name)) = &mut self.job {
             match child.try_wait() {
                 Ok(Some(s)) => {
@@ -257,10 +280,10 @@ impl eframe::App for Nebby {
                 ui.add_space(14.);
                 ui.separator();
                 ui.label(RichText::new("LIBRARY").size(11.).color(LILAC));
-                for backend in [nebby_core::library::RuntimeBackend::NativeRecomp,nebby_core::library::RuntimeBackend::Zakuro]{
+                for backend in [nebby_core::library::RuntimeBackend::NativeRecomp,nebby_core::library::RuntimeBackend::Nemo,nebby_core::library::RuntimeBackend::Zakuro]{
                     ui.add_space(12.);
-                    ui.label(RichText::new(if backend==nebby_core::library::RuntimeBackend::NativeRecomp{"NATIVE"}else{"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
-                    for t in nebby_core::library::catalog().into_iter().filter(|t|t.backend==backend){
+                    ui.label(RichText::new(match backend{nebby_core::library::RuntimeBackend::NativeRecomp=>"NATIVE · 3DS",nebby_core::library::RuntimeBackend::Nemo=>"SWITCH · NEMO PREVIEW",_=>"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
+                    for t in self.library.catalog().into_iter().filter(|t|t.backend==backend){
                         let imported=self.library.games.contains_key(&t.title_id);
                         let key=format!("{}-grids{}",t.title_id,if imported{""}else{"-dim"});
                         if library_card(ui,&t,imported,self.selected==t.title_id,self.artwork.get(&key)){
@@ -274,7 +297,34 @@ impl eframe::App for Nebby {
                 if ui.button("⚙ Settings").clicked(){self.settings_open=true;}
             });
         egui::CentralPanel::default().show(ui, |ui| {
-            let selected=nebby_core::library::catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
+            let selected=self.library.catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
+            if selected.backend==nebby_core::library::RuntimeBackend::Nemo{
+                ui.add_space(20.);cosmic_hero(ui,&selected.name,"SWITCH · NEMO · HYBRID AOT + JIT",self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
+                ui.label("Violet is verified in Nemo; other Switch titles are unverified. Updates/DLC alone cannot boot.");
+                let idle=self.job.is_none()&&self.switch_import.is_none();
+                if ui.add_enabled(idle,egui::Button::new("Import Switch game")).clicked(){self.import_game();}
+                if let Some(game)=self.library.games.get(&self.selected).cloned(){
+                    ui.label(&game.revision);
+                    if ui.add_enabled(idle,egui::Button::new("Play with Nemo")).clicked(){
+                        let plan=nebby_desktop::switch::launch_plan(&game,&self.switch_settings,&self.desktop.root);
+                        match plan.and_then(|p|self.desktop.launch(&p)){Ok(child)=>{self.job=Some((child,"Nemo".into()));self.status="Nemo running; view runtime log for details.".into();},Err(e)=>self.status=e}
+                    }
+                    if ui.add_enabled(idle&&!self.switch_settings.source.is_empty(),egui::Button::new("Build / Update Switch Recomp")).clicked(){
+                        let plan=CommandPlan{executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),arguments:vec!["--nemo-build-worker".into(),self.switch_settings.source.clone(),game.content_path.clone(),self.desktop.root.to_string_lossy().into_owned()],environment:Default::default(),unset_environment:vec![],working_directory:self.desktop.root.to_string_lossy().into_owned()};
+                        match self.desktop.build(&plan){Ok(child)=>self.job=Some((child,"Nemo build".into())),Err(e)=>self.status=e}
+                    }
+                    if ui.button("Extracted files").clicked(){self.folder(game.content_path.into());}
+                }
+                ui.separator();ui.heading("Switch settings");
+                let mut changed=false;
+                for(label,value)in[("Nemo executable",&mut self.switch_settings.runtime),("Prepared Nemo source checkout",&mut self.switch_settings.source),("hactool executable",&mut self.switch_settings.extractor),("Your prod.keys (optional for plaintext input)",&mut self.switch_settings.keys)]{
+                    ui.label(label);changed|=ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY)).changed();
+                }
+                ui.small("Rights-encrypted content also needs your own title.keys in ~/.switch (hactool default). Keys and games are never downloaded; keys are never logged.");
+                ui.small("Nemo currently keeps saves in its executable's portable user/ folder. Existing saves are not imported or overwritten by Nebby.");
+                if changed{match serde_json::to_vec_pretty(&self.switch_settings).map_err(|e|e.to_string()).and_then(|bytes|std::fs::write(self.desktop.root.join("configs/switch.json"),bytes).map_err(|e|e.to_string())){Ok(())=>{},Err(e)=>self.status=e}}
+                return;
+            }
             if selected.backend==nebby_core::library::RuntimeBackend::Zakuro{
                 ui.add_space(26.);
                 cosmic_hero(ui,&selected.name,"EXPERIMENTAL · ZAKURO ONLY",self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
@@ -464,15 +514,16 @@ impl eframe::App for Nebby {
         let mut import_open=self.import_open;
         let mut imported=false;
         egui::Window::new("Import game").open(&mut import_open).default_width(560.).show(ui.ctx(),|ui|{
-            ui.label("Choose your own decrypted CXI / 3DS / CCI dump.");
-            ui.small("Native Moon requires EUR base v1.0. Games are never downloaded or copied.");
+            ui.label("Choose your own 3DS dump, Switch NSP / XCI / NCA, or extracted Switch folder.");
+            ui.small("3DS remains unchanged. Switch containers extract into private Nebby storage; originals are untouched.");
             ui.label("Game file path");
             ui.add(egui::TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY));
             ui.horizontal(|ui|{
                 if ui.button("Browse…").clicked(){
-                    if let Some(path)=rfd::FileDialog::new().add_filter("Decrypted 3DS games",&["cxi","3ds","cci"]).pick_file(){self.import_path=path.to_string_lossy().into_owned();}
+                    if let Some(path)=rfd::FileDialog::new().add_filter("Game dumps",&["cxi","3ds","cci","nsp","xci","nca"]).pick_file(){self.import_path=path.to_string_lossy().into_owned();}
                 }
-                if ui.add_enabled(!self.import_path.trim().is_empty(),egui::Button::new("Import")).clicked(){
+                if ui.button("Switch folder…").clicked(){if let Some(path)=rfd::FileDialog::new().pick_folder(){self.import_path=path.to_string_lossy().into_owned();}}
+                if ui.add_enabled(self.job.is_none()&&self.switch_import.is_none()&&!self.import_path.trim().is_empty(),egui::Button::new("Import")).clicked(){
                     imported=self.import_dump(&PathBuf::from(self.import_path.trim()));
                 }
             });
@@ -517,7 +568,13 @@ impl eframe::App for Nebby {
 }
 fn main() -> eframe::Result {
     let mut args=std::env::args().skip(1);
-    if args.next().as_deref()==Some("--build-worker"){
+    let mode=args.next();
+    if mode.as_deref()==Some("--nemo-build-worker"){
+        let values=args.collect::<Vec<_>>();
+        let result=if values.len()==3{nebby_desktop::switch::build(std::path::Path::new(&values[0]),std::path::Path::new(&values[1]),std::path::Path::new(&values[2]))}else{Err("Nemo build worker needs source, title root and cache root".into())};
+        if let Err(e)=result{eprintln!("NEMO_BUILD_ERROR: {e}");std::process::exit(1);}return Ok(());
+    }
+    if mode.as_deref()==Some("--build-worker"){
         if let Err(error)=nebby_desktop::recomp::worker(args){eprintln!("BUILD_ERROR: {error}");std::process::exit(1);}
         return Ok(());
     }

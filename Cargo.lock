@@ -1325,6 +1325,7 @@ dependencies = [
  "nebby-core",
  "nebby-desktop",
  "rfd",
+ "serde_json",
 ]
 
 [[package]]
