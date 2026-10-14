@@ -119,6 +119,10 @@ impl Desktop {
             if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="modern_camera=true") {
                 return Err("Modern Camera needs a camera-enabled native build. Build / Update Recomp first.".into());
             }
+            if p.environment.contains_key("NEBBY_MODERN_CAMERA_INVERT_X") &&
+                !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="modern_camera_axes=true") {
+                return Err("This camera build predates axis inversion controls. Build / Update Recomp once to enable Invert X/Y.".into());
+            }
         }
         self.write(
             &format!("builds/{kind}-plan.json"),

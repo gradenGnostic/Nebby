@@ -50,6 +50,7 @@
 #include "ship/window/gui/Gui.h"
 #include "fast/Fast3dGui.h"
 #include "fast/backends/sdl_video_driver_policy.h"
+#include "fast/backends/window_work_area.h"
 
 #ifdef _WIN32
 #include <WTypesbase.h>
@@ -65,6 +66,23 @@ LONG_PTR SDL_WndProc;
 #endif
 
 namespace Fast {
+static void FitDesktopWindow(SDL_Window* window,int& width,int& height,int& x,int& y) {
+#if !defined(__ANDROID__) && !defined(__SWITCH__)
+    if(window && (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)) return;
+    const int display=window?SDL_GetWindowDisplayIndex(window):0;
+    SDL_Rect usable{};
+    if(SDL_GetDisplayUsableBounds(std::max(0,display),&usable)!=0) return;
+    int top=32,left=8,bottom=8,right=8;
+    if(window) {
+        int t=0,l=0,b=0,r=0;
+        if(SDL_GetWindowBordersSize(window,&t,&l,&b,&r)==0 && t+l+b+r>0)
+            {top=t;left=l;bottom=b;right=r;}
+    }
+    const auto fit=FitWindowWorkArea({x,y,width,height},
+        {usable.x,usable.y,usable.w,usable.h},top,left,bottom,right);
+    width=fit.Width;height=fit.Height;x=fit.X;y=fit.Y;
+#endif
+}
 const SDL_Scancode lus_to_sdl_table[] = {
     SDL_SCANCODE_UNKNOWN,
     SDL_SCANCODE_ESCAPE,
@@ -465,6 +483,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
         flags = flags | SDL_WINDOW_METAL;
     }
 
+    if(!startFullScreen) FitDesktopWindow(nullptr,mWindowWidth,mWindowHeight,posX,posY);
     mWnd = SDL_CreateWindow(title, posX, posY, mWindowWidth, mWindowHeight, flags);
     if (mWnd == nullptr) {
         throw std::runtime_error(std::string("SDL window creation failed for ") + gfxApiName + ": " +
@@ -679,6 +698,7 @@ void GfxWindowBackendSDL2::SetDimensions(uint32_t width, uint32_t height, int32_
 #else
     mWindowWidth = width;
     mWindowHeight = height;
+    FitDesktopWindow(mWnd,mWindowWidth,mWindowHeight,posX,posY);
     if (mWnd) {
         SDL_SetWindowPosition(mWnd, posX, posY);
         SDL_SetWindowSize(mWnd, mWindowWidth, mWindowHeight);

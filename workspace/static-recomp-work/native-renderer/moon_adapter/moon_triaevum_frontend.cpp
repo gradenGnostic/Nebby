@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <optional>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
@@ -62,6 +63,8 @@ struct MoonRuntime {
     bool backendReady = false;
     bool frameStarted = false;
     bool framePresented = false;
+    std::optional<Fast::Renderer3ds::PicaDisplayTransferView> pendingTopScanout;
+    std::optional<Fast::Renderer3ds::PicaDisplayTransferView> pendingBottomScanout;
     uint64_t submitAttempts = 0;
     uint64_t submitSuccess = 0;
     uint64_t submitRejected = 0;
@@ -459,7 +462,32 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         std::string error;
         // Production API separates transfer recording from snapshot scanout.
         bool accepted = runtime.nativeBackend->SubmitPicaDisplayTransfer(transfer, &error);
-        if (accepted) {
+        const bool pairedDual = !MoonSingleScreen::Enabled() &&
+            std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT") &&
+            !std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY");
+        if (pairedDual && (!accepted || transfer.OutputWidth != 240 ||
+            (transfer.OutputHeight != 400 && transfer.OutputHeight != 320)))
+            return accepted; // Offscreen/rejected copies never finalize scanout.
+        // GX also copies offscreen resources. Only a complete screen pair may
+        // scan out in dual-screen mode; otherwise a cleared/stale half flashes.
+        if (accepted && pairedDual) {
+            if (transfer.OutputHeight == 400) runtime.pendingTopScanout=transfer;
+            else runtime.pendingBottomScanout=transfer;
+            if (!runtime.pendingTopScanout || !runtime.pendingBottomScanout) return true;
+            auto top=*runtime.pendingTopScanout;
+            auto bottom=*runtime.pendingBottomScanout;
+            top.Present=bottom.Present=true;
+            top.PresentationRegion=Fast::Renderer3ds::ScreenRegion{0,0,1,.5f};
+            bottom.PresentationRegion=Fast::Renderer3ds::ScreenRegion{0,.5f,1,.5f};
+            bottom.PresentationMode=Fast::Renderer3ds::PicaPresentationMode::AlphaOverlay;
+            bottom.PresentationOpaque=true;
+            accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(top,&error);
+            if(accepted) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
+            runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
+            runtime.framePresented=accepted;
+            transfer.Present=false; // Already composited, in stable top/bottom order.
+        }
+        else if (accepted) {
             if (MoonSingleScreen::Enabled()) {
                 const auto mode=MoonSingleScreen::Current();
                 const bool top=transfer.OutputHeight==400;
@@ -486,7 +514,7 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         if (accepted && transfer.Present)
             accepted = runtime.nativeBackend->SubmitPicaDisplayTransfer(transfer, &error);
         runtime.framePresented |= accepted && transfer.Present;
-        if (accepted && (MoonSingleScreen::Enabled() || std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT")) && transfer.OutputHeight == 400)
+        if (accepted && transfer.Present && (MoonSingleScreen::Enabled() || std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT")) && transfer.OutputHeight == 400)
             return true;
         runtime.DrawBattleRoot();
         runtime.nativeBackend->EndFrame();
@@ -574,6 +602,7 @@ extern "C" void moon_triaevum_android_release_surface() noexcept {
             runtime.nativeWindow.reset();
         }
         runtime.backendReady=false;runtime.frameStarted=false;runtime.framePresented=false;
+        runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
         std::fprintf(stderr,"TRIAEVUM_ANDROID_SURFACE_RELEASED\n");
     } catch (...) {std::fprintf(stderr,"TRIAEVUM_ANDROID_SURFACE_RELEASE_FAILED\n");}
 }

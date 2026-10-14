@@ -443,6 +443,7 @@ impl eframe::App for Nebby {
                                             ("Smoothing",&mut settings.smoothing,0.,0.5)] {
                                             changed|=ui.add(egui::Slider::new(value,min..=max).text(label)).changed();
                                         }
+                                        changed|=ui.checkbox(&mut settings.invert_x,"Invert X").changed();
                                         changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
                                         changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
                                         changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();

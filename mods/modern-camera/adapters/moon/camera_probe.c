@@ -182,7 +182,7 @@ static void follow_probe(Context *ctx) {
     if (camera != ctx->r[0]) { mc_follow_reset(&state); camera = ctx->r[0]; }
     /* ~606 units observed retail camera distance in the field trace. */
     static McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f, 0};
-    static int configured,invert,collision;
+    static int configured,invert,invert_x,collision;
     static float mouse_speed,stick_speed,fov;
     if (!configured) {
         config.distance=preference("NEBBY_MODERN_CAMERA_DISTANCE",600,80,1200);
@@ -191,6 +191,7 @@ static void follow_probe(Context *ctx) {
         mouse_speed=0.0025f*preference("NEBBY_MODERN_CAMERA_MOUSE",1,0.05f,5);
         stick_speed=2*preference("NEBBY_MODERN_CAMERA_STICK",1,0.05f,5);
         invert=preference("NEBBY_MODERN_CAMERA_INVERT_Y",0,0,1)!=0;
+        invert_x=preference("NEBBY_MODERN_CAMERA_INVERT_X",0,0,1)!=0;
         collision=preference("NEBBY_MODERN_CAMERA_COLLISION",0,0,1)!=0 || getenv("NEBBY_MODERN_CAMERA_COLLISION_PROBE");
         fov=preference("NEBBY_MODERN_CAMERA_FOV",0,25,85)*0.01745329252f;
         config.fov_y=fov;
@@ -208,7 +209,7 @@ static void follow_probe(Context *ctx) {
         }
         recenter_pending=0;
     }
-    mc_orbit_input(&config,host_input.x,host_input.y,mouse_x,mouse_y,seconds,stick_speed,mouse_speed,0.15f,invert);
+    mc_orbit_input(&config,invert_x?-host_input.x:host_input.x,host_input.y,invert_x?-mouse_x:mouse_x,mouse_y,seconds,stick_speed,mouse_speed,0.15f,invert);
     mouse_x=0;mouse_y=0;
     if (!state.initialized) {
         float original[3];

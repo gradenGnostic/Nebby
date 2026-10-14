@@ -22,7 +22,8 @@ fn console_identity(root:&Path)->std::io::Result<u64>{
 }
 fn main(){
     if std::env::args().nth(1).as_deref()==Some("--capabilities") {
-        println!("modern_camera={}",cfg!(nebby_modern_camera));return;
+        println!("modern_camera={}",cfg!(nebby_modern_camera));
+        println!("modern_camera_axes={}",cfg!(nebby_modern_camera));return;
     }
     env_logger::init();
     let args:Vec<_>=std::env::args().collect();assert_eq!(args.len(),4,"pokemoon-native <game> <profile> <native CTR library>");

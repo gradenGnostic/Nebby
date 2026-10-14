@@ -4,7 +4,10 @@ Enable under Mods for Pokémon Moon EUR v1.0. Settings are saved per title
 and profile and applied on the next launch. Rebuild the native runtime once
 to include the adapter; an older runtime is rejected when this mod is enabled.
 
-Mouse motion controls yaw/pitch in relative mode. Controller right stick
+Mouse motion controls yaw/pitch in relative mode. Independent **Invert X**
+and **Invert Y** preferences in Nebby affect mouse and controller camera input.
+These settings apply on the next launch; update/rebuild older camera runtimes
+once so the axis controls are actually supported. Controller right stick
 orbits; R3 or the configured keyboard key recenters. Default keyboard movement
 is WASD; C/V replace the conflicting original X/Y action bindings. Custom
 bindings are preserved. Disabling the mod restores original bindings and
