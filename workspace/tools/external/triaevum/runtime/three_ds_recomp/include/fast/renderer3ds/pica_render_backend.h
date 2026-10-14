@@ -133,6 +133,9 @@ struct PicaDisplayTransferView {
     bool Present = false;
     // Optional title-adapter composition. Unset preserves legacy scanout.
     std::optional<ScreenRegion> PresentationRegion;
+    // Title-owned logical scene aspect; zero retains the physical image aspect.
+    // This does not change transfer addresses, formats or guest framebuffer size.
+    float PresentationAspect = 0.f;
     bool PresentationOpaque = false;
     PicaPresentationMode PresentationMode = PicaPresentationMode::Replace;
     uint32_t TextureCopyBytes = 0;

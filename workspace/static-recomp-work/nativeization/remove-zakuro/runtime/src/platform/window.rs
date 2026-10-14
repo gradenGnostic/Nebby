@@ -9,6 +9,8 @@ pub struct HostWindow {
     edges:unsafe extern "C" fn()->u64,
     mouse:Option<RelativeMouse>,
     remote_taps:std::cell::Cell<[u8;12]>,
+    scene_aspect:Option<unsafe extern "C" fn()->f32>,
+    scene_observer:Option<unsafe extern "C" fn(f32)>,
 }
 /// SDL platform implementation; callers receive only deltas/capture status.
 struct RelativeMouse {
@@ -59,12 +61,16 @@ impl HostWindow {
         let shutdown=unsafe{dlsym(library,c"pokemon3ds_host_shutdown".as_ptr())};
         let input=unsafe{dlsym(library,c"moon_single_screen_input".as_ptr())};
         let edges=unsafe{dlsym(library,c"moon_single_screen_press_edges".as_ptr())};
+        let scene_aspect=unsafe{dlsym(library,c"moon_triaevum_wanted_scene_aspect".as_ptr())};
+        let scene_observer=unsafe{dlsym(library,c"moon_triaevum_observe_scene_projection".as_ptr())};
         if running.is_null()||shutdown.is_null()||input.is_null()||edges.is_null(){unsafe{dlclose(library);}return Err("native window lifecycle ABI missing".into());}
-        Ok(Self{library,running:unsafe{std::mem::transmute(running)},shutdown:unsafe{std::mem::transmute(shutdown)},input:unsafe{std::mem::transmute(input)},edges:unsafe{std::mem::transmute(edges)},closed:false,mouse:unsafe{RelativeMouse::load(library)},remote_taps:std::cell::Cell::new([0;12])})
+        Ok(Self{library,running:unsafe{std::mem::transmute(running)},shutdown:unsafe{std::mem::transmute(shutdown)},input:unsafe{std::mem::transmute(input)},edges:unsafe{std::mem::transmute(edges)},closed:false,mouse:unsafe{RelativeMouse::load(library)},remote_taps:std::cell::Cell::new([0;12]),scene_aspect:if scene_aspect.is_null(){None}else{Some(unsafe{std::mem::transmute(scene_aspect)})},scene_observer:if scene_observer.is_null(){None}else{Some(unsafe{std::mem::transmute(scene_observer)})}})
     }
     pub fn running(&self)->bool{!self.closed&&unsafe{(self.running)()!=0}}
     pub fn relative_mouse(&self,capture:bool)->(f32,f32,bool){self.mouse.as_ref().map_or((0.,0.,false),|mouse|mouse.sample(capture))}
     pub fn camera_recenter(&self)->bool{self.mouse.as_ref().is_some_and(RelativeMouse::recenter)}
+    pub fn scene_aspect(&self)->f32{self.scene_aspect.map_or(5./3.,|get|unsafe{get()})}
+    pub fn scene_projection_observer(&self)->Option<unsafe extern "C" fn(f32)>{self.scene_observer}
     pub fn input(&self)->HostInput{let mut value=HostInput::default();unsafe{(self.input)(&mut value);let edges=(self.edges)();value.pressed_buttons=edges as u32;value.pressed_circle=(edges>>32)as u32;}
         if std::env::var_os("NEBBY_REMOTE_INPUT").is_some_and(|v|v=="1") {
             let mut ages=self.remote_taps.get();

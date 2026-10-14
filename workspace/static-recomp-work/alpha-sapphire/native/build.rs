@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(nebby_scene_projection)");
     println!("cargo:rustc-check-cfg=cfg(nebby_modern_camera)");
     println!("cargo:rerun-if-env-changed=NEBBY_RECOMP_CODE_DIR");
     let code = std::path::PathBuf::from(std::env::var_os("NEBBY_RECOMP_CODE_DIR").expect("Alpha Sapphire needs its own generated code directory"));

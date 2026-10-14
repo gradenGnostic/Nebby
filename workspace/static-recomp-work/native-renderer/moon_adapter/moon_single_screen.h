@@ -24,6 +24,10 @@ inline std::array<std::atomic<int>,4> BattleCommands{{-1,-1,-1,-1}};
 inline std::atomic<int> BattleClick{-1};
 inline std::atomic<uint32_t> WindowWidth{1280},WindowHeight{720},WindowId{0};
 inline Mode Current(){if(!Enabled()||DebugDual)return DualScreen;if(ManualPanel)return BottomPanel;return static_cast<Mode>(Context.load());}
+inline float WantedSceneAspect(){
+ static const bool wide=[](){const char*v=std::getenv("NEBBY_SCENE_ASPECT");return v&&!std::strcmp(v,"16:9");}();
+ return wide&&!(Enabled()&&DebugDual.load())?16.f/9.f:5.f/3.f;
+}
 inline Fast::Renderer3ds::ScreenRegion BottomRegion(){
  const auto mode=Current();
  if(mode==DualScreen)return {0,.5f,1,.5f};

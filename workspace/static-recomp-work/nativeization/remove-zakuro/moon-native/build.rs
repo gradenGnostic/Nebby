@@ -1,4 +1,6 @@
 fn main(){
+    println!("cargo:rustc-check-cfg=cfg(nebby_scene_projection)");
+    println!("cargo:rustc-cfg=nebby_scene_projection");
     println!("cargo:rustc-check-cfg=cfg(nebby_modern_camera)");
     println!("cargo:rerun-if-env-changed=NEBBY_MODERN_CAMERA_ROOT");
     let root=std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../..");
@@ -15,6 +17,33 @@ fn main(){
     assert!(status.success());println!("cargo:rustc-link-arg={}",object.display());
     for symbol in ["override_0x00498930","override_0x004989E4","override_0x001049C8","f_00346C98","override_0x004983E8","override_0x0049868C","override_0x0049869C","override_0x00498704","override_0x00498720","override_0x00498730","override_0x00498754","override_0x00498F08","override_0x001049F8","override_0x00498F40","override_0x00498F90","override_0x00498FD8"]{println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
     println!("cargo:rerun-if-changed={}",source.display());
+    let projection=std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("scene_projection.c");
+    let projection_object=std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("scene_projection.o");
+    let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+        .args(["-O2","-fPIC","-Wall","-Wextra","-c"]).arg(&projection).arg("-I").arg(&code).arg("-o").arg(&projection_object).status().expect("compile Moon projection adapter");
+    assert!(status.success());
+    println!("cargo:rerun-if-changed={}",projection.display());
+    println!("cargo:rustc-link-arg={}",projection_object.display());
+    for symbol in ["f_004A3F38","f_00359BE0","f_00359DB0"] {println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
+    let policy=projection.with_file_name("scene_projection_policy.cpp");
+    let policy_object=projection_object.with_file_name("scene_projection_policy.o");
+    let include=root.join("../tools/external/triaevum/runtime/three_ds_recomp/include");
+    let status=std::process::Command::new(std::env::var("CXX").unwrap_or("c++".into()))
+        .args(["-std=c++20","-O2","-fPIC","-fno-exceptions","-fno-rtti","-c"])
+        .arg(&policy).arg("-I").arg(include).arg("-o").arg(&policy_object).status().expect("compile scene presentation policy");
+    assert!(status.success());
+    println!("cargo:rerun-if-changed={}",policy.display());
+    println!("cargo:rerun-if-changed={}",policy.with_extension("h").display());
+    println!("cargo:rustc-link-arg={}",policy_object.display());
+    let ui_probe=projection.with_file_name("ui_projection_probe.c");
+    let ui_object=projection_object.with_file_name("ui_projection_probe.o");
+    let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+        .args(["-O2","-fPIC","-Wall","-Wextra","-c"])
+        .arg(&ui_probe).arg("-I").arg(&code).arg("-o").arg(&ui_object).status().expect("compile UI provenance probe");
+    assert!(status.success());
+    println!("cargo:rerun-if-changed={}",ui_probe.display());
+    println!("cargo:rustc-link-arg={}",ui_object.display());
+    for symbol in ["f_003113F4","f_00350018"] {println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
     if let Some(mod_root)=std::env::var_os("NEBBY_MODERN_CAMERA_ROOT") {
         println!("cargo:rustc-cfg=nebby_modern_camera");
         let mod_root=std::path::PathBuf::from(mod_root);

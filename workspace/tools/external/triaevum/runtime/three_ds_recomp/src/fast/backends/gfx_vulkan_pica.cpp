@@ -8020,10 +8020,14 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
 
         const bool dualScreenScanout = std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT") != nullptr;
         const uint32_t scanoutHeight = dualScreenScanout ? mSwapchainExtent.height / 2U : mSwapchainExtent.height;
+        if(!std::isfinite(transfer.PresentationAspect)||transfer.PresentationAspect<0.f||transfer.PresentationAspect>64.f)
+            throw std::runtime_error("invalid logical scene presentation aspect");
+        const float logicalHeight=static_cast<float>(display.Width);
+        const float logicalWidth=transfer.PresentationAspect>0.f
+            ?logicalHeight*transfer.PresentationAspect:static_cast<float>(display.Height);
         auto presentation = FitNativePicaPresentation(
             mSwapchainExtent.width, scanoutHeight,
-            static_cast<float>(display.Height),
-            static_cast<float>(display.Width));
+            logicalWidth,logicalHeight);
         // Screen identity comes from GX guest dimensions, not the scaled image.
         // At 2x the bottom snapshot is 640 pixels high, but remains screen two.
         presentation.Y += static_cast<float>(NativePicaScreenYOffset(
@@ -8033,7 +8037,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
                 throw std::runtime_error("invalid normalized presentation region");
             const auto rectangle=Fast::Renderer3ds::FitScreenSurface(
                 static_cast<float>(mSwapchainExtent.width),static_cast<float>(mSwapchainExtent.height),
-                static_cast<float>(display.Height),static_cast<float>(display.Width),*transfer.PresentationRegion);
+                logicalWidth,logicalHeight,*transfer.PresentationRegion);
             presentation.X=rectangle.X;presentation.Y=rectangle.Y;
             presentation.Width=rectangle.Width;presentation.Height=rectangle.Height;
         }

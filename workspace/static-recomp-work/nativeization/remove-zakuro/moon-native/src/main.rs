@@ -41,6 +41,13 @@ fn main(){
     let frontend=std::env::var("POKEMOON_TRIAEVUM_FRONTEND_LIB").expect("native PICA frontend library required");
     process.gpu=Some(pokemon3ds_runtime::platform::gpu::NativeGpu::new(pokemon3ds_runtime::platform::pica::PicaFrontend::open(Path::new(&frontend)).unwrap()));
     let window=pokemon3ds_runtime::platform::HostWindow::open(Path::new(&frontend)).unwrap();
+    #[cfg(nebby_scene_projection)]
+    unsafe extern "C" {
+        fn moon_scene_projection_host_aspect(aspect:f32);
+        fn moon_scene_projection_observer(observer:Option<unsafe extern "C" fn(f32)>);
+    }
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_scene_projection_observer(window.scene_projection_observer());}
     let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).unwrap();
     let started=std::time::Instant::now();
     let mut gamepads=pokemon3ds_runtime::platform::gamepad::Gamepads::new();
@@ -51,6 +58,8 @@ fn main(){
         if tick>=timing.frame{
             let p=&mut *process;let services=p.services.as_mut().unwrap();
             let mut input=window.input();gamepads.sample(&mut input);
+            #[cfg(nebby_scene_projection)]
+            unsafe{moon_scene_projection_host_aspect(window.scene_aspect());}
             #[cfg(nebby_modern_camera)]
             {
                 unsafe extern "C" {

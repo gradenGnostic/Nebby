@@ -63,6 +63,7 @@ struct MoonRuntime {
     bool backendReady = false;
     bool frameStarted = false;
     bool framePresented = false;
+    float sceneProjectionAspect=0.f;
     std::optional<Fast::Renderer3ds::PicaDisplayTransferView> pendingTopScanout;
     std::optional<Fast::Renderer3ds::PicaDisplayTransferView> pendingBottomScanout;
     uint64_t submitAttempts = 0;
@@ -176,10 +177,20 @@ struct MoonRuntime {
     }
 };
 MoonRuntime runtime;
+std::mutex mutex;
+extern "C" float moon_triaevum_wanted_scene_aspect() noexcept {
+    return MoonSingleScreen::WantedSceneAspect();
+}
+extern "C" void moon_triaevum_observe_scene_projection(float aspect) noexcept {
+    if(!std::isfinite(aspect)||aspect<=0.f) return;
+    // Native aspect must use the exact legacy scanout dimensions, avoiding
+    // floating-point fitting changes when the widescreen policy is disabled.
+    try{std::lock_guard guard(mutex);runtime.sceneProjectionAspect=
+        std::abs(aspect-5.f/3.f)<1.e-5f?0.f:aspect;}catch(...){}
+}
 extern "C" uint32_t pokemon3ds_host_window_running() noexcept {
     return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
 }
-std::mutex mutex;
 // Host-owned teardown runs before cross-library static logger destruction.
 extern "C" uint32_t pokemon3ds_host_shutdown() noexcept {
     try {
@@ -457,6 +468,8 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         transfer.InputHeight = inputSize >> 16;
         transfer.OutputWidth = outputSize & 0xffff;
         transfer.OutputHeight = outputSize >> 16;
+        if(transfer.OutputWidth==240 && transfer.OutputHeight==400)
+            transfer.PresentationAspect=runtime.sceneProjectionAspect;
         transfer.Flags = flags;
         transfer.Present = false;
         std::string error;
@@ -522,6 +535,7 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         runtime.nativeBackend->FinishRender();
         if (runtime.framePresented) ++runtime.framesPresented;
         runtime.framePresented = false;
+        runtime.sceneProjectionAspect=0.f;
         if (runtime.transferCount == 1 || runtime.transferCount % 600 == 0)
             std::fprintf(stderr, "triaevum_frames_started=%llu completed=%llu presented=%llu submit_success=%llu\n", (unsigned long long)runtime.framesStarted, (unsigned long long)runtime.framesCompleted, (unsigned long long)runtime.framesPresented, (unsigned long long)runtime.submitSuccess);
         runtime.frameStarted = false;
@@ -603,6 +617,7 @@ extern "C" void moon_triaevum_android_release_surface() noexcept {
         }
         runtime.backendReady=false;runtime.frameStarted=false;runtime.framePresented=false;
         runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
+        runtime.sceneProjectionAspect=0.f;
         std::fprintf(stderr,"TRIAEVUM_ANDROID_SURFACE_RELEASED\n");
     } catch (...) {std::fprintf(stderr,"TRIAEVUM_ANDROID_SURFACE_RELEASE_FAILED\n");}
 }
