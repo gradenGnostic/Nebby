@@ -73,7 +73,8 @@ void mc_orbit_input(McFollowConfig *c, float x, float y,
         float scale = (fminf(magnitude,1)-deadzone)/((1-deadzone)*magnitude);
         x *= scale; y *= scale;
     }
-    c->yaw = remainderf(c->yaw + x * stick_speed * seconds + mx * mouse_speed,
+    /* Orbit eye yaw is opposite view yaw: mouse-right must look right. */
+    c->yaw = remainderf(c->yaw + x * stick_speed * seconds - mx * mouse_speed,
                         6.28318530718f);
     float delta = y * stick_speed * seconds - my * mouse_speed;
     c->pitch = fmaxf(-1.2f,fminf(1.3f,c->pitch + (invert_y ? -delta : delta)));

@@ -34,7 +34,7 @@ int main(void) {
     mc_orbit_input(&config,1,0,0,0,0.5f,2,0.01f,0.15f,0);
     close_to(config.yaw,1);
     mc_orbit_input(&config,0,0,10,10,0,2,0.01f,0.15f,0);
-    close_to(config.yaw,1.1f); close_to(config.pitch,-0.1f);
+    close_to(config.yaw,0.9f); close_to(config.pitch,-0.1f);
     mc_orbit_input(&config,0,1,0,0,1,2,0.01f,0.15f,0);
     close_to(config.pitch,1.3f);
     McFollowConfig frame30={0},frame60={0};
@@ -45,7 +45,15 @@ int main(void) {
     close_to(frame30.yaw,frame60.yaw);close_to(frame30.pitch,frame60.pitch);
     McFollowConfig inverted={0};
     mc_orbit_input(&inverted,0,0,1,1,0,2,.01f,.15f,1);
-    close_to(inverted.yaw,.01f);close_to(inverted.pitch,.01f);
+    close_to(inverted.yaw,-.01f);close_to(inverted.pitch,.01f);
+    McFollowConfig mouse_right={600,0,0,0,0,0.8f},mouse_left=mouse_right;
+    McFollow right_state={0},left_state={0};McPose right_pose,left_pose;
+    mc_orbit_input(&mouse_right,0,0,10,0,0,2,.01f,.15f,0);
+    mc_orbit_input(&mouse_left,0,0,-10,0,0,2,.01f,.15f,0);
+    assert(mc_follow_step(&right_state,&mouse_right,(McVec3){0},0,&right_pose));
+    assert(mc_follow_step(&left_state,&mouse_left,(McVec3){0},0,&left_pose));
+    assert(right_pose.target.x-right_pose.position.x>0);
+    assert(left_pose.target.x-left_pose.position.x<0);
     pose=(McPose){.position={0,0,600},.target={0,0,0}};
     float fraction=0.5f;
     assert(mc_resolve_collision(&pose,10,20,obstruction,&fraction)==1);
