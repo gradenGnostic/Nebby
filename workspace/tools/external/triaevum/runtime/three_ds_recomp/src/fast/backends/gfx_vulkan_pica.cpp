@@ -8024,8 +8024,10 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             mSwapchainExtent.width, scanoutHeight,
             static_cast<float>(display.Height),
             static_cast<float>(display.Width));
-        if (dualScreenScanout && display.Height == 320U)
-            presentation.Y += static_cast<float>(scanoutHeight);
+        // Screen identity comes from GX guest dimensions, not the scaled image.
+        // At 2x the bottom snapshot is 640 pixels high, but remains screen two.
+        presentation.Y += static_cast<float>(NativePicaScreenYOffset(
+            dualScreenScanout, transfer.OutputHeight, scanoutHeight));
         if (transfer.PresentationRegion.has_value()) {
             if (!Fast::Renderer3ds::ValidScreenRegion(*transfer.PresentationRegion))
                 throw std::runtime_error("invalid normalized presentation region");

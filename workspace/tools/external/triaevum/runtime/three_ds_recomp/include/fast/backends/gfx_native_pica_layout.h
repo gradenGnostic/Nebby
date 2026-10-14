@@ -6,6 +6,12 @@
 
 namespace Fast {
 
+// GX dimensions identify the screen independently of internal render scale.
+constexpr uint32_t NativePicaScreenYOffset(bool dualScreen,
+    uint32_t guestOutputHeight, uint32_t halfWindowHeight) noexcept {
+    return dualScreen && guestOutputHeight == 320U ? halfWindowHeight : 0U;
+}
+
 using GfxNativePicaPresentationRect =
     ::Oot3d::Renderer::UiPresentationRect;
 
