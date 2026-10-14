@@ -66,6 +66,8 @@ class GfxWindowBackendSDL2 final : public GfxWindowBackend {
     SDL_GLContext mCtx = nullptr;
     SDL_Renderer* mRenderer = nullptr;
     bool mUsesVulkan = false;
+    bool mPreferWindowedFullscreen = true;
+    SDL_Rect mWindowedGeometry{100,100,640,480};
     int mSdlToLusTable[512];
     float mMouseWheelX = 0.0f;
     float mMouseWheelY = 0.0f;

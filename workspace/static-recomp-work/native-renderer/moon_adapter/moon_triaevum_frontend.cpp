@@ -9,6 +9,7 @@
 #include "fast/oot3d/graphics_settings_runtime.h"
 #include "moon_single_screen.h"
 #include "moon_battle_root_draw.h"
+#include "moon_detached_screens.h"
 #include "ship/Context.h"
 
 #include <cstdint>
@@ -60,6 +61,8 @@ struct MoonRuntime {
     Oot3dNativeGame::Oot3dPicaVulkanShaderSourceCache shaderCache;
     std::unique_ptr<Fast::GfxWindowBackendSDL2> nativeWindow;
     std::unique_ptr<Fast::GfxRenderingAPIVulkan> nativeBackend;
+    MoonDetachedScreens detachedScreens;
+    uint32_t detachedBottomAddress=0,detachedBottomFlags=0;
     bool backendReady = false;
     bool frameStarted = false;
     bool framePresented = false;
@@ -165,6 +168,7 @@ struct MoonRuntime {
         nativeWindow->Init("Pokémon Moon", "Vulkan", false,width,height,50,50);
         SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),"Pokémon Moon");
         MoonSingleScreen::Attach(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()));
+        detachedScreens.Open();
         nativeBackend = std::make_unique<Fast::GfxRenderingAPIVulkan>(nativeWindow.get());
         nativeBackend->Init();
         nativeBackend->SetPicaPhysicalMemoryAccess(
@@ -195,6 +199,7 @@ extern "C" uint32_t pokemon3ds_host_window_running() noexcept {
 extern "C" uint32_t pokemon3ds_host_shutdown() noexcept {
     try {
         std::lock_guard guard(mutex);
+        runtime.detachedScreens.Close();
         runtime.nativeBackend.reset();
         if (runtime.nativeWindow) {
             SDL_DelEventWatch(MoonSingleScreen::Event, nullptr);
@@ -398,6 +403,7 @@ extern "C" uint64_t moon_triaevum_submit_pica(
                 std::string submitError;
                 if (!runtime.frameStarted) {
                     runtime.nativeWindow->HandleEvents();
+                    runtime.detachedScreens.Controls(*runtime.nativeWindow);
                     runtime.nativeBackend->StartFrame();
                     runtime.frameStarted = runtime.nativeBackend->HasActiveFrame();
                     if (!runtime.frameStarted) continue;
@@ -475,9 +481,9 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         std::string error;
         // Production API separates transfer recording from snapshot scanout.
         bool accepted = runtime.nativeBackend->SubmitPicaDisplayTransfer(transfer, &error);
-        const bool pairedDual = !MoonSingleScreen::Enabled() &&
+        const bool pairedDual = MoonSingleScreen::Detached() || (!MoonSingleScreen::Enabled() &&
             std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT") &&
-            !std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY");
+            !std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY"));
         if (pairedDual && (!accepted || transfer.OutputWidth != 240 ||
             (transfer.OutputHeight != 400 && transfer.OutputHeight != 320)))
             return accepted; // Offscreen/rejected copies never finalize scanout.
@@ -494,8 +500,14 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
             bottom.PresentationRegion=Fast::Renderer3ds::ScreenRegion{0,.5f,1,.5f};
             bottom.PresentationMode=Fast::Renderer3ds::PicaPresentationMode::AlphaOverlay;
             bottom.PresentationOpaque=true;
+            if(MoonSingleScreen::Detached()){
+                top.PresentationRegion=Fast::Renderer3ds::ScreenRegion{};
+                bottom.Present=false;
+                runtime.detachedBottomAddress=bottom.OutputPhysicalAddress;
+                runtime.detachedBottomFlags=bottom.Flags;
+            }
             accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(top,&error);
-            if(accepted) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
+            if(accepted&&!MoonSingleScreen::Detached()) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
             runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
             runtime.framePresented=accepted;
             transfer.Present=false; // Already composited, in stable top/bottom order.
@@ -529,10 +541,11 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         runtime.framePresented |= accepted && transfer.Present;
         if (accepted && transfer.Present && (MoonSingleScreen::Enabled() || std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT")) && transfer.OutputHeight == 400)
             return true;
-        runtime.DrawBattleRoot();
+        if(!MoonSingleScreen::Detached())runtime.DrawBattleRoot();
         runtime.nativeBackend->EndFrame();
         ++runtime.framesCompleted;
         runtime.nativeBackend->FinishRender();
+        if(MoonSingleScreen::Detached())runtime.detachedScreens.Update(*runtime.nativeBackend,runtime.detachedBottomAddress,runtime.detachedBottomFlags);
         if (runtime.framePresented) ++runtime.framesPresented;
         runtime.framePresented = false;
         runtime.sceneProjectionAspect=0.f;

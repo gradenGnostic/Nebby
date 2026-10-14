@@ -267,6 +267,21 @@ pub fn keyboard_keys()->&'static [&'static str]{&["A","B","C","D","E","F","G","H
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn experimental_screen_mods_persist_and_toggle_environment(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        let mods:Vec<ModDescriptor>=[include_str!("../../../mods/detached-screens/mod.json"),include_str!("../../../mods/widescreen/mod.json")]
+            .into_iter().map(|json|serde_json::from_str(json).unwrap()).collect();
+        for m in &mods{assert!(m.available);c.mods.insert(m.id.clone(),true);}
+        let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let plan=launch_plan(&loaded,&t,&mods).unwrap();
+        assert_eq!(plan.environment["NEBBY_DETACHED_SCREENS"],"1");
+        assert_eq!(plan.environment["NEBBY_SCENE_ASPECT"],"16:9");
+        c.mods.clear();let plan=launch_plan(&c,&t,&mods).unwrap();
+        for key in ["NEBBY_DETACHED_SCREENS","NEBBY_SCENE_ASPECT"]{
+            assert!(!plan.environment.contains_key(key));assert!(plan.unset_environment.iter().any(|v|v==key));
+        }
+    }
     #[test]fn per_title_keybinds_persist_and_reach_native_host(){
         let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
         let mut keys=default_keybinds();keys.insert("a".into(),"C".into());c.keybinds.insert(t.id.clone(),keys);

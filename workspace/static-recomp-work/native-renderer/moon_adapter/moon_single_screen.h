@@ -23,6 +23,10 @@ inline std::atomic<bool> BattleRootActive{false};
 inline std::array<std::atomic<int>,4> BattleCommands{{-1,-1,-1,-1}};
 inline std::atomic<int> BattleClick{-1};
 inline std::atomic<uint32_t> WindowWidth{1280},WindowHeight{720},WindowId{0};
+inline bool Detached(){static bool enabled=[](){const char*v=std::getenv("NEBBY_DETACHED_SCREENS");return v&&!std::strcmp(v,"1");}();return enabled;}
+inline std::atomic<uint32_t> DetachedWindowId{0},DetachedWidth{640},DetachedHeight{480};
+inline std::atomic<uint32_t> MouseWindow{0};
+inline bool InputWindow(uint32_t id){return id==WindowId||(Detached()&&DetachedWindowId.load()!=0&&id==DetachedWindowId);}
 inline Mode Current(){if(!Enabled()||DebugDual)return DualScreen;if(ManualPanel)return BottomPanel;return static_cast<Mode>(Context.load());}
 inline float WantedSceneAspect(){
  static const bool wide=[](){const char*v=std::getenv("NEBBY_SCENE_ASPECT");return v&&!std::strcmp(v,"16:9");}();
@@ -55,24 +59,32 @@ inline std::atomic<uint32_t> Circle{0};
 inline uint32_t Direction(SDL_Scancode code){uint32_t bits=0;for(unsigned i=0;i<4;++i)if(Keymap().keys[i+12]==code)bits|=1u<<i;return bits;}
 inline int Event(void*,SDL_Event*e){
  if(e->type==SDL_WINDOWEVENT&&e->window.windowID==WindowId&&e->window.event==SDL_WINDOWEVENT_FOCUS_LOST)BattleClick=-1;
- if(e->type==SDL_KEYDOWN||e->type==SDL_KEYUP){if(e->key.windowID!=WindowId)return 1;const bool down=e->type==SDL_KEYDOWN;const auto code=e->key.keysym.scancode;
+ if(e->type==SDL_KEYDOWN||e->type==SDL_KEYUP){if(!InputWindow(e->key.windowID))return 1;const bool down=e->type==SDL_KEYDOWN;const auto code=e->key.keysym.scancode;
+  if(Detached()&&code==SDL_SCANCODE_RETURN&&(e->key.keysym.mod&KMOD_ALT))return 1;
   if(Enabled()&&down&&!e->key.repeat&&code==SDL_SCANCODE_F9){DebugDual=!DebugDual.load();std::fprintf(stderr,"MOON_SINGLE_SCREEN mode=%s\n",DebugDual?"Dual-Screen Debug":"Single Screen");}
   if(Enabled()&&down&&!e->key.repeat&&code==SDL_SCANCODE_F10){ManualPanel=!ManualPanel.load();}
   const auto button=Button(code),direction=Direction(code);if(down){if(!e->key.repeat){PendingButtons.fetch_or(button&~Held.load());PendingCircle.fetch_or(direction&~Circle.load());}Held.fetch_or(button);Circle.fetch_or(direction);}else{Held.fetch_and(~button);Circle.fetch_and(~direction);}
- }else if(e->type==SDL_MOUSEMOTION&&e->motion.windowID==WindowId){MouseX=e->motion.x;MouseY=e->motion.y;}
- else if((e->type==SDL_MOUSEBUTTONDOWN||e->type==SDL_MOUSEBUTTONUP)&&e->button.windowID==WindowId&&e->button.button==SDL_BUTTON_LEFT){MouseX=e->button.x;MouseY=e->button.y;MouseDown=e->type==SDL_MOUSEBUTTONDOWN;
-  if(e->type==SDL_MOUSEBUTTONDOWN&&BattleRootActive&&!DebugDual&&!ManualPanel){
+ }else if(e->type==SDL_MOUSEMOTION&&InputWindow(e->motion.windowID)){MouseWindow=e->motion.windowID;MouseX=e->motion.x;MouseY=e->motion.y;}
+ else if((e->type==SDL_MOUSEBUTTONDOWN||e->type==SDL_MOUSEBUTTONUP)&&InputWindow(e->button.windowID)&&e->button.button==SDL_BUTTON_LEFT){MouseWindow=e->button.windowID;MouseX=e->button.x;MouseY=e->button.y;MouseDown=e->type==SDL_MOUSEBUTTONDOWN;
+  if(e->type==SDL_MOUSEBUTTONDOWN&&!Detached()&&BattleRootActive&&!DebugDual&&!ManualPanel){
    auto hit=MoonBattleRoot::Hit(float(WindowWidth.load()),float(WindowHeight.load()),float(e->button.x),float(e->button.y));
    if(hit){const int id=BattleCommands[unsigned(*hit)].load();if(id>=0&&id<4)BattleClick=id;}
   }
  }
- else if(e->type==SDL_WINDOWEVENT&&e->window.windowID==WindowId){if(e->window.event==SDL_WINDOWEVENT_FOCUS_LOST){Held=0;Circle=0;PendingButtons=0;PendingCircle=0;MouseDown=false;}if(e->window.event==SDL_WINDOWEVENT_SIZE_CHANGED){WindowWidth=e->window.data1;WindowHeight=e->window.data2;}}
+ else if(e->type==SDL_WINDOWEVENT&&InputWindow(e->window.windowID)){if(e->window.event==SDL_WINDOWEVENT_FOCUS_LOST){Held=0;Circle=0;PendingButtons=0;PendingCircle=0;MouseDown=false;}if(e->window.event==SDL_WINDOWEVENT_SIZE_CHANGED){if(e->window.windowID==WindowId){WindowWidth=e->window.data1;WindowHeight=e->window.data2;}else{DetachedWidth=e->window.data1;DetachedHeight=e->window.data2;}}}
  return 1;
 }
 inline void Attach(SDL_Window*w){WindowId=SDL_GetWindowID(w);int width,height;SDL_GetWindowSize(w,&width,&height);WindowWidth=width;WindowHeight=height;SDL_AddEventWatch(Event,nullptr);std::fprintf(stderr,"NATIVE_INPUT_WINDOW=TriAevum size=%dx%d single_screen=%d\n",width,height,Enabled());}
 struct HostInput{uint32_t Buttons;float CircleX,CircleY;int32_t TouchX,TouchY;uint32_t TouchDown;};
 static_assert(sizeof(HostInput)==24,"Keep the original input snapshot ABI; edges use the optional export");
 inline HostInput Input(){const auto pressedCircle=PendingCircle.exchange(0),pressedButtons=PendingButtons.exchange(0);SamplePressEdges=uint64_t(pressedButtons)|(uint64_t(pressedCircle)<<32);const auto c=Circle.load()|pressedCircle;HostInput i{Held.load()|pressedButtons,float(bool(c&8))-float(bool(c&4)),float(bool(c&1))-float(bool(c&2)),0,0,0};
+ if(Detached()){
+  if(MouseDown&&MouseWindow==DetachedWindowId&&DetachedWindowId!=0){
+   auto r=Fast::Renderer3ds::FitScreenSurface(DetachedWidth,DetachedHeight,320,240,{});
+   auto p=Fast::Renderer3ds::WindowToSurface(MouseX,MouseY,r,320,240);
+   if(p){i.TouchX=static_cast<int32_t>(p->X);i.TouchY=static_cast<int32_t>(p->Y);i.TouchDown=1;}
+  }return i;
+ }
  if(MouseDown&&(!BattleRootActive||DebugDual||ManualPanel)&&(Current()==DualScreen||Current()==BottomPanel||Current()==BattleOverlay)){
   auto r=Fast::Renderer3ds::FitScreenSurface(WindowWidth,WindowHeight,320,240,BottomRegion());
   auto p=Fast::Renderer3ds::WindowToSurface(MouseX,MouseY,r,320,240);if(p){i.TouchX=static_cast<int32_t>(p->X);i.TouchY=static_cast<int32_t>(p->Y);i.TouchDown=1;}

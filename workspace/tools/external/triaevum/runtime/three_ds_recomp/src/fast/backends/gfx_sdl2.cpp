@@ -255,10 +255,14 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
         SPDLOG_WARN(SDL_GetError());
     }
 
-    const bool windowedFullscreen =
-        Ship::Context::GetRawInstance()
-            ->GetConsoleVariables()
-            ->GetInteger(CVAR_SDL_WINDOWED_FULLSCREEN, 0) != 0;
+    auto* context = Ship::Context::GetRawInstance();
+    const bool windowedFullscreen = context && context->GetConsoleVariables()
+        ? context->GetConsoleVariables()->GetInteger(CVAR_SDL_WINDOWED_FULLSCREEN, 0) != 0
+        : mPreferWindowedFullscreen;
+    if(on){
+        SDL_GetWindowPosition(mWnd,&mWindowedGeometry.x,&mWindowedGeometry.y);
+        SDL_GetWindowSize(mWnd,&mWindowedGeometry.w,&mWindowedGeometry.h);
+    }
     if (on && (windowedFullscreen ||
                !mExclusiveDisplayModeConfigured)) {
         SDL_DisplayMode mode;
@@ -289,11 +293,16 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
     mExclusiveDisplayModeConfigured = false;
 
     if (!on) {
-        auto conf = Ship::Context::GetRawInstance()->GetConfig();
-        mWindowWidth = conf->GetInt("Window.Width", 640);
-        mWindowHeight = conf->GetInt("Window.Height", 480);
-        int32_t posX = conf->GetInt("Window.PositionX", 100);
-        int32_t posY = conf->GetInt("Window.PositionY", 100);
+        mWindowWidth=mWindowedGeometry.w;
+        mWindowHeight=mWindowedGeometry.h;
+        int32_t posX=mWindowedGeometry.x,posY=mWindowedGeometry.y;
+        if(context && context->GetConfig()){
+            auto conf=context->GetConfig();
+            mWindowWidth=conf->GetInt("Window.Width",mWindowWidth);
+            mWindowHeight=conf->GetInt("Window.Height",mWindowHeight);
+            posX=conf->GetInt("Window.PositionX",posX);
+            posY=conf->GetInt("Window.PositionY",posY);
+        }
         if (display_in_use < 0) { // Fallback to default if out of bounds
             posX = 100;
             posY = 100;
@@ -1001,6 +1010,7 @@ bool GfxWindowBackendSDL2::IsWindowedFullscreen() const {
 }
 
 void GfxWindowBackendSDL2::SetWindowedFullscreen(bool enabled) {
+    mPreferWindowedFullscreen=enabled;
     if (auto* context = Ship::Context::GetRawInstance(); context != nullptr && context->GetConsoleVariables() != nullptr) {
         context->GetConsoleVariables()->SetInteger(CVAR_SDL_WINDOWED_FULLSCREEN, enabled ? 1 : 0);
     }

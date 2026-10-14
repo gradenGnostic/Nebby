@@ -26,6 +26,9 @@ cp "$task_recompiler" "$task_output/tools/3dsrecomp/3dsrecomp"
 cp "$task_zakuro" "$task_output/runtimes/zakuro/zakuro"
 cp "$task_root"/titles/*.json "$task_output/titles/"
 cp "$task_root/mods/catalog.json" "$task_output/mods/catalog.json"
+for task_mod in detached-screens widescreen; do
+    cp -R "$task_root/mods/$task_mod" "$task_output/mods/"
+done
 cp -R "$task_root/licenses/." "$task_output/licenses/"
 cp "$task_root/LICENSE" "$task_root/THIRD_PARTY_NOTICES.md" "$task_output/licenses/"
 cp "$task_root/scripts/LaunchNebby.sh" "$task_output/LaunchNebby.sh"

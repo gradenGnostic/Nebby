@@ -113,6 +113,12 @@ impl Desktop {
         Ok(m)
     }
     pub fn command(&self, p: &CommandPlan, kind: &str) -> Result<Child, String> {
+        if kind=="launch" && p.environment.get("NEBBY_SCENE_ASPECT").is_some_and(|v|v=="16:9") {
+            let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check widescreen runtime: {e}"))?;
+            if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="scene_projection=true") {
+                return Err("Widescreen needs an updated native build. Choose Build / Update Recomp first.".into());
+            }
+        }
         if kind=="launch"&&p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo"){switch::ensure_single_instance()?;}
         if kind=="launch" && p.environment.get("NEBBY_MODERN_CAMERA_FOLLOW_PROBE").is_some_and(|v|v=="1") {
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check Modern Camera runtime: {e}"))?;

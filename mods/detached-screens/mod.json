@@ -1,0 +1,11 @@
+{
+ "id":"detached-screens",
+ "name":"Detached Screens (Experimental)",
+ "description":"Top screen in the main window; movable touch-screen window. Alt+Enter: main fullscreen. F8: restore touch window. Secondary view refreshes at 10 Hz; minimize it to avoid readback overhead.",
+ "titles":["0004000000175E00"],
+ "revisions":["1.0"],
+ "platforms":["desktop"],
+ "required_features":["renderer","input"],
+ "available":true,
+ "environment":{"NEBBY_DETACHED_SCREENS":"1"}
+}
