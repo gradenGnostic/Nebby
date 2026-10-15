@@ -28,9 +28,25 @@ target_include_directories(
     ${Vulkan_INCLUDE_DIRS}
 )
 
+# Real native CTR engine (Rust staticlib, built by build-engine.sh for both
+# Android targets). Linked whole-archive so the engine's JNI entry points
+# survive --gc-sections; they are resolved dynamically by the JVM.
+set(MOON_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../runtime-jni/target")
+add_library(moon_engine STATIC IMPORTED GLOBAL)
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set_target_properties(moon_engine PROPERTIES IMPORTED_LOCATION
+        "${MOON_ENGINE_DIR}/aarch64-linux-android/release/libmoon_android_runtime.a")
+else()
+    set_target_properties(moon_engine PROPERTIES IMPORTED_LOCATION
+        "${MOON_ENGINE_DIR}/x86_64-linux-android/release/libmoon_android_runtime.a")
+endif()
+
 target_link_libraries(
     moon_android
     PRIVATE
+    -Wl,--whole-archive
+    moon_engine
+    -Wl,--no-whole-archive
     ${LOG_LIB}
     ${ANDROID_LIB}
     Vulkan::Vulkan

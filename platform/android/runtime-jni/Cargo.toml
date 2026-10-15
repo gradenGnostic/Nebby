@@ -1,0 +1,18 @@
+[package]
+name = "moon-android-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+# The real native CTR engine: kernel, memory, services, scheduler, execution,
+# TriAevum-facing GPU/input platform modules. No game bytes live here; the
+# recompiled game (librecomp) and CXI attach at boot, which stays gated until
+# both are present and readable.
+pokemon3ds-runtime = { path = "../../../workspace/static-recomp-work/nativeization/remove-zakuro/runtime", features = ["native-input"] }
+
+[workspace]

@@ -52,8 +52,10 @@ SDK packages: `platform-tools`, `platforms;android-34`,
 
 ```sh
 cd platform/android
+./build-engine.sh   # real CTR engine staticlibs for arm64-v8a + x86_64
 gradle :app:assembleDebug --offline   # or without --offline on first run
 # Outputs:
+#   runtime-jni/target/*/release/libmoon_android_runtime.a (engine)
 #   app/build/outputs/apk/debug/app-debug.apk            (arm64-v8a + x86_64)
 # Per-ABI splits are not used; both ABIs ship in the debug APK.
 # Release/arm64-only: gradle :app:assembleRelease

@@ -63,7 +63,7 @@ class MoonActivity : Activity(), SurfaceHolder.Callback {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 3f))
 
         statusView = TextView(this).apply {
-            text = nativeBootReport()
+            text = nativeBootReport() + "\n" + Engine.describe(Engine.status())
             setTextIsSelectable(true)
         }
         val scroll = ScrollView(this)
@@ -109,10 +109,12 @@ class MoonActivity : Activity(), SurfaceHolder.Callback {
                 MotionEvent.ACTION_DOWN -> {
                     overlayButtons = overlayButtons or bit
                     nativeSetButtons(overlayButtons)
+                    Engine.pushInput(overlayButtons)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     overlayButtons = overlayButtons and bit.inv()
                     nativeSetButtons(overlayButtons)
+                    Engine.pushInput(overlayButtons)
                 }
             }
             true

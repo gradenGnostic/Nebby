@@ -1,4 +1,4 @@
-# Android port — development checkpoint (2026-10-15)
+# Android port — development checkpoint (2026-10-15, session 2)
 
 ## Scope kept
 
@@ -6,7 +6,8 @@
 - Nemo (Switch/Violet) runtime untouched; this port targets Moon's 3DS
   native runtime (`workspace/static-recomp-work/nativeization/remove-zakuro/`).
 - No Wine/FEX/Winlator/remote-desktop. No ROM download, no keys, no game
-  bytes in git or in the APK.
+  bytes in git or in the APK. CXI ignored via `.gitignore:20 (*.cxi)`,
+  confirmed untracked (`git ls-files` shows 0 CXI paths).
 
 ## Native recompilation integration status
 
@@ -15,8 +16,30 @@
 | TriAevum PICA frontend sources (`moon_adapter/`, NRI/Vulkan backend) | Present in workspace; reused by reference. Android surface adaptation is `vkCreateAndroidSurfaceKHR` from `ANativeWindow` (same Vulkan backend family; desktop uses SDL/X11 surfaces). |
 | CTR runtime (kernel/services/scheduler/memory, `remove-zakuro/runtime/`) | Present (Rust). Android NDK targets (`aarch64-linux-android`, `x86_64-linux-android`) + `cpal` AAudio + `gilrs`-vs-overlay decisions still to verify — see blockers. |
 | `moon-native` composition (`pokemoon-native` + `librecomp.a`) | **Missing in this checkout**: `native-input/pokemoon-recomp-native/code/librecomp.a` does not exist; `moon-target/` binary absent. Game code is generated locally from the user's own dump via 3dsrecomp and was never committed (correct per policy). |
-| Decrypted CXI | `/app/main.fully-decrypted.cxi` (3,202,183,168 bytes) exists but is **not readable** in this container (`root:root 0640`, no sudo). Size is consistent with a Moon-class dump; title identity (program ID `0004000000175E00` EUR) could not be verified from NCCH metadata. Stored pointer: `platform/android/local.dev.json` (git-ignored; created from `.example` at build time, never committed). No filename-only trust: verification pending readability. |
+| Decrypted CXI | **Relocated**: now `/app/Nebby/main.fully-decrypted.cxi` (3,202,183,168 bytes, `root:root 0640`) — still **not readable** in this container (EACCES, no sudo). Size is consistent with a Moon-class dump; NCCH/program-ID verification (`0004000000175E00` EUR) pending readability. Pointer updated: `platform/android/local.dev.json` (git-ignored, verified). No filename-only trust. Never committed/pushed/bundled. |
 | `nebby-android-stub` | Exists (`crates/nebby-android-stub`): SAF document-URI boundary already defined; JNI/Activity implementation is new in `platform/android/`. |
+
+## Session 2: real engine linked into the APK
+
+`libmoon_android.so` is no longer a stub. Verified with NDK `llvm-nm`:
+
+- `platform/android/runtime-jni/`: `moon-android-runtime` staticlib wrapping
+  the real `pokemon3ds-runtime` (kernel/memory/services/scheduler/execution,
+  `native-input` feature). Builds `--offline` for `aarch64-linux-android`
+  and `x86_64-linux-android` (`build-engine.sh`, NDK r26, PIC).
+- New JNI `com.nebby.moon.Engine`: `nativeEngineStatus` runs genuine engine
+  code (input pipeline `configure`/`update`, `page_span` guest math,
+  `ServiceNamespace` construction) returning a bitmask; `nativeEnginePushInput`
+  feeds overlay state into the real `PcInputState` pipeline the desktop Moon
+  build samples every frame.
+- Linked whole-archive into `libmoon_android.so`: arm64 86 KB → 2.1 MB,
+  x86_64 82 KB → 2.2 MB; both Engine symbols exported (`T`), engine symbols
+  (e.g. `pokemon3ds_runtime::services::directory::ServiceNamespace`) present.
+- Host proofs: 53/53 runtime unit tests pass; 2/2 new JNI wrapper tests pass;
+  `cargo check` clean for both Android targets with **all** features
+  (`native-input`, `host-audio`/cpal, `host-gamepad`/gilrs).
+- `MoonActivity` displays `Engine.describe(status)` and routes every overlay
+  press to both the platform HID latch and the engine pipeline.
 
 ## What this checkpoint delivers
 
@@ -30,7 +53,9 @@
 
 ## Milestone verification (independent; startup ≠ playable)
 
-- [ ] APK installs via `adb install`
+- [x] APK builds with engine for both ABIs (verified via `llvm-nm` symbols)
+- [x] Engine self-test passes (host: 53/53 runtime + 2/2 JNI wrapper tests)
+- [ ] APK installs via `adb install` — **blocked: no device** (see below)
 - [ ] Activity launches (`am start`), native library loads
 - [ ] Vulkan probe reports real driver data (`adb logcat -s NebbyMoonNative`)
 - [ ] `ANativeWindow` surface attaches; size/lifecycle events logged
@@ -40,39 +65,62 @@
 
 ARM64 runtime is **not** claimed from any x86_64 emulator run.
 
+## Emulator blocker (verified 2026-10-15)
+
+The Android emulator cannot boot in this Docker container:
+
+```text
+ERROR | x86_64 emulation currently requires hardware acceleration!
+CPU acceleration status: /dev/kvm is not found
+```
+
+- `/dev/kvm` absent, no sudo to load KVM; `-qemu -accel tcg` fallback
+  attempted and rejected by the current emulator build. No `adb` device
+  exists, so install/launch/logcat evidence cannot be collected here.
+- The x86_64 emulator build in the APK is validated by compilation +
+  symbol checks only. On-device testing (Samsung A25 5G, Mali) or a
+  KVM-capable host is required for install/launch/render evidence.
+
 ## Exact remaining blockers for real Moon gameplay
 
-1. **Readable decrypted CXI.** `/app/main.fully-decrypted.cxi` is
+1. **Readable decrypted CXI.** `/app/Nebby/main.fully-decrypted.cxi` is
    permission-blocked (`EACCES`, root-owned). Needed to (a) verify EUR
    Moon title identity via NCCH/program ID and (b) feed 3dsrecomp.
 2. **ARM64/x86_64 `librecomp.a`.** Regenerate from the readable dump with
    the workspace `tools/external/3dsrecomp`, then compile the generated
    code with the NDK Clang for `arm64-v8a` (device) and `x86_64`
-   (emulator). Link into `libmoon_android.so` (or a `libmoon_game.so`
-   opened via the existing `dlopen` discipline).
-3. **Rust runtime NDK build.** `pokemon3ds-runtime` + `pokemoon-native`
-   for `aarch64-linux-android`/`x86_64-linux-android` (cargo-ndk):
-   verify `cpal` AAudio output, replace/retire `gilrs` on Android
-   (overlay supplies HID), confirm `mmap`-backed address-space owner
-   under bionic (no `MAP_32BIT`/low fixed maps).
-4. **SDL2 Android (full renderer).** `GfxWindowBackendSDL2` drives the
-   desktop Vulkan backend; on Android it needs the SDL2 Android port
-   built with the NDK (or a complete ANativeWindow presentation path in
-   TriAevum). Current layer probes/creates the surface directly so the
-   milestone logs are honest without SDL.
+   (emulator). Link as `libmoon_game.so` and extend the existing `dlopen`
+   discipline (`recomp_abi` dlsym probe in `moon_android_platform.cpp`
+   already gates the boot report on it).
+3. **Game boot composition on Android.** Port `moon-native/src/main.rs`
+   bootstrap (process image, service router, GSP/DSP sessions, TriAevum
+   frontend open, frame pump) to an Android entry point reusing the same
+   engine linked here. The engine pieces it needs already compile for
+   both Android targets (verified above, all features).
+4. **TriAevum renderer on Android.** `GfxWindowBackendSDL2` needs the SDL2
+   Android port built with the NDK (SDL source not vendored; narrow fetch
+   permitted) or a complete `ANativeWindow` presentation path; NRI/Vulkan
+   backend reuse as-is. The platform layer already probes/creates the
+   Android surface directly so milestone logs stay honest without SDL.
 5. **Device test.** Samsung A25 5G (Mali): install arm64 APK, `logcat`
    Vulkan/Mali init, boot attempt with on-device CXI copy. Emulator
-   (SwiftShader, no `/dev/kvm` in Docker) can only validate the
+   (no `/dev/kvm` in Docker — hard blocker, verified above) can only be
+   revisited on a KVM-capable host, and even then exercises the x86_64
    platform layer, never ARM64 gameplay.
-6. **Audio/input/storage end-to-end.** AAudio latency tuning, controller
-   mapping on device, save-profile persistence under app-private storage.
+6. **Audio/input/storage end-to-end.** AAudio latency tuning (`host-audio`
+   compiles for Android — runtime behavior unverified without a device),
+   controller mapping on device, save-profile persistence under
+   app-private storage.
 
 ## Environmental notes (Docker)
 
-- No `/dev/kvm`: emulator runs with `swiftshader_indirect`; ARM64 system
-  images are not viable here — x86_64 only, and it exercises the
-  platform layer, not Moon gameplay.
+- No `/dev/kvm`: emulator boot **impossible** (hard error, TCG fallback
+  rejected) — install/launch/render evidence requires a KVM-capable host
+  or the Samsung A25 5G device. x86_64 APK contents are validated by
+  compilation + symbol inspection only.
 - No system JDK/Gradle/SDK: user-space toolchain at `/app/.local/`
   (Temurin 17, cmdline-tools, NDK r26, Gradle 8.10).
 - `~/Downloads/pokemonMoondecomp` does not exist in this container;
   no substitute decompilation was cloned or built.
+- Build logs: `/tmp/moon-apk-build*.log`, `/tmp/moon-engine-build.log`,
+  `/tmp/moon-runtime-*-check*.log`, `/tmp/moon-emulator*.log`.
