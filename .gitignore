@@ -51,3 +51,4 @@ platform/android/runtime-jni/target/
 
 # Upstream reference clones (never committed)
 /references/
+platform/android/_deps/

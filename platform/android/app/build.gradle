@@ -7,6 +7,18 @@ android {
     namespace = "com.nebby.moon"
     compileSdk = 34
 
+    sourceSets {
+        main {
+            // SDL Android host classes (SDLActivity et al.), built from the
+            // pinned SDL 2.32.10 source in _deps. Inert until an activity
+            // references them; the current MoonActivity does not.
+            java.srcDirs += ["../_deps/SDL2-2.32.10/android-project/app/src/main/java"]
+            // Prebuilt SDL2 shared libraries (NDK r29, 16-KiB aligned).
+            // Staged outside Gradle's native build, upstream-style.
+            jniLibs.srcDirs += ["../_deps/sdl-libs"]
+        }
+    }
+
     defaultConfig {
         applicationId = "com.nebby.moon"
         minSdk = 29

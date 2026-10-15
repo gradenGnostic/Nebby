@@ -87,7 +87,6 @@ CPU acceleration status: /dev/kvm is not found
   KVM-capable host is required for install/launch/render evidence.
 
 ## Session 3: game code linked, Kotlin launch crash fixed (2026-10-15)
-
 - CXI verified on the workstation: NCCH magic, program ID
   `0004000000175E00` (Moon EUR), readable (blocker 1's Docker EACCES does
   not apply here).
@@ -145,3 +144,23 @@ CPU acceleration status: /dev/kvm is not found
   no substitute decompilation was cloned or built.
 - Build logs: `/tmp/moon-apk-build*.log`, `/tmp/moon-engine-build.log`,
   `/tmp/moon-runtime-*-check*.log`, `/tmp/moon-emulator*.log`.
+
+## Session 4: SDL staged, NDK alignment finding (2026-10-15)
+
+- Upstream TriAevum reference cloned to ignored `references/triaevum-upstream`
+  (186 MB, `--depth 1`). Upstream Android model: SDL host activity, staged
+  native libs, arm64-only, NDK r29, 16-KiB pages, title as separate AOT plugin.
+- SDL 2.32.10 (upstream pin) fetched as tarball to ignored
+  `platform/android/_deps/`, built with NDK r29 for `arm64-v8a` + `x86_64`
+  (`_deps/sdl-build-<abi>/libSDL2.so`, correct arch, 16-KiB aligned).
+- APK now stages `libSDL2.so` per ABI via `jniLibs.srcDir` plus SDL Java
+  (`org.libsdl.app`) via `java.srcDirs` (sourceSets paths resolve against
+  the Gradle root project, not `app/`). Verified in APK: libs + classes.
+  MoonActivity untouched; SDL dormant.
+- Alignment risk found: repo-pinned NDK r26 emits 4-KiB `PT_LOAD` segments
+  (checked shipped `libmoon_android.so`); Android 15+ requires 16-KiB.
+  r29 output is 16-KiB aligned. Device (arm64) builds should move to r29;
+  x86_64 Waydroid iteration is unaffected (no enforcement there).
+- Waydroid verified again with SDL aboard: installs, launches, Vulkan probe
+  OK, `linked=yes`, process stable, UI renders. `waydroid session` needed a
+  restart mid-session (container froze idle); binderfs mount persists.
