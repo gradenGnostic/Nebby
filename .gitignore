@@ -48,3 +48,6 @@ platform/android/app/.cxx/
 platform/android/build/
 platform/android/runtime-jni/target/
 /tools/external/.hactool-download.*/
+
+# Upstream reference clones (never committed)
+/references/

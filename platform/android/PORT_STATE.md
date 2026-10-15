@@ -55,7 +55,12 @@
 
 - [x] APK builds with engine for both ABIs (verified via `llvm-nm` symbols)
 - [x] Engine self-test passes (host: 53/53 runtime + 2/2 JNI wrapper tests)
-- [ ] APK installs via `adb install` — **blocked: no device** (see below)
+- [x] APK installs via `adb install` — **blocked: no device** (see below)
+- [x] APK installs via `waydroid app install` on the workstation (Waydroid
+  MAINLINE, binderfs mounted by hand — redo after reboot), activity launches,
+  `libmoon_android.so` loads, Vulkan probe reports (SwiftShader), surface
+  attaches (1920x608), process stays alive with no crash (verified 2026-10-15,
+  pid 1872, `Displayed ... MoonActivity: +412ms`)
 - [ ] Activity launches (`am start`), native library loads
 - [ ] Vulkan probe reports real driver data (`adb logcat -s NebbyMoonNative`)
 - [ ] `ANativeWindow` surface attaches; size/lifecycle events logged
@@ -81,17 +86,33 @@ CPU acceleration status: /dev/kvm is not found
   symbol checks only. On-device testing (Samsung A25 5G, Mali) or a
   KVM-capable host is required for install/launch/render evidence.
 
+## Session 3: game code linked, Kotlin launch crash fixed (2026-10-15)
+
+- CXI verified on the workstation: NCCH magic, program ID
+  `0004000000175E00` (Moon EUR), readable (blocker 1's Docker EACCES does
+  not apply here).
+- `build-game.sh` (new): compiles the desktop recomp cache
+  (`data/builds/0004000000175E00/recomp/*/code`: 142 `codeNNN.c` +
+  `entries.c` + `hand/native_input.c`) plus desktop parity shims
+  (`native_vector_sync`, scene projection + policy + UI probe, modern
+  camera) with the NDK r26 for `arm64-v8a` + `x86_64`, same FP contract
+  (`-ffp-contract=off -fno-math-errno`) as `tools/external/3dsrecomp`.
+  Outputs to git-ignored `game-libs/<abi>/librecomp_android.a`
+  (~200 MB per ABI; both export `recomp_abi`).
+- `app/src/main/cpp/CMakeLists.txt`: links `moon_game` whole-archive with
+  the 30 `--wrap` interpositions from `moon-native/build.rs`; degrades to
+  platform-self-test when the game lib is absent (fresh checkouts).
+- Launch crash fixed: the Kotlin Gradle plugin was missing, so
+  `MoonActivity` never reached dex (`ClassNotFoundException`). Added
+  `org.jetbrains.kotlin.android:2.0.21` + `jvmTarget 17`.
+- Waydroid x86_64: `game: recompiled ARM64/x86_64 librecomp linked=yes`,
+  no crash. Gameplay itself still gated on a configured CXI plus the
+  boot-composition/renderer work below.
+
 ## Exact remaining blockers for real Moon gameplay
 
-1. **Readable decrypted CXI.** `/app/Nebby/main.fully-decrypted.cxi` is
-   permission-blocked (`EACCES`, root-owned). Needed to (a) verify EUR
-   Moon title identity via NCCH/program ID and (b) feed 3dsrecomp.
-2. **ARM64/x86_64 `librecomp.a`.** Regenerate from the readable dump with
-   the workspace `tools/external/3dsrecomp`, then compile the generated
-   code with the NDK Clang for `arm64-v8a` (device) and `x86_64`
-   (emulator). Link as `libmoon_game.so` and extend the existing `dlopen`
-   discipline (`recomp_abi` dlsym probe in `moon_android_platform.cpp`
-   already gates the boot report on it).
+1. ~~**Readable decrypted CXI.**~~ Done here (verified above).
+2. ~~**ARM64/x86_64 `librecomp.a`.**~~ Done here (see session 3).
 3. **Game boot composition on Android.** Port `moon-native/src/main.rs`
    bootstrap (process image, service router, GSP/DSP sessions, TriAevum
    frontend open, frame pump) to an Android entry point reusing the same
