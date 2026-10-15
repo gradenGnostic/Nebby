@@ -1,0 +1,62 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.nebby.moon"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.nebby.moon"
+        minSdk = 29
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.1.0-dev"
+
+        ndk {
+            // arm64-v8a: Samsung A25 5G target. x86_64: local emulator debug.
+            // 32-bit ABIs are intentionally unsupported (3DS address space,
+            // Vulkan-only renderer, 64-bit NDK Rust targets).
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += ["-DANDROID_STL=c++_shared"]
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            debuggable true
+            jniDebuggable true
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.30.5"
+        }
+    }
+
+    ndkVersion = "26.3.11579264"
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.preference:preference-ktx:1.2.1")
+}

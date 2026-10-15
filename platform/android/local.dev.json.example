@@ -1,0 +1,4 @@
+{
+  "cxi_path": "/app/main.fully-decrypted.cxi",
+  "note": "Developer-only pointer. This file is git-ignored. Never commit game data, keys or decrypted dumps. The APK never bundles this file."
+}

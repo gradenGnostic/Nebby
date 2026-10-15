@@ -40,4 +40,10 @@ __pycache__/
 /CONTRIBUTING.md
 /assets/ATTRIBUTION.md
 /android/
+platform/android/local.dev.json
+platform/android/local.properties
+platform/android/.gradle/
+platform/android/app/build/
+platform/android/app/.cxx/
+platform/android/build/
 /tools/external/.hactool-download.*/
