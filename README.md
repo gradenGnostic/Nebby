@@ -150,7 +150,9 @@ Import an existing extracted title folder containing `exefs/` and `romfs/`, or a
 
 Imports validate NPDM title identity and NSO metadata. Original dumps are left untouched; extracted files go into Nebby's private data directory. Updates/DLC alone and NSZ/XCZ are unsupported. Encrypted retail-container extraction still needs end-to-end testing with compatible user data.
 
-Set the Nemo executable and source directory in Switch settings. Play uses that executable; Build / Update Switch Recomp creates a separate per-title build and requires the source checkout's built `build/nemo-recomp` tool plus its development dependencies. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
+Nemo source is included as the pinned `runtimes/nemo/source` submodule. After pulling, run `git submodule update --init --recursive`; for a fresh clone use `git clone --recurse-submodules`. Nebby detects it automatically. The Linux x86_64 `nemo-recomp` tool is included under `tools/nemo/`.
+
+Import your game, then choose Build / Update Switch Recomp. On a fresh checkout this prepares pinned open-source runtime dependencies and creates a separate per-title build from your own game data. CMake 3.31+, Ninja and the development packages listed in Nemo's README are required. Games, keys and precompiled retail game code are not included. An existing Nemo executable/source can still be selected in Switch settings. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
 
 ## Project Goals
 

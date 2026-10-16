@@ -1,0 +1,13 @@
+{
+  "id": "violet-native-mouse",
+  "name": "Native Mouse Look (experimental)",
+  "description": "Violet native-angle mouse bridge. F8 captures/toggles; Esc releases. House camera stays fixed; outdoor visuals remain unverified. Requires updated Nemo.",
+  "titles": ["01008F6008C5E000"],
+  "platforms": ["desktop"],
+  "available": true,
+  "environment": {
+    "NEMO_VIOLET_CAMERA_PROBE": "1",
+    "NEMO_VIOLET_CAMERA_PROBE_SET": "native-mouse",
+    "NEMO_VIOLET_MOUSE_REASON3_TEST": "0"
+  }
+}

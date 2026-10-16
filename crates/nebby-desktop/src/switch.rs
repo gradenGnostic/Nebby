@@ -6,16 +6,47 @@ use std::{collections::BTreeMap,fs::{self,File},io::{Read,Seek,SeekFrom,Write},p
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String }
+pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(default)]
+pub struct MouseLookSettings { pub enabled:bool, pub sensitivity:f64, pub invert_y:bool }
+impl Default for MouseLookSettings {
+    fn default()->Self{Self{enabled:false,sensitivity:0.0025,invert_y:false}}
+}
+impl MouseLookSettings {
+    pub fn apply(&self,title_id:&str,plan:&mut CommandPlan)->Result<(),String>{
+        // Explicitly clear inherited probes and diagnostics, including on other
+        // titles. Never enable the indoor reason-3 bypass in normal gameplay.
+        for key in ["NEMO_VIOLET_CAMERA_PROBE","NEMO_VIOLET_CAMERA_PROBE_SET","NEMO_VIOLET_CAMERA_PROBE_MEMORY","NEMO_VIOLET_MOUSE_REASON3_TEST","NEMO_MOUSE_RADIANS_PER_COUNT","NEMO_MOUSE_INVERT_Y"] {
+            plan.environment.remove(key);
+            plan.unset_environment.push(key.into());
+        }
+        if !self.enabled||title_id!="01008F6008C5E000"{return Ok(());}
+        if !self.sensitivity.is_finite()||self.sensitivity<=0.0{return Err("Mouse sensitivity must be positive and finite".into());}
+        plan.environment.extend(BTreeMap::from([
+            ("NEMO_VIOLET_CAMERA_PROBE".into(),"1".into()),
+            ("NEMO_VIOLET_CAMERA_PROBE_SET".into(),"native-mouse".into()),
+            ("NEMO_VIOLET_MOUSE_REASON3_TEST".into(),"0".into()),
+            ("NEMO_MOUSE_RADIANS_PER_COUNT".into(),self.sensitivity.to_string()),
+            ("NEMO_MOUSE_INVERT_Y".into(),if self.invert_y{"1"}else{"0"}.into()),
+        ]));
+        Ok(())
+    }
+}
 impl Default for Settings {
     fn default()->Self {
         let root=crate::app_root();
         let candidates=[root.join("runtimes/nemo/nemo"),root.join("../Nemo/build/horizon-core/bin/nemo")];
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
-        let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|root.join("../Nemo").canonicalize().ok().filter(|p|p.join("nemo/runtime/horizon/compose.cmake").is_file()).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
+        let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
-        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new()}
+        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default()}
     }
+}
+fn find_source(root:&Path)->Option<PathBuf>{
+    [root.join("runtimes/nemo/source"),root.join("../Nemo")].into_iter()
+        .filter(|path|path.join("nemo/runtime/horizon/compose.cmake").is_file())
+        .find_map(|path|path.canonicalize().ok())
 }
 fn read(file:&mut File,offset:u64,size:usize)->Result<Vec<u8>,String>{
     if offset.checked_add(size as u64).is_none_or(|end|end>file.metadata().map(|m|m.len()).unwrap_or(0)){return Err("Truncated Switch metadata".into());}
@@ -131,17 +162,26 @@ pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<
     let cached_matches=fs::read_to_string(cached.join("code.sha256")).is_ok_and(|s|s.trim()==game.code_sha256);
     let runtime=if cached_matches{cached.join("runtime/bin/nemo")}else{PathBuf::from(&settings.runtime)};
     let executable=runtime.canonicalize().map_err(|_|"Select a built Nemo executable in Switch settings or Build Recomp")?;
-    Ok(CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()})
+    let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
+    settings.mouse_look.apply(&checked.title_id,&mut plan)?;
+    Ok(plan)
 }
 /// Dedicated per-title builds: never replace Nemo's known-good executable.
 pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
     ensure_single_instance()?;
-    let game=inspect_directory(input)?;let source=source.canonicalize().map_err(|_|"Select a prepared Nemo source checkout")?;
-    let tool=source.join("build/nemo-recomp");
-    if !tool.is_file(){return Err("Build Nemo's nemo-recomp tool first; see its README".into());}
+    let game=inspect_directory(input)?;
+    let root=crate::app_root();
+    let source=if source.join("nemo/runtime/horizon/compose.cmake").is_file(){source.canonicalize().map_err(|e|e.to_string())?}
+        else{find_source(&root).ok_or("Nemo source missing: run git submodule update --init --recursive in Nebby")?};
+    let tool=[source.join("build/nemo-recomp"),root.join("tools/nemo/nemo-recomp")].into_iter().find(|path|path.is_file())
+        .ok_or("Nemo recompiler missing; build the nemo-recomp target in the bundled source checkout")?;
     let cache=storage.join("builds/nemo").join(&game.title_id);fs::create_dir_all(&cache).map_err(|e|e.to_string())?;
     let generated=cache.join(format!("generated-{}",&game.code_sha256[..16]));
     fn run(cmd:&mut Command)->Result<(),String>{let status=cmd.status().map_err(|e|e.to_string())?;if status.success(){Ok(())}else{Err(format!("Nemo build step failed ({status}); view build log"))}}
+    if !source.join("external/suyu/src/core/CMakeLists.txt").is_file()||!source.join("external/dynarmic/CMakeLists.txt").is_file(){
+        if source.join("external/suyu").exists()||source.join("external/dynarmic").exists(){return Err("Incomplete Nemo donor checkout preserved; see Nemo source preparation instructions".into());}
+        run(Command::new("bash").arg(source.join("scripts/prepare-preview-sources.sh")).current_dir(&source))?;
+    }
     if !["main","rtld","sdk"].iter().all(|m|generated.join(m).join("CMakeLists.txt").is_file()){run(Command::new(tool).args(["build-exefs"]).arg(Path::new(&game.content_path).join("exefs")).arg(&generated))?;}
     let cmake=source.join("external/deps/cmake/cmake/data/bin/cmake");let cmake=if cmake.is_file(){cmake}else{PathBuf::from("cmake")};
     let mut configure=Command::new(&cmake);
@@ -156,6 +196,18 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn bundled_nemo_source_preferred_and_sibling_supported(){
+        let base=std::env::temp_dir().join(format!("nebby-nemo-source-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root=base.join("Nebby");fs::create_dir_all(&root).unwrap();
+        assert!(find_source(&root).is_none());
+        let sibling=base.join("Nemo");let marker=Path::new("nemo/runtime/horizon/compose.cmake");
+        fs::create_dir_all(sibling.join(marker).parent().unwrap()).unwrap();fs::write(sibling.join(marker),"").unwrap();
+        assert_eq!(find_source(&root),Some(sibling.canonicalize().unwrap()));
+        let bundled=root.join("runtimes/nemo/source");
+        fs::create_dir_all(bundled.join(marker).parent().unwrap()).unwrap();fs::write(bundled.join(marker),"").unwrap();
+        assert_eq!(find_source(&root),Some(bundled.canonicalize().unwrap()));
+        fs::remove_dir_all(base).unwrap();
+    }
     #[test]fn rejects_path_traversal(){for name in ["../main","/main","a\\b",".","..","C:main"]{assert!(!safe_name(name));}assert!(safe_name("main.npdm"));}
     #[test]fn missing_content_rejected(){assert!(inspect_directory(Path::new("/missing/switch-title")).is_err());}
     fn fixture()->PathBuf{
@@ -199,6 +251,32 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
         fs::write(root.join("exefs/sdk"),b"NSO0modified").unwrap();assert!(launch_plan(&game,&settings,&root).is_err());fs::remove_dir_all(root).unwrap();
     }
     #[test]fn settings_roundtrip(){let settings=Settings::default();let bytes=serde_json::to_vec(&settings).unwrap();let restored:Settings=serde_json::from_slice(&bytes).unwrap();assert_eq!(settings.extractor,restored.extractor);}
+    #[test]fn native_mouse_mod_launch_and_persistence(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};
+        settings.mouse_look=MouseLookSettings{enabled:true,sensitivity:0.004,invert_y:true};
+        let saved=serde_json::to_vec(&settings).unwrap();let restored:Settings=serde_json::from_slice(&saved).unwrap();
+        let plan=launch_plan(&game,&restored,&root).unwrap();
+        assert_eq!(plan.environment["NEMO_VIOLET_CAMERA_PROBE_SET"],"native-mouse");
+        assert_eq!(plan.environment["NEMO_MOUSE_RADIANS_PER_COUNT"],"0.004");
+        assert_eq!(plan.environment["NEMO_MOUSE_INVERT_Y"],"1");
+        assert_eq!(plan.environment["NEMO_VIOLET_MOUSE_REASON3_TEST"],"0");
+        settings.mouse_look.enabled=false;
+        let off=launch_plan(&game,&settings,&root).unwrap();
+        assert!(!off.environment.contains_key("NEMO_VIOLET_CAMERA_PROBE"));
+        assert!(off.unset_environment.contains(&"NEMO_VIOLET_CAMERA_PROBE".into()));
+        let legacy:Settings=serde_json::from_str("{}").unwrap();assert!(!legacy.mouse_look.enabled);
+        let mut other=off.clone();restored.mouse_look.apply("0100000000000000",&mut other).unwrap();
+        assert!(!other.environment.contains_key("NEMO_VIOLET_CAMERA_PROBE"));
+        let mut enabled=plan.clone();restored.mouse_look.apply("0100000000000000",&mut enabled).unwrap();
+        assert!(!enabled.environment.contains_key("NEMO_VIOLET_CAMERA_PROBE"));
+        let manifest:nebby_core::ModDescriptor=serde_json::from_str(include_str!("../../../mods/violet-native-mouse/mod.json")).unwrap();
+        assert_eq!(manifest.titles,vec![game.title_id.clone()]);
+        assert_eq!(manifest.environment["NEMO_VIOLET_MOUSE_REASON3_TEST"],"0");
+        settings.mouse_look.enabled=true;settings.mouse_look.sensitivity=f64::NAN;
+        assert!(launch_plan(&game,&settings,&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     #[ignore="requires user-owned Switch dump"]
     fn local_violet_identity(){let root=std::env::var("NEBBY_SWITCH_INPUT").unwrap();let game=inspect_directory(Path::new(&root)).unwrap();assert_eq!(game.title_id,"01008F6008C5E000");assert_eq!(game.code_sha256.len(),64);}

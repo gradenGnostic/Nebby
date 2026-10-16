@@ -1,0 +1,3 @@
+[submodule "nemo"]
+	path = runtimes/nemo/source
+	url = ../Nemo.git
