@@ -9,6 +9,8 @@ unsafe extern "C"{fn dlopen(path:*const c_char,flags:i32)->*mut c_void;fn dlsym(
 pub struct PicaFrontend {
     library:*mut c_void,submit:Submit,transfer:Transfer,fill:unsafe extern "C" fn(u32,u32,u32,u32),
     pub command_lists:u64,
+    save_state:Option<unsafe extern "C" fn()->bool>,
+    restore_state:Option<unsafe extern "C" fn()->bool>,
 }
 unsafe extern "C" fn read(context:*mut c_void,address:u32,output:*mut u8,size:usize)->bool{
     if context.is_null()||output.is_null()||size>64<<20{return false;}
@@ -24,7 +26,11 @@ impl PicaFrontend {
         let transfer=unsafe{dlsym(library,c"moon_triaevum_display_transfer".as_ptr())};
         let fill=unsafe{dlsym(library,c"moon_triaevum_memory_fill".as_ptr())};
         if [submit,transfer,fill].iter().any(|symbol|symbol.is_null()){unsafe{dlclose(library);}return Err("native PICA frontend ABI missing".into());}
-        Ok(Self{library,submit:unsafe{std::mem::transmute(submit)},transfer:unsafe{std::mem::transmute(transfer)},fill:unsafe{std::mem::transmute(fill)},command_lists:0})
+        let save=unsafe{dlsym(library,c"pokemon3ds_pica_save_vram".as_ptr())};
+        let restore=unsafe{dlsym(library,c"pokemon3ds_pica_restore_vram".as_ptr())};
+        Ok(Self{library,submit:unsafe{std::mem::transmute(submit)},transfer:unsafe{std::mem::transmute(transfer)},fill:unsafe{std::mem::transmute(fill)},command_lists:0,
+            save_state:if save.is_null(){None}else{Some(unsafe{std::mem::transmute(save)})},
+            restore_state:if restore.is_null(){None}else{Some(unsafe{std::mem::transmute(restore)})}})
     }
     pub fn submit(&mut self,address:u32,size:u32,memory:&mut AddressSpace)->Result<u64,String>{
         if size==0||size%4!=0||size>1<<20{return Err("invalid native PICA command list size".into());}
@@ -38,5 +44,7 @@ impl PicaFrontend {
         unsafe{(self.transfer)(input,output,input_size,output_size,flags,(memory as *mut AddressSpace).cast(),read)}
     }
     pub fn memory_fill(&mut self,start:u32,end:u32,value:u32,width:u32){unsafe{(self.fill)(start,end,value,width);}}
+    pub fn save_vram_state(&mut self)->bool{self.save_state.is_some_and(|f|unsafe{f()})}
+    pub fn restore_vram_state(&mut self)->bool{self.restore_state.is_some_and(|f|unsafe{f()})}
 }
 impl Drop for PicaFrontend{fn drop(&mut self){unsafe{dlclose(self.library);}}}

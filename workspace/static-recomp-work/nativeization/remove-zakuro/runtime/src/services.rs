@@ -7,14 +7,19 @@ pub mod filesystem;
 pub mod fs_ipc;
 pub mod directory;
 pub mod objects;
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]pub enum ServiceKind{Directory,BackgroundStorage,Apt,Gsp,Hid,Filesystem,Config,Ndm,Dsp,Loader,Y2r,Friends,Ssl,Uds}
+pub mod shared_font;
+mod font_glyphs;
+pub mod ptm;
+pub mod system_archives;
+mod romfs_build;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]pub enum ServiceKind{Directory,BackgroundStorage,Apt,Gsp,Hid,Filesystem,Config,Ndm,Dsp,Loader,Y2r,Friends,Ssl,Uds,Ptm}
 pub fn service_kind(name:&str)->Option<ServiceKind>{Some(match name{
     "srv:"|"srv:pm"=>ServiceKind::Directory,"boss:U"=>ServiceKind::BackgroundStorage,
     "APT:U"|"APT:A"|"APT:S"=>ServiceKind::Apt,"gsp::Gpu"=>ServiceKind::Gsp,
     "hid:USER"|"hid:SPVR"=>ServiceKind::Hid,"fs:USER"|"FSFile"|"FSDirectory"=>ServiceKind::Filesystem,
     "cfg:u"|"cfg:s"|"cfg:i"=>ServiceKind::Config,"ndm:u"=>ServiceKind::Ndm,"dsp::DSP"=>ServiceKind::Dsp,
     "ldr:ro"=>ServiceKind::Loader,"y2r:u"=>ServiceKind::Y2r,"frd:u"=>ServiceKind::Friends,
-    "ssl:C"=>ServiceKind::Ssl,"nwm::UDS"=>ServiceKind::Uds,_=>return None,
+    "ssl:C"=>ServiceKind::Ssl,"nwm::UDS"=>ServiceKind::Uds,"ptm:u"=>ServiceKind::Ptm,_=>return None,
 })}
 #[derive(Default)]
 pub struct BackgroundStorage {

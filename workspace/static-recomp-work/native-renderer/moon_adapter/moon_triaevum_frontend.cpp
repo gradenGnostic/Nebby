@@ -64,6 +64,10 @@ struct MoonRuntime {
     MoonDetachedScreens detachedScreens;
     uint32_t detachedBottomAddress=0,detachedBottomFlags=0;
     bool backendReady = false;
+    std::vector<Fast::GfxNativePicaRenderTargetColorSnapshot> savedColorTargets;
+    std::vector<Fast::GfxNativePicaTextureCacheEntrySnapshot> savedTextures;
+    Fast::GfxNativePicaPresentationStateSnapshot savedPresentation;
+    bool vramSaved = false;
     bool frameStarted = false;
     bool framePresented = false;
     float sceneProjectionAspect=0.f;
@@ -165,8 +169,10 @@ struct MoonRuntime {
             const auto result=settingsRuntime.Apply(settings,false);
             if(!result.Accepted())throw std::runtime_error("Native window resolution rejected");
         }
-        nativeWindow->Init("Pokémon Moon", "Vulkan", false,width,height,50,50);
-        SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),"Pokémon Moon");
+        const char* windowTitle=std::getenv("POKEMON3DS_WINDOW_TITLE");
+        if(!windowTitle||!*windowTitle)windowTitle="Pokémon Moon";
+        nativeWindow->Init(windowTitle, "Vulkan", false,width,height,50,50);
+        SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),windowTitle);
         MoonSingleScreen::Attach(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()));
         detachedScreens.Open();
         nativeBackend = std::make_unique<Fast::GfxRenderingAPIVulkan>(nativeWindow.get());
@@ -194,6 +200,58 @@ extern "C" void moon_triaevum_observe_scene_projection(float aspect) noexcept {
 }
 extern "C" uint32_t pokemon3ds_host_window_running() noexcept {
     return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
+}
+// Applets preserve real GPU-resident targets/textures, not a reference frame.
+static void FinishFrameForVramSnapshot() {
+    if (!runtime.frameStarted) return;
+    runtime.nativeBackend->EndFrame();
+    runtime.nativeBackend->FinishRender();
+    ++runtime.framesCompleted;
+    if (runtime.framePresented) ++runtime.framesPresented;
+    runtime.frameStarted = false;
+    runtime.framePresented = false;
+}
+extern "C" bool pokemon3ds_pica_save_vram() noexcept {
+    try {
+        std::lock_guard guard(mutex);
+        if (!runtime.backendReady || !runtime.nativeBackend) return false;
+        FinishFrameForVramSnapshot();
+        std::string error;
+        std::vector<Fast::GfxNativePicaRenderTargetColorSnapshot> colors;
+        std::vector<Fast::GfxNativePicaTextureCacheEntrySnapshot> textures;
+        Fast::GfxNativePicaPresentationStateSnapshot presentation;
+        if (!runtime.nativeBackend->CapturePicaColorTargets(colors, &error) ||
+            !runtime.nativeBackend->CapturePicaTextureCache(textures, &error) ||
+            !runtime.nativeBackend->CapturePicaPresentationState(presentation, &error)) {
+            std::fprintf(stderr, "NATIVE_VRAM_CAPTURE_REJECTED %s\n", error.c_str());
+            return false;
+        }
+        runtime.savedColorTargets = std::move(colors);
+        runtime.savedTextures = std::move(textures);
+        runtime.savedPresentation = std::move(presentation);
+        runtime.vramSaved = true;
+        std::fprintf(stderr, "NATIVE_VRAM_CAPTURE targets=%zu textures=%zu\n",
+            runtime.savedColorTargets.size(), runtime.savedTextures.size());
+        return true;
+    } catch (...) { return false; }
+}
+extern "C" bool pokemon3ds_pica_restore_vram() noexcept {
+    try {
+        std::lock_guard guard(mutex);
+        if (!runtime.vramSaved) return true;
+        if (!runtime.backendReady || !runtime.nativeBackend) return false;
+        FinishFrameForVramSnapshot();
+        std::string error;
+        if (!runtime.nativeBackend->ResetPicaState(&error) ||
+            !runtime.nativeBackend->RestorePicaColorTargets(runtime.savedColorTargets, &error) ||
+            !runtime.nativeBackend->RestorePicaTextureCache(runtime.savedTextures, &error) ||
+            !runtime.nativeBackend->RestorePicaPresentationState(runtime.savedPresentation, &error)) {
+            std::fprintf(stderr, "NATIVE_VRAM_RESTORE_REJECTED %s\n", error.c_str());
+            return false;
+        }
+        std::fprintf(stderr, "NATIVE_VRAM_RESTORE complete\n");
+        return true;
+    } catch (...) { return false; }
 }
 // Host-owned teardown runs before cross-library static logger destruction.
 extern "C" uint32_t pokemon3ds_host_shutdown() noexcept {

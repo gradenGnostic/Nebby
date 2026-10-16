@@ -1,5 +1,17 @@
 [
   {
+    "component": "alpha-native-runtime-fixes",
+    "commit": "47f224ed4eea83a20089bac97501cd4e0a29b783",
+    "tracked_local_changes": true,
+    "scope": "Selected verified generic runtime/service fixes integrated into the existing export; Moon-specific presentation work retained"
+  },
+  {
+    "component": "alpha-ctr-service-fixes",
+    "commit": "9b7a71598fde8691c4988bfdd4e5ef38ffc0c4a4",
+    "tracked_local_changes": true,
+    "scope": "Selected title-neutral APT/GSP/CFG service implementations; not a wholesale renderer replacement"
+  },
+  {
     "component": "native-runtime",
     "commit": "41539af568613070bea55016175fe5534181baad",
     "tracked_local_changes": true,

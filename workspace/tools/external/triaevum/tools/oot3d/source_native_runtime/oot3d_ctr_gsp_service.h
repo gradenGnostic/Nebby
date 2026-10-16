@@ -32,6 +32,8 @@ class CtrGpuBackend {
     virtual bool SetFramebuffer(const CtrGspFramebuffer& framebuffer) = 0;
     virtual void SetLcdForceBlack(bool forceBlack) = 0;
     virtual std::vector<std::uint8_t> TakeInterrupts() { return {}; }
+    virtual bool SaveVramState() { return false; }
+    virtual bool RestoreVramState() { return false; }
 };
 
 class CtrGspService final : public CtrIpcSession {
@@ -41,6 +43,7 @@ class CtrGspService final : public CtrIpcSession {
     CtrResult Dispatch(std::span<std::uint32_t> commandBuffer) override;
     std::shared_ptr<CtrKernelObject> SharedMemory() const;
     bool OnVBlank();
+    bool HasGpuRight() const { return mGpuRightAcquired; }
 
   private:
     bool DispatchRegisterWrite(std::span<std::uint32_t> commandBuffer,
@@ -55,6 +58,13 @@ class CtrGspService final : public CtrIpcSession {
     std::shared_ptr<CtrKernelObject> mInterruptEvent;
     std::uint32_t mPriority = 0;
     std::uint32_t mPriorityWithRights = 0;
+    std::array<CtrGspFramebuffer, 2> mFramebuffers{};
+    std::array<CtrGspFramebuffer, 2> mSavedFramebuffers{};
+    bool mVramSaved = false;
+    bool mForceBlack = false;
+    bool mSavedForceBlack = false;
+    // One native title/process owns this service; library applets borrow it.
+    bool mGpuRightAcquired = false;
 };
 
 } // namespace Oot3dSourceRuntime

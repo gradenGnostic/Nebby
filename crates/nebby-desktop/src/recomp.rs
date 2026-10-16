@@ -54,7 +54,7 @@ fn sdk_source_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String>
         let kind = entry.file_type().map_err(|e|e.to_string())?;
         if kind.is_symlink() { continue; }
         if kind.is_dir() { sdk_source_files(&entry.path(), files)?; }
-        else if name == "CMakeLists.txt" || matches!(entry.path().extension().and_then(|s|s.to_str()), Some("c" | "cpp" | "cc" | "h" | "hpp" | "cmake" | "glsl" | "vert" | "frag")) {
+        else if matches!(name.as_ref(),"CMakeLists.txt"|"Cargo.toml"|"Cargo.lock") || matches!(entry.path().extension().and_then(|s|s.to_str()), Some("rs" | "c" | "cpp" | "cc" | "h" | "hpp" | "cmake" | "glsl" | "vert" | "frag")) {
             files.push(entry.path());
         }
     }
@@ -73,11 +73,11 @@ fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
     if !status.success(){return Err(format!("{} failed ({status}); view build log",program.display()));}
     Ok(())
 }
-fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
+fn build_renderer_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), String> {
     let source = workspace.join("static-recomp-work/native-renderer/runtime-project");
     if !source.join("CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native renderer SDK");
-    let build = std::env::var_os("NEBBY_RENDERER_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join("static-recomp-work/native-renderer/build-sdk"));
+    let build = std::env::var_os("NEBBY_RENDERER_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join(if title.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build"}else{"static-recomp-work/native-renderer/build-sdk"}));
     run(Path::new("cmake"), &[
         "-S".into(), source.to_string_lossy().into_owned(),
         "-B".into(), build.to_string_lossy().into_owned(),
@@ -91,7 +91,7 @@ fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
         "--target".into(), "moon_triaevum_frontend_native".into(),
         "--parallel".into(), "2".into(),
     ], workspace)?;
-    let destination = workspace.join("static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so");
+    let destination = workspace.join(nebby_core::native_renderer_library(title));
     let compiled = build.join("libmoon_triaevum_frontend_native.so");
     if !compiled.is_file() { return Err("Native renderer SDK output missing".into()); }
     std::fs::create_dir_all(destination.parent().ok_or("Renderer output directory missing")?).map_err(|e|e.to_string())?;
@@ -103,20 +103,21 @@ fn build_renderer_sdk(workspace: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn build_service_sdk(workspace: &Path) -> Result<(), String> {
+fn build_service_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), String> {
     // Packaged SDKs are source-built. Existing development baselines remain intact.
     if !workspace.join("static-recomp-work/native-renderer/runtime-project/CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native CTR service SDK");
     let source = workspace.join("static-recomp-work/nativeization/stage1-gsp");
-    let build = std::env::var_os("NEBBY_SERVICE_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||source.join("build-sdk"));
+    let build = std::env::var_os("NEBBY_SERVICE_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/services-build")}else{source.join("build-sdk")});
     let headers = workspace.join("static-recomp-work/native-renderer/deps/usr/include");
-    let mut args = vec!["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_BUILD_RPATH=$ORIGIN/../../../../../lib".into()];
-    args.extend(["-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../../lib".into(), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()]);
+    let rpath=if title.id=="000400000011C500"{"$ORIGIN/../../../../lib"}else{"$ORIGIN/../../../../../lib"};
+    let mut args = vec!["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(),format!("-DCMAKE_BUILD_RPATH={rpath}")];
+    args.extend([format!("-DCMAKE_INSTALL_RPATH={rpath}"), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()]);
     if headers.join("nlohmann/json.hpp").is_file() { args.push(format!("-DCTR_JSON_INCLUDE_DIR={}", headers.display())); }
     run(Path::new("cmake"), &args, workspace)?;
     run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_gsp".into(), "--parallel".into(), "2".into()], workspace)?;
     let compiled = build.join("libctr_native_gsp.so");
-    let destination = source.join("build/libctr_native_gsp.so");
+    let destination = workspace.join(nebby_core::native_service_library(title));
     if !compiled.is_file() { return Err("Native service SDK output missing".into()); }
     std::fs::create_dir_all(destination.parent().ok_or("Service output directory missing")?).map_err(|e|e.to_string())?;
     if !destination.is_file() || file_hash(&compiled)? != file_hash(&destination)? {
@@ -126,15 +127,15 @@ fn build_service_sdk(workspace: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn build_filesystem_sdk(workspace: &Path) -> Result<(), String> {
+fn build_filesystem_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), String> {
     if !workspace.join("static-recomp-work/native-renderer/runtime-project/CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native filesystem SDK");
     let source = workspace.join("static-recomp-work/native-filesystem");
-    let build = source.join("build-sdk");
+    let build = if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/filesystem-build")}else{source.join("build-sdk")};
     run(Path::new("cmake"), &["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../lib".into(), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()], workspace)?;
     run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_filesystem".into(), "--parallel".into(), "2".into()], workspace)?;
     let compiled = build.join("libctr_native_filesystem.so");
-    let destination = source.join("build-bridge/libctr_native_filesystem.so");
+    let destination = workspace.join(nebby_core::native_filesystem_library(title));
     if !compiled.is_file() { return Err("Native filesystem SDK output missing".into()); }
     std::fs::create_dir_all(destination.parent().ok_or("Filesystem output directory missing")?).map_err(|e|e.to_string())?;
     if !destination.is_file() || file_hash(&compiled)? != file_hash(&destination)? {
@@ -161,6 +162,8 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     }else{println!("STAGE Analysis cache current");}
     // Retail-address overrides belong to Moon, never to another title.
     let moon=game.title_id=="0004000000175E00";
+    let native_title:nebby_core::Title=serde_json::from_slice(&std::fs::read(crate::app_root().join("titles").join(if moon{"moon.json"}else{"alpha-sapphire.json"})).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if native_title.id!=game.title_id{return Err("Native title manifest does not match imported game".into());}
     let overrides=moon.then(||workspace.join("static-recomp-work/native-input/overrides"));
     let override_identity=match &overrides{Some(path)=>override_hash(path)?,None=>"no-title-overrides-v1".into()};
     let generation_identity=format!("{identity}:{override_identity}");
@@ -179,9 +182,9 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         stamp_archive(&generated,&generation_identity)?;
     }else{println!("STAGE Recomp cache current (game, tool, overrides and archive verified)");}
     if !manifest.is_file(){return Err("Native runtime build project missing".into());}
-    build_service_sdk(workspace)?;
-    build_filesystem_sdk(workspace)?;
-    build_renderer_sdk(workspace)?;
+    build_service_sdk(workspace,&native_title)?;
+    build_filesystem_sdk(workspace,&native_title)?;
+    build_renderer_sdk(workspace,&native_title)?;
     println!("STAGE Building native runtime");
     let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
         .env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
@@ -190,12 +193,13 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     if !status.success(){return Err("Native build failed; view build log".into());}
     println!("STAGE Finalizing");
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
+    if let Some(profile)=&native_title.native_profile{artifacts.push(workspace.join(profile));}
     if let Some(path)=&overrides{artifacts.extend(override_files(path)?);}
     if moon{sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;}
-    for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
+    for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/nativeization/remove-zakuro/runtime", "static-recomp-work/nativeization/remove-zakuro/moon-native", "static-recomp-work/alpha-sapphire/native", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }
-    for relative in ["static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"]{
+    for relative in [nebby_core::native_service_library(&native_title),nebby_core::native_filesystem_library(&native_title),nebby_core::native_renderer_library(&native_title)]{
         let path=workspace.join(relative);if path.is_file(){artifacts.push(path);}
     }
     let record=BuildRecord{identity,artifacts:artifacts.into_iter().map(ArtifactSnapshot::capture).collect::<Result<_,_>>()?};
@@ -222,9 +226,13 @@ mod tests {
         let root=std::env::temp_dir().join(format!("nebby-sdk-snapshot-{}",std::process::id()));
         std::fs::create_dir_all(root.join("build-cache")).unwrap();
         std::fs::write(root.join("bridge.cpp"), b"source").unwrap();
+        std::fs::write(root.join("service.rs"), b"pub fn native() {}").unwrap();
+        std::fs::write(root.join("Cargo.toml"), b"[package]").unwrap();
         std::fs::write(root.join("build-cache/output.cpp"), b"generated").unwrap();
         let mut files=Vec::new();super::sdk_source_files(&root,&mut files).unwrap();
         assert!(files.contains(&root.join("bridge.cpp")));
+        assert!(files.contains(&root.join("service.rs")));
+        assert!(files.contains(&root.join("Cargo.toml")));
         assert!(!files.contains(&root.join("build-cache/output.cpp")));
         let snapshot=super::ArtifactSnapshot::capture(root.join("bridge.cpp")).unwrap();
         std::fs::write(root.join("bridge.cpp"),b"changed source").unwrap();

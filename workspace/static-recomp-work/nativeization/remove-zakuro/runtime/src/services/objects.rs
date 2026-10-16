@@ -7,15 +7,19 @@ pub struct ServiceObjects {
     pub router:ServiceRouter,
     mirrors:HashMap<u32,ObjectId>,
     y2r_event:Option<ObjectId>,
+    apt_parameter:Option<ObjectId>,
 }
 impl ServiceObjects {
-    pub fn new(router:ServiceRouter)->Self{Self{router,mirrors:HashMap::new(),y2r_event:None}}
+    pub fn new(router:ServiceRouter)->Self{Self{router,mirrors:HashMap::new(),y2r_event:None,apt_parameter:None}}
     pub fn dispatch<C:ExecutionContext,R,M:ServiceMemory>(&mut self,service:u32,words:&mut[u32;64],memory:&mut M,static_table:u32,kernel:&mut NativeScheduler<C,R>)->Result<(),String>{
         let command=(words[0]>>16)as u16;
+        let request_header=crate::ipc::message::Header(words[0]);
+        let request_words=(1+request_header.normal_params()+request_header.translate_params()).min(64)as usize;
+        let request=*words;
         let result=self.router.dispatch(service,words,memory,static_table);
-        if result<0{return Err(format!("native service {service} rejected command {command:04x}: {result}"));}
+        if result<0{return Err(format!("native service {service} rejected command {command:04x}: {result}; request={:08x?}",&request[..request_words]));}
         if service==2||service==3 {
-            let slots:&[usize]=match(service,command){(2,1)=>&[5],(2,2)=>&[3,4],(3,15)=>&[3],_=>&[]};
+            let slots:&[usize]=match(service,command){(2,1)=>&[5],(2,2)=>&[3,4],(2,13|14) if words[1]==0&&words[6]!=0=>&[6],(3,15)=>&[3],_=>&[]};
             for &slot in slots {
                 let native=words[slot];let identity=self.router.object_identity(native)?;
                 let object=if let Some(&object)=self.mirrors.get(&identity){object}else{
@@ -23,14 +27,17 @@ impl ServiceObjects {
                     let object=match metadata[0]{
                         0=>{let(object,handle)=kernel.create_event(ResetType::OneShot,"native service event");if metadata[1]>0{kernel.signal_event(object);}kernel.objects.add_ref(object);kernel.handles.close(&mut kernel.objects,handle);object},
                         1=>{let object=kernel.objects.insert(KObject::Mutex(Mutex::new("native service lock")));kernel.objects.add_ref(object);object},
+                        3=>{let size=metadata[2];if size==0||size>0x600000||size&0xfff!=0{return Err("invalid native applet shared-memory size".into());}let paddr=memory.allocate_shared(size).ok_or("native applet backing allocation failed")?;let object=kernel.objects.insert(KObject::SharedMemory(crate::kernel::SharedMemory{name:"native applet capture".into(),address:0,size,paddr,mapped_at:None}));kernel.objects.add_ref(object);object},
                         kind=>return Err(format!("unsupported native service object kind {kind}")),
                     };
                     self.mirrors.insert(identity,object);object
                 };
                 words[slot]=kernel.handles.create(&mut kernel.objects,object,"native service object");
                 if service==3{self.y2r_event=Some(object);}
+                if service==2&&command==2&&slot==4{self.apt_parameter=Some(object);}
             }
         }
+        if service==2&&matches!(command,12|30)&&words[1]==0{if let Some(object)=self.apt_parameter{kernel.signal_event(object);}}
         if service==3&&words[1]==0 {
             if let Some(object)=self.y2r_event{
                 match command{0x26=>kernel.signal_event(object),0x2b=>kernel.clear_event(object),_=>{}}

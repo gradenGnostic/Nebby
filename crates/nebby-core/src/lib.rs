@@ -119,6 +119,18 @@ pub fn join(root: &str, relative: &str) -> String {
         relative.trim_start_matches('/')
     )
 }
+pub fn native_renderer_library(t:&Title)->&'static str{
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/libalpha_shared_pica.so"}
+    else{"static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"}
+}
+pub fn native_service_library(t:&Title)->&'static str{
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/libctr_native_gsp.so"}
+    else{"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so"}
+}
+pub fn native_filesystem_library(t:&Title)->&'static str{
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/libctr_native_filesystem.so"}
+    else{"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"}
+}
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
     if c.version != 1 {
         return Err("Unsupported config version".into());
@@ -155,14 +167,14 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
             "POKEMOON_NATIVE_FS_LIB".into(),
             join(
                 &c.workspace,
-                "static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so",
+                native_filesystem_library(t),
             ),
         ),
         (
             "POKEMOON_TRIAEVUM_FRONTEND_LIB".into(),
             join(
                 &c.workspace,
-                "static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so",
+                native_renderer_library(t),
             ),
         ),
         ("ZAKURO_HID_GAMEPLAY_BYPASS".into(), "1".into()),
@@ -228,10 +240,13 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,4).to_string());
     env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
     env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
+    // Leave Moon's known-good adapter override alone. Alpha uses production
+    // device capability selection rather than forcing the first adapter.
+    if t.id=="000400000011C500"{env.remove("OOT3D_GRAPHICS_VULKAN_ADAPTER");}
     let arguments=if let Some(profile)=&t.native_profile{
         env.insert("POKEMON3DS_WINDOW_TITLE".into(),t.name.clone());
         if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Native runtime requires native renderer and filesystem".into());}
-        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")]
+        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,native_service_library(t))]
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
         unset_environment,
@@ -301,6 +316,12 @@ mod tests {
         assert!(plan.executable.ends_with("/oras-native"));
         assert!(plan.arguments[1].ends_with("/alpha-sapphire/profile.json"));
         assert_eq!(plan.environment["POKEMON3DS_WINDOW_TITLE"],"Pokémon Alpha Sapphire");
+        assert!(plan.environment["POKEMOON_TRIAEVUM_FRONTEND_LIB"].contains("/alpha-sapphire/renderer-build/"));
+        assert!(plan.arguments[2].contains("/alpha-sapphire/services-build/"));
+        assert!(!plan.environment.contains_key("OOT3D_GRAPHICS_VULKAN_ADAPTER"));
+        assert_ne!(native_renderer_library(&t),native_renderer_library(&title()));
+        assert_ne!(native_service_library(&t),native_service_library(&title()));
+        assert_ne!(native_filesystem_library(&t),native_filesystem_library(&title()));
         assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
     }
     #[test]
