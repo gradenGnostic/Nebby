@@ -38,10 +38,15 @@ impl Default for Settings {
         let root=crate::app_root();
         let candidates=[root.join("runtimes/nemo/nemo"),root.join("../Nemo/build/horizon-core/bin/nemo")];
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
-        let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|root.join("../Nemo").canonicalize().ok().filter(|p|p.join("nemo/runtime/horizon/compose.cmake").is_file()).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
+        let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
         Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default()}
     }
+}
+fn find_source(root:&Path)->Option<PathBuf>{
+    [root.join("runtimes/nemo/source"),root.join("../Nemo")].into_iter()
+        .filter(|path|path.join("nemo/runtime/horizon/compose.cmake").is_file())
+        .find_map(|path|path.canonicalize().ok())
 }
 fn read(file:&mut File,offset:u64,size:usize)->Result<Vec<u8>,String>{
     if offset.checked_add(size as u64).is_none_or(|end|end>file.metadata().map(|m|m.len()).unwrap_or(0)){return Err("Truncated Switch metadata".into());}
@@ -164,12 +169,19 @@ pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<
 /// Dedicated per-title builds: never replace Nemo's known-good executable.
 pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
     ensure_single_instance()?;
-    let game=inspect_directory(input)?;let source=source.canonicalize().map_err(|_|"Select a prepared Nemo source checkout")?;
-    let tool=source.join("build/nemo-recomp");
-    if !tool.is_file(){return Err("Build Nemo's nemo-recomp tool first; see its README".into());}
+    let game=inspect_directory(input)?;
+    let root=crate::app_root();
+    let source=if source.join("nemo/runtime/horizon/compose.cmake").is_file(){source.canonicalize().map_err(|e|e.to_string())?}
+        else{find_source(&root).ok_or("Nemo source missing: run git submodule update --init --recursive in Nebby")?};
+    let tool=[source.join("build/nemo-recomp"),root.join("tools/nemo/nemo-recomp")].into_iter().find(|path|path.is_file())
+        .ok_or("Nemo recompiler missing; build the nemo-recomp target in the bundled source checkout")?;
     let cache=storage.join("builds/nemo").join(&game.title_id);fs::create_dir_all(&cache).map_err(|e|e.to_string())?;
     let generated=cache.join(format!("generated-{}",&game.code_sha256[..16]));
     fn run(cmd:&mut Command)->Result<(),String>{let status=cmd.status().map_err(|e|e.to_string())?;if status.success(){Ok(())}else{Err(format!("Nemo build step failed ({status}); view build log"))}}
+    if !source.join("external/suyu/src/core/CMakeLists.txt").is_file()||!source.join("external/dynarmic/CMakeLists.txt").is_file(){
+        if source.join("external/suyu").exists()||source.join("external/dynarmic").exists(){return Err("Incomplete Nemo donor checkout preserved; see Nemo source preparation instructions".into());}
+        run(Command::new("bash").arg(source.join("scripts/prepare-preview-sources.sh")).current_dir(&source))?;
+    }
     if !["main","rtld","sdk"].iter().all(|m|generated.join(m).join("CMakeLists.txt").is_file()){run(Command::new(tool).args(["build-exefs"]).arg(Path::new(&game.content_path).join("exefs")).arg(&generated))?;}
     let cmake=source.join("external/deps/cmake/cmake/data/bin/cmake");let cmake=if cmake.is_file(){cmake}else{PathBuf::from("cmake")};
     let mut configure=Command::new(&cmake);
@@ -184,6 +196,18 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn bundled_nemo_source_preferred_and_sibling_supported(){
+        let base=std::env::temp_dir().join(format!("nebby-nemo-source-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root=base.join("Nebby");fs::create_dir_all(&root).unwrap();
+        assert!(find_source(&root).is_none());
+        let sibling=base.join("Nemo");let marker=Path::new("nemo/runtime/horizon/compose.cmake");
+        fs::create_dir_all(sibling.join(marker).parent().unwrap()).unwrap();fs::write(sibling.join(marker),"").unwrap();
+        assert_eq!(find_source(&root),Some(sibling.canonicalize().unwrap()));
+        let bundled=root.join("runtimes/nemo/source");
+        fs::create_dir_all(bundled.join(marker).parent().unwrap()).unwrap();fs::write(bundled.join(marker),"").unwrap();
+        assert_eq!(find_source(&root),Some(bundled.canonicalize().unwrap()));
+        fs::remove_dir_all(base).unwrap();
+    }
     #[test]fn rejects_path_traversal(){for name in ["../main","/main","a\\b",".","..","C:main"]{assert!(!safe_name(name));}assert!(safe_name("main.npdm"));}
     #[test]fn missing_content_rejected(){assert!(inspect_directory(Path::new("/missing/switch-title")).is_err());}
     fn fixture()->PathBuf{
