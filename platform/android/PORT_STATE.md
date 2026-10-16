@@ -164,3 +164,19 @@ CPU acceleration status: /dev/kvm is not found
 - Waydroid verified again with SDL aboard: installs, launches, Vulkan probe
   OK, `linked=yes`, process stable, UI renders. `waydroid session` needed a
   restart mid-session (container froze idle); binderfs mount persists.
+
+## Session 5: on-device rendering in Waydroid, ARM64 device build (2026-10-16)
+
+- `MoonGameActivity` (SDLActivity) + capped render surface + touch gamepad
+  overlay (A/B/X/Y/Start/Select/dpad/L/R via shared PcInputState edges).
+- Rust `SDL_main` bootstrap port (`runtime-jni/src/boot.rs`): full
+  moon-native composition by argv, file + heartbeat logging with renderer
+  counters (draws/rejects/views/textures/frames/transfers/bridge errors),
+  deferred audio, guarded gamepads.
+- TriAevum renderer + PICA frontend + GSP/filesystem service libs all
+  cross-built for x86_64 AND arm64-v8a (NDK r29, 16-KiB aligned).
+- Waydroid x86_64 verified: guest boots from real CXI, 8M+ draws resolved
+  with zero rejects, frames presented (language-select dialog on screen),
+  overlay input advances menus. Saves import from desktop layout.
+- Known gaps: audio stubbed (silent), no real-device run yet, SwiftShader-only
+  rendering evidence (software GL; Mali behavior untested).

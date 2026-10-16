@@ -37,6 +37,11 @@ class MoonActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         private const val TAG = "NebbyMoon"
         private const val PICK_CXI = 1001
+        private const val BUNDLED_TITLE_PROFILE =
+            "{\"name\":\"Pokémon Moon\",\"program_id\":\"0004000000175E00\"," +
+            "\"region\":\"EUR\",\"revision\":\"base v1.0\"," +
+            "\"code_sha256\":\"fbe0ce6da21542542f49645fff78ba1b7e5e7cc172ce4daceeb5c26ab54adba1\"," +
+            "\"stack_top\":268435456}"
 
         init {
             System.loadLibrary("moon_android")
@@ -190,11 +195,22 @@ class MoonActivity : Activity(), SurfaceHolder.Callback {
             statusView.text = "No CXI configured; use Import CXI (dev) first."
             return
         }
+        ensureBundledProfile()
         val intent = Intent(this, MoonGameActivity::class.java).apply {
             putExtra(MoonGameActivity.EXTRA_CXI, cxi)
             putExtra(MoonGameActivity.EXTRA_PROFILE, File(filesDir, "moon-profile.json").absolutePath)
         }
         startActivity(intent)
+    }
+
+    /** Title metadata ships inside the APK (no game bytes); materialize it
+     * for native boot on fresh installs that never pushed a profile file. */
+    private fun ensureBundledProfile() {
+        try {
+            val dest = File(filesDir, "moon-profile.json")
+            if (dest.exists()) return
+            dest.writeText(BUNDLED_TITLE_PROFILE)
+        } catch (_: Exception) { }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

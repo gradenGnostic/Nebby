@@ -37,6 +37,54 @@ class MoonGameActivity : SDLActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        addOverlay()
+    }
+
+    private var overlayButtons: Int = 0
+
+    /** Touch gamepad: taps latch as press edges in the shared PcInputState
+     * pipeline (see runtime input.rs), which is what menus need. */
+    private fun addOverlay() {
+        val bar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+        }
+        val bits = listOf(
+            "A" to MoonActivity.Hid.BUTTON_A,
+            "B" to MoonActivity.Hid.BUTTON_B,
+            "X" to MoonActivity.Hid.BUTTON_X,
+            "Y" to MoonActivity.Hid.BUTTON_Y,
+            "ST" to MoonActivity.Hid.BUTTON_START,
+            "SE" to MoonActivity.Hid.BUTTON_SELECT,
+            "◀" to MoonActivity.Hid.BUTTON_LEFT,
+            "▶" to MoonActivity.Hid.BUTTON_RIGHT,
+            "▲" to MoonActivity.Hid.BUTTON_UP,
+            "▼" to MoonActivity.Hid.BUTTON_DOWN,
+            "L" to MoonActivity.Hid.BUTTON_L,
+            "R" to MoonActivity.Hid.BUTTON_R,
+        )
+        for ((label, bit) in bits) {
+            val b = android.widget.Button(this).apply { text = label }
+            b.setOnTouchListener { _, e ->
+                when (e.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        overlayButtons = overlayButtons or bit
+                        Engine.pushInput(overlayButtons)
+                    }
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        overlayButtons = overlayButtons and bit.inv()
+                        Engine.pushInput(overlayButtons)
+                    }
+                }
+                true
+            }
+            bar.addView(b, android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        addContentView(bar, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM))
     }
 
     override fun createSDLSurface(context: Context): SDLSurface {
