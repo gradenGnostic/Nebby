@@ -94,8 +94,11 @@ class MoonActivity : Activity(), SurfaceHolder.Callback {
         importBtn.setOnClickListener { pickCxi() }
         val bootBtn = Button(this).apply { text = "Boot" }
         bootBtn.setOnClickListener { bootNative() }
+        val sdlBtn = Button(this).apply { text = "Boot game (SDL)" }
+        sdlBtn.setOnClickListener { bootGameActivity() }
         importRow.addView(importBtn)
         importRow.addView(bootBtn)
+        importRow.addView(sdlBtn)
         root.addView(importRow)
 
         setContentView(root)
@@ -178,6 +181,20 @@ class MoonActivity : Activity(), SurfaceHolder.Callback {
         nativeRunning = true
         statusView.text = report
         Log.i(TAG, "boot: $report")
+    }
+
+    /** Launch the SDL game screen; boot args travel as intent extras. */
+    private fun bootGameActivity() {
+        val cxi = devCxiPath()
+        if (cxi.isEmpty()) {
+            statusView.text = "No CXI configured; use Import CXI (dev) first."
+            return
+        }
+        val intent = Intent(this, MoonGameActivity::class.java).apply {
+            putExtra(MoonGameActivity.EXTRA_CXI, cxi)
+            putExtra(MoonGameActivity.EXTRA_PROFILE, File(filesDir, "moon-profile.json").absolutePath)
+        }
+        startActivity(intent)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

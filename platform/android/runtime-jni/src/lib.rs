@@ -97,3 +97,5 @@ mod tests {
         }
     }
 }
+
+mod boot;

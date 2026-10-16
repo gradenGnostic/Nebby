@@ -13,6 +13,10 @@ crate-type = ["staticlib"]
 # TriAevum-facing GPU/input platform modules. No game bytes live here; the
 # recompiled game (librecomp) and CXI attach at boot, which stays gated until
 # both are present and readable.
-pokemon3ds-runtime = { path = "../../../workspace/static-recomp-work/nativeization/remove-zakuro/runtime", features = ["native-input"] }
+pokemon3ds-runtime = { path = "../../../workspace/static-recomp-work/nativeization/remove-zakuro/runtime", features = ["native-input", "host-audio", "host-gamepad"] }
+# Same ndk-context cpal uses: cpal's AAudio backend panics ("android context
+# was not initialized") unless the VM/activity are registered. Initialized
+# from SDL_main via SDL's own JNI accessors.
+ndk-context = "=0.1.1"
 
 [workspace]

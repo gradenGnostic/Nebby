@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 find_library(LOG_LIB log REQUIRED)
 find_library(ANDROID_LIB android REQUIRED)
+find_library(AAUDIO_LIB aaudio REQUIRED)
 find_package(Vulkan REQUIRED)
 
 # Native Android platform layer for the Moon static recompilation.
@@ -75,6 +76,17 @@ else()
     set(MOON_GAME_WHOLE "")
 endif()
 
+# SDL2 (prebuilt in _deps): the bootstrap resolves SDL_AndroidGetJNIEnv
+# and SDL_AndroidGetActivity for NDK context init on SDL's thread.
+add_library(sdl2_android SHARED IMPORTED GLOBAL)
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set_target_properties(sdl2_android PROPERTIES IMPORTED_LOCATION
+        "${MOON_ANDROID_DEPS_DIR}/sdl-libs/arm64-v8a/libSDL2.so")
+else()
+    set_target_properties(sdl2_android PROPERTIES IMPORTED_LOCATION
+        "${MOON_ANDROID_DEPS_DIR}/sdl-libs/x86_64/libSDL2.so")
+endif()
+
 target_link_libraries(
     moon_android
     PRIVATE
@@ -82,8 +94,10 @@ target_link_libraries(
     moon_engine
     ${MOON_GAME_WHOLE}
     -Wl,--no-whole-archive
+    sdl2_android
     ${LOG_LIB}
     ${ANDROID_LIB}
+    ${AAUDIO_LIB}
     Vulkan::Vulkan
 )
 

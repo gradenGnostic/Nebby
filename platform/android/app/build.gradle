@@ -16,6 +16,9 @@ android {
             // Prebuilt SDL2 shared libraries (NDK r29, 16-KiB aligned).
             // Staged outside Gradle's native build, upstream-style.
             jniLibs.srcDirs += ["../_deps/sdl-libs"]
+            // Renderer frontend + CTR service libraries built by
+            // build-renderer.sh / build-services.sh (same staging model).
+            jniLibs.srcDirs += ["../_deps/staged-libs"]
         }
     }
 
@@ -23,7 +26,7 @@ android {
         applicationId = "com.nebby.moon"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
+        versionCode = 2
         versionName = "0.1.0-dev"
 
         ndk {
@@ -36,6 +39,9 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += ["-DANDROID_STL=c++_shared"]
+                // Absolute path: AGP up-to-date checks ignore our out-of-tree
+                // native inputs, so hand CMake an anchored staged-libs dir.
+                arguments += ["-DMOON_ANDROID_DEPS_DIR=" + file("../_deps").absolutePath]
             }
         }
     }
@@ -58,7 +64,7 @@ android {
         }
     }
 
-    ndkVersion = "26.3.11579264"
+    ndkVersion = "29.0.14206865"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
