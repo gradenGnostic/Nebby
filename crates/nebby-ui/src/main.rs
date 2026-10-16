@@ -446,7 +446,9 @@ impl eframe::App for Nebby {
                                 );
                                 if m.id=="modern-camera" && enabled {
                                     let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
-                                    let settings=self.config.modern_camera.entry(key).or_default();
+                                    let alpha=self.config.title=="000400000011C500";
+                                    let defaults=nebby_core::modern_camera::Settings::for_title(&self.config.title);
+                                    let settings=self.config.modern_camera.entry(key).or_insert(defaults);
                                     let mut changed=false;
                                     ui.add_enabled_ui(self.job.is_none(),|ui|{
                                         for (label,value,min,max) in [
@@ -456,12 +458,15 @@ impl eframe::App for Nebby {
                                             ("Height",&mut settings.height,-100.,300.),
                                             ("FOV",&mut settings.fov_degrees,25.,85.),
                                             ("Smoothing",&mut settings.smoothing,0.,0.5)] {
-                                            changed|=ui.add(egui::Slider::new(value,min..=max).text(label)).changed();
+                                            changed|=ui.add_enabled(!alpha||label!="FOV",egui::Slider::new(value,min..=max).text(label)).changed();
                                         }
                                         changed|=ui.checkbox(&mut settings.invert_x,"Invert X").changed();
                                         changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
-                                        changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
-                                        changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
+                                        ui.add_enabled_ui(!alpha,|ui|{
+                                            changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
+                                            changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
+                                        });
+                                        if alpha{ui.label("Alpha: retail FOV; collision and camera-relative movement pending. Recenter restores the retail viewing direction.");}
                                         egui::ComboBox::from_id_salt("modern-camera-recenter").selected_text(format!("Recenter: {} / R3",settings.recenter_key)).show_ui(ui,|ui|{
                                             for key in ["R","T","F","Space","F7","F8"] {changed|=ui.selectable_value(&mut settings.recenter_key,key.into(),key).changed();}
                                         });

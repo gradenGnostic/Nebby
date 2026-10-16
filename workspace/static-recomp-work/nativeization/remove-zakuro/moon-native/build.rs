@@ -1,4 +1,5 @@
 fn main(){
+    println!("cargo:rustc-check-cfg=cfg(nebby_alpha_mods)");
     println!("cargo:rustc-check-cfg=cfg(nebby_scene_projection)");
     println!("cargo:rustc-cfg=nebby_scene_projection");
     println!("cargo:rustc-check-cfg=cfg(nebby_modern_camera)");

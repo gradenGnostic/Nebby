@@ -229,8 +229,12 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("NEBBY_MODERN_CAMERA_TRACE".into(),"0".into());
     if modern {
         let key=modern_camera::profile_key(&t.id,&c.profile);
-        let settings=c.modern_camera.get(&key).cloned().unwrap_or_default();
+        let settings=c.modern_camera.get(&key).cloned().unwrap_or_else(||modern_camera::Settings::for_title(&t.id));
+        if t.id=="000400000011C500"&&(settings.collision||settings.camera_relative){return Err("Alpha Sapphire camera collision and camera-relative movement are not yet supported; disable those options.".into());}
         env.extend(settings.environment()?);
+        if t.id=="000400000011C500"{
+            for key in ["NEBBY_MODERN_CAMERA_FOV","NEBBY_MODERN_CAMERA_COLLISION","NEBBY_MODERN_CAMERA_RELATIVE"]{env.remove(key);}
+        }
         if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
             let mut bindings=default_keybinds();
             for (action,key) in [("circle_up","W"),("circle_down","S"),("circle_left","A"),("circle_right","D"),("x","C"),("y","V")] {bindings.insert(action.into(),key.into());}
@@ -323,6 +327,23 @@ mod tests {
         assert_ne!(native_service_library(&t),native_service_library(&title()));
         assert_ne!(native_filesystem_library(&t),native_filesystem_library(&title()));
         assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
+    }
+    #[test]
+    fn alpha_camera_uses_own_defaults_and_rejects_unported_options(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/modern-camera/mod.json")).unwrap();
+        let mut config=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
+        config.mods.insert(m.id.clone(),true);
+        let plan=launch_plan(&config,&t,&[m.clone()]).unwrap();
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_DISTANCE"],"180");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
+        assert!(!plan.environment.contains_key("NEBBY_MODERN_CAMERA_FOV"));
+        assert!(plan.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));
+        let mut wrong=t.clone();wrong.revision="unverified".into();
+        assert!(launch_plan(&config,&wrong,&[m.clone()]).is_err());
+        let mut settings=modern_camera::Settings::for_title(&t.id);settings.collision=true;
+        config.modern_camera.insert(modern_camera::profile_key(&t.id,&config.profile),settings);
+        assert!(launch_plan(&config,&t,&[m]).unwrap_err().contains("not yet supported"));
     }
     #[test]
     fn persistence_roundtrip() {

@@ -195,7 +195,7 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
     if let Some(profile)=&native_title.native_profile{artifacts.push(workspace.join(profile));}
     if let Some(path)=&overrides{artifacts.extend(override_files(path)?);}
-    if moon{sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;}
+    sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;
     for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/nativeization/remove-zakuro/runtime", "static-recomp-work/nativeization/remove-zakuro/moon-native", "static-recomp-work/alpha-sapphire/native", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }

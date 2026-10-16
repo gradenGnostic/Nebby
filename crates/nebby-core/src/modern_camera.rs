@@ -19,6 +19,11 @@ impl Default for Settings {
     fn default()->Self{Self{mouse_sensitivity:1.,controller_sensitivity:1.,invert_x:false,invert_y:false,distance:600.,height:0.,fov_degrees:45.,smoothing:0.08,collision:true,camera_relative:true,recenter_key:"R".into()}}
 }
 impl Settings {
+    pub fn for_title(title:&str)->Self{
+        let mut settings=Self::default();
+        if title=="000400000011C500"{settings.distance=180.;settings.collision=false;settings.camera_relative=false;}
+        settings
+    }
     pub fn validate(&self)->Result<(),String>{
         if !["R","T","F","Space","F7","F8"].contains(&self.recenter_key.as_str()) {return Err("Invalid camera recenter key".into());}
         for (name,value,min,max) in [
