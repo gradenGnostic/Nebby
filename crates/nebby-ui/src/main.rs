@@ -317,6 +317,21 @@ impl eframe::App for Nebby {
                 }
                 ui.separator();ui.heading("Switch settings");
                 let mut changed=false;
+                if selected.title_id=="01008F6008C5E000" {
+                    egui::CollapsingHeader::new("Mods").show(ui,|ui|{
+                        let camera=&mut self.switch_settings.mouse_look;
+                        changed|=ui.checkbox(&mut camera.enabled,"Native Mouse Look (experimental)").changed();
+                        ui.small("F8: capture/toggle mouse · Esc: release. Requires updated Nemo.");
+                        ui.small("House camera remains fixed. Outdoor visuals are not yet verified.");
+                        ui.add_enabled_ui(camera.enabled,|ui|{
+                            ui.horizontal(|ui|{
+                                ui.label("Sensitivity (radians/count)");
+                                changed|=ui.add(egui::DragValue::new(&mut camera.sensitivity).speed(0.0001).range(0.00001..=0.1)).changed();
+                            });
+                            changed|=ui.checkbox(&mut camera.invert_y,"Invert Y").changed();
+                        });
+                    });
+                }
                 for(label,value)in[("Nemo executable",&mut self.switch_settings.runtime),("Prepared Nemo source checkout",&mut self.switch_settings.source),("hactool executable",&mut self.switch_settings.extractor),("Your prod.keys (optional for plaintext input)",&mut self.switch_settings.keys)]{
                     ui.label(label);changed|=ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY)).changed();
                 }
