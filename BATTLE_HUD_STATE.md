@@ -23,6 +23,12 @@ Goal: attachment 3b6fe834-779b-447d-831f-edc04c053811/pasted-text-1.txt.
 Branch: feature/hud-separation. Preserve all preexisting staged/unstaged changes.
 
 ## Implemented this checkpoint
+- Optional verified cancel choice now covers prompt/back input without inventing
+  game actions. No metadata means no Cancel interception. Snapshot changes clear
+  cancel state; hold/focus/fallback/animation gates remain. Cancel-only prompts
+  work without a fake forward choice. Cancellation tests and ImGui tests pass.
+- Portable offline suite: bash scripts/test-battle-hud-offline.sh (no ROM,
+  generated game code, GPU or launcher required). SANITIZE=1 enables ASan/UBSan.
 - Shared battle_hud_navigation.h adds platform-neutral directional/confirm
   controls plus mouse requests using the renderer's exact six-slot geometry.
   Disabled entries are skipped; row edges do not wrap. Held confirms, repeated

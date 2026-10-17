@@ -9,7 +9,7 @@
 namespace BattleHUD {
 enum class Title { Moon, AlphaSapphire, XY, UltraSunMoon };
 enum class Page { Hidden, Commands, Moves, Party, Target, Confirm, Prompt, Unsupported };
-enum class Action { Fight, Bag, Pokemon, Run, Move, Party, Target, Yes, No, Advance };
+enum class Action { Fight, Bag, Pokemon, Run, Move, Party, Target, Yes, No, Advance, Back };
 struct Touch { uint16_t x, y; };
 struct Choice {
     Action action;
@@ -26,6 +26,9 @@ struct Snapshot {
     std::optional<uint32_t> selected;
     std::string prompt;
     bool animating = false;
+    // Present only when the title verifies an authentic cancel/back action.
+    // Absence preserves the game's original B/back handling.
+    std::optional<Choice> cancel;
 };
 class BattleAdapter {
 public:
@@ -46,6 +49,8 @@ inline const Choice* FindChoice(const Snapshot& state, uint64_t generation,
     for (const auto& choice : state.choices)
         if (choice.enabled && choice.action == action && choice.id == id)
             return &choice;
+    if(state.cancel&&state.cancel->enabled&&state.cancel->action==action&&state.cancel->id==id)
+        return &*state.cancel;
     return nullptr;
 }
 }

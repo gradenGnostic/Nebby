@@ -3,7 +3,7 @@
 
 namespace BattleHUD {
 // Logical controls only; platform bindings remain outside title/game logic.
-enum NavButton : uint32_t { Left=1,Right=2,Up=4,Down=8,Confirm=16 };
+enum NavButton : uint32_t { Left=1,Right=2,Up=4,Down=8,Confirm=16,Cancel=32 };
 struct HudRequest { uint64_t generation; Action action; uint32_t id; };
 struct NavigationResult {
     std::optional<uint32_t> focus;
@@ -26,8 +26,9 @@ public:
         const uint32_t pressed=held&~previous_;
         previous_=held;
         NavigationResult result;
+        const bool canCancel=state.cancel&&state.cancel->enabled;
         const bool usable=Interactive(state)&&!fallback&&focused&&
-            !state.choices.empty()&&state.choices.size()<=6;
+            state.choices.size()<=6&&(!state.choices.empty()||canCancel);
         if(!usable){selection_.reset();generation_.reset();return result;}
         const bool changed=!generation_||*generation_!=state.generation||page_!=state.page;
         if(changed){
@@ -39,12 +40,22 @@ public:
             selection_.reset();
             for(size_t i=0;i<state.choices.size();++i)if(state.choices[i].enabled){selection_=i;break;}
         }
-        if(!selection_)return result;
         // Ownership lasts through releases, not only the first pressed edge;
         // otherwise guest key-repeat could move a second, hidden selection.
-        result.consumed=held&(Left|Right|Up|Down|Confirm);
+        result.consumed=(selection_?(held&(Left|Right|Up|Down|Confirm)):0)|
+            (canCancel?(held&Cancel):0);
         // Do not fire a control held while a new page takes ownership.
-        if(changed){result.focus=state.choices[*selection_].id;return result;}
+        if(changed){if(selection_)result.focus=state.choices[*selection_].id;return result;}
+        if(canCancel&&(pressed&Cancel)){
+            const auto& choice=*state.cancel;
+            result.request=HudRequest{state.generation,choice.action,choice.id};
+            // Prevent the same tick also forwarding a native confirm while
+            // the adapter dispatches cancellation (including cancel-only pages).
+            result.consumed|=held&Confirm;
+            if(selection_)result.focus=state.choices[*selection_].id;
+            return result; // Back wins if confirm/back arrive simultaneously.
+        }
+        if(!selection_)return result;
         int dx=bool(pressed&Right)-bool(pressed&Left);
         int dy=bool(pressed&Down)-bool(pressed&Up);
         // Opposite directions and diagonals are not arbitrarily reordered.

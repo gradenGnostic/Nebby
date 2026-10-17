@@ -26,6 +26,7 @@ public:
             state_.selected=selected;
             state_.choices.clear();
             state_.prompt.clear();
+            state_.cancel.reset();
         }
     }
     const Snapshot& State() const { return state_; }

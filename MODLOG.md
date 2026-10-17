@@ -14,3 +14,11 @@ Live gate remains blocked by unavailable Moon CXI on the dead archive server.
 See BATTLE_HUD_STATE.md for exact paths, saved candidate and remaining title
 bindings. No game launched this checkpoint. Next: verified title snapshots and
 one genuine battle integration gate when the owner's dump is accessible.
+
+Offline prompt/back checkpoint: adapters may supply an explicit verified cancel
+choice. Logical Cancel dispatches that choice only; no guessed B/No semantics.
+Held controls/page transitions cannot activate it; cancel wins over simultaneous
+confirm, missing metadata preserves original input ownership. Snapshot transition
+clears prior cancel metadata. Focused navigation/adapter/cancel/ImGui tests pass.
+Portable focused suite: bash scripts/test-battle-hud-offline.sh; SANITIZE=1 adds
+address/undefined-behavior checking. No title support enabled or live data invented.
