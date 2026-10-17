@@ -1,6 +1,7 @@
 #pragma once
 #include "battle_adapter.h"
 #include "battle_hud_layout.h"
+#include "battle_hud_choices.h"
 #include "imgui.h"
 
 namespace BattleHUD {
@@ -12,14 +13,13 @@ inline void Draw(ImDrawList& draw, float width, float height,
     if (!state.prompt.empty()) {
         draw.AddText(ImVec2(width*.04f,height*.75f),IM_COL32_WHITE,state.prompt.c_str());
     }
-    const auto rects = BattleHudLayout::Layout(width,height);
-    // The initial shared grid has four slots. Unsupported larger pages must
-    // remain on the authentic layout rather than truncate party/target lists.
-    if (state.choices.size() > rects.size()) return;
+    const auto rects = ChoiceLayout(width,height,state.choices.size());
+    // Never truncate an unsupported page or make invisible choices clickable.
+    if (state.choices.size() != rects.size()) return;
     for (size_t n=0;n<state.choices.size();++n) {
         const auto& choice=state.choices[n];
         const auto r=rects[n];
-        auto rgba=BattleHudLayout::Colors[n];
+        auto rgba=BattleHudLayout::Colors[n%BattleHudLayout::Colors.size()];
         const auto color=choice.enabled ?
             IM_COL32((rgba>>24)&255,(rgba>>16)&255,(rgba>>8)&255,235) :
             IM_COL32(70,70,70,235);

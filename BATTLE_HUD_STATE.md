@@ -1,5 +1,24 @@
 # Shared battle HUD checkpoint
 
+## Current runtime gate (latest)
+- Native Moon executable builds successfully from current Nebby source:
+  /tmp/nebby-battle-runtime-build.log (release, 1m09s).
+- Isolated candidate: /tmp/nebby-moon-battle-runtime. Original known-good
+  pokemoon-native restored byte-for-byte from /tmp/nebby-moon-before-battle-hud.
+- Run script: bash /tmp/nebby-run-battle-hud.sh. Isolated save profile:
+  /tmp/nebby-battle-profile.vmaIGg (copy; original untouched).
+- Launch failed BEFORE gameplay/image loading: ImageError("Host is down
+  (os error 112)"). Evidence: /tmp/nebby-battle-integration.log.
+- The Moon CXI is a symlink to /mnt/ZimaOS-HD/nebby-space-archive-20261006/
+  moon-game-data/main.fully-decrypted.cxi. Mounted SMB source:
+  //100.126.128.42/ZimaOS-HD. stat of the target also reports Host is down.
+- Bounded local search found only Alpha local-input.cxi, no regular Moon
+  CXI/3DS/CCI in Downloads, .local/share or /tmp (depth6, same filesystem).
+- Restore archive-host access or provide a reachable copy of the owner's Moon
+  input before the genuine Moon battle gate. No game remains running.
+- Actual Battle page/selection/touch observation wiring remains uncommitted in
+  overlapping preexisting worktree files. Preserve it and unrelated staged work.
+
 Goal: attachment 3b6fe834-779b-447d-831f-edc04c053811/pasted-text-1.txt.
 Branch: feature/hud-separation. Preserve all preexisting staged/unstaged changes.
 
@@ -23,17 +42,43 @@ Branch: feature/hud-separation. Preserve all preexisting staged/unstaged changes
   root renderer delegates to it. Dynamic labels/PP come solely from snapshots.
   Animation/hidden/unsupported pages suppress it. Shared draw test and original
   Moon root draw test pass with the production ImGui static library.
-  Initial grid supports four choices; larger pages remain explicitly unwired.
+  Shared grid supports up to six choices with identical draw/hit geometry;
+  party/target lists above six remain unsupported rather than truncated.
 - Binary audit found Battle+9e6b4 is NOT a selection-only setter: it stores
   owner+278 then tail-calls vtable+60 (9e6c4 activation), which reaches delegate
   via vtable+68. Do not reuse the historical two-stage battle_dispatch.h as a
   selection/activation pair: it would activate twice. Prefer authentic touch.
+- Moon now emits observed page role/raw selection from the verified queue hook
+  through an optional title callback into MoonPageObservation in the frontend.
+  Module unload clears state; non-root pages cancel stale root clicks. Snapshot
+  generations change on page/selection transitions. Labels/touch data remain
+  absent until verified; no semantic IDs guessed. C hook tests and shared adapter
+  tests pass. Existing generic HostWindow observer ABI reused unchanged.
+  Source wiring: battle_ui.c/.h, moon-native/src/main.rs, frontend export
+  moon_battle_page_observed. Full game executable not rebuilt/launched yet.
+- Production frontend library build passes; nm -D confirms exported
+  moon_battle_page_observed. Log: /tmp/nebby-battle-frontend-build.log.
+- Latest focused tests: /tmp/nebby-test-battle-adapter,
+  /tmp/nebby-test-battle-hud-draw, /tmp/nebby-battle-page-test.log all pass.
+- Authentic pane geometry recovered from local Moon retail code using
+  reverse-engineering skill (not guessed SDK struct offsets): matrix+48,
+  origin byte+47, dimensions+3c/+40. Retail proof addresses 2aae08,
+  4854bc,499578; pane center is transformed to touchscreen and inverse-tested
+  after integer rounding. Singular/offscreen/nonfinite samples rejected.
+- battle_pane.h and scripts/test-battle-pane.c cover affine geometry. Native
+  CreateButtonManager definitions cache only checked bound identities; each
+  queued page rereads current matrices/bounds and publishes pointer-free touch
+  observations. Frontend stores them by verified page role/raw ID. This does
+  NOT establish which ID means Fight/Bag/etc; no command enabled yet.
+- C fixture proves actual guest-page reads reach packed native touch callback;
+  C++ verifies invalidation and module-unload clearing. New export:
+  moon_battle_touch_observed, wired via existing optional observer ABI.
 
 ## Still incomplete; no interactive support claim
 - Moon native root IDs remain unverified semantic mappings. Existing renderer
   correctly refuses synthetic root buttons until its CommandMap is verified.
-- Existing battle_ui.c routes native layout passes but does not publish complete
-  snapshots or supply a semantic command dispatcher.
+- Existing battle_ui.c routes native layout passes and publishes page/selection
+  observations but lacks verified semantic labels/touch bounds and move data.
 - Alpha adapter, moves/PP, party, targeting, confirmation and prompts not wired.
 - X/Y and US/UM remain untested adapter families; no support advertised.
 - No game launched or input sent this checkpoint. Battle integration gate pending.

@@ -26,6 +26,12 @@ int main() {
     state.page=BattleHUD::Page::Unsupported;
     BattleHUD::Draw(draw,1280,720,state);
     assert(draw.VtxBuffer.Size==vertices);
+    state.page=BattleHUD::Page::Party;
+    state.choices.clear();
+    for(unsigned i=0;i<6;++i)
+        state.choices.push_back({BattleHUD::Action::Party,i,"Fixture",{},{},true,{}});
+    BattleHUD::Draw(draw,1280,720,state);
+    assert(draw.VtxBuffer.Size>vertices);
     ImGui::Render();
     ImGui::DestroyContext();
 }
