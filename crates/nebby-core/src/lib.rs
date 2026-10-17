@@ -56,6 +56,8 @@ pub struct Config {
     pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
     #[serde(default)]
     pub modern_camera: BTreeMap<String,modern_camera::Settings>,
+    #[serde(default)]
+    pub runtime_executables: BTreeMap<String,String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -84,6 +86,7 @@ impl Config {
             graphics: GraphicsSettings::default(),
             keybinds:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
+            runtime_executables:BTreeMap::new(),
         }
     }
     pub fn enabled(&self, id: &str) -> bool {
@@ -130,6 +133,9 @@ pub fn native_service_library(t:&Title)->&'static str{
 pub fn native_filesystem_library(t:&Title)->&'static str{
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/libctr_native_filesystem.so"}
     else{"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"}
+}
+pub fn runtime_executable(c:&Config,t:&Title)->String{
+    join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable))
 }
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
     if c.version != 1 {
@@ -254,7 +260,7 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
         unset_environment,
-        executable: join(&c.workspace, &t.executable),
+        executable: runtime_executable(c,t),
         arguments,
         environment: env,
         working_directory: c.workspace.clone(),
@@ -286,6 +292,17 @@ pub fn keyboard_keys()->&'static [&'static str]{&["A","B","C","D","E","F","G","H
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn existing_runtime_selection_is_persisted_and_launch_only(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        c.runtime_executables.insert(t.id.clone(),"/existing/pokemoon-native".into());
+        let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let launch=launch_plan(&loaded,&t,&[]).unwrap();
+        assert_eq!(launch.executable,"/existing/pokemoon-native");
+        assert_eq!(build_plan(&loaded,&t).executable,"cargo");
+        let other:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        assert_eq!(runtime_executable(&loaded,&other),join(&loaded.workspace,&other.executable));
+    }
     #[test]
     fn experimental_screen_mods_persist_and_toggle_environment(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());

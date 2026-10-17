@@ -50,7 +50,7 @@ impl BuildState {
         match self{
             Self::NotImported=>"Not imported",Self::NeedsBuild=>"Build required",
             Self::Building=>"Building",Self::Ready=>"Ready to play",
-            Self::Outdated=>"Update required",Self::Failed(_)=>"Build failed · View log",
+            Self::Outdated=>"Update available",Self::Failed(_)=>"Last build failed · View log",
         }
     }
 }
