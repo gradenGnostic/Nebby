@@ -23,6 +23,20 @@ Goal: attachment 3b6fe834-779b-447d-831f-edc04c053811/pasted-text-1.txt.
 Branch: feature/hud-separation. Preserve all preexisting staged/unstaged changes.
 
 ## Implemented this checkpoint
+- Shared battle_hud_navigation.h adds platform-neutral directional/confirm
+  controls plus mouse requests using the renderer's exact six-slot geometry.
+  Disabled entries are skipped; row edges do not wrap. Held confirms, repeated
+  host key events, page changes, focus loss, animations and dual-screen fallback
+  cannot accidentally activate a stale choice. Requests carry snapshot generation
+  and dispatch through BattleAdapter, including the authentic-touch adapter.
+- scripts/test-battle-navigation.cpp passes for Moon/Alpha title identities
+  with fixture snapshots: directional/disabled slots, hold/release, confirm,
+  stale-generation rejection, focus/fallback gates and resized mouse geometry.
+  These are offline library tests, NOT live Moon/Alpha battle verification.
+  Production host bindings remain unchanged until real title data is verified.
+- Navigation tests also pass address/undefined-behavior sanitizers:
+  /tmp/nebby-battle-navigation-sanitizers.log. No large runtime build or launch
+  needed for this offline checkpoint. Work logged in MODLOG.md.
 - Shared battle_hud_layout.h extracted from Moon root layout without changing
   geometry. Existing Moon namespace remains a compatibility wrapper.
 - battle_adapter.h defines owned snapshots, per-title adapters, real choice
@@ -55,7 +69,8 @@ Branch: feature/hud-separation. Preserve all preexisting staged/unstaged changes
   absent until verified; no semantic IDs guessed. C hook tests and shared adapter
   tests pass. Existing generic HostWindow observer ABI reused unchanged.
   Source wiring: battle_ui.c/.h, moon-native/src/main.rs, frontend export
-  moon_battle_page_observed. Full game executable not rebuilt/launched yet.
+  moon_battle_page_observed. Full executable subsequently built; see runtime
+  gate above for launch failure caused by unavailable game data.
 - Production frontend library build passes; nm -D confirms exported
   moon_battle_page_observed. Log: /tmp/nebby-battle-frontend-build.log.
 - Latest focused tests: /tmp/nebby-test-battle-adapter,
@@ -81,7 +96,8 @@ Branch: feature/hud-separation. Preserve all preexisting staged/unstaged changes
   observations but lacks verified semantic labels/touch bounds and move data.
 - Alpha adapter, moves/PP, party, targeting, confirmation and prompts not wired.
 - X/Y and US/UM remain untested adapter families; no support advertised.
-- No game launched or input sent this checkpoint. Battle integration gate pending.
+- Genuine battle gate pending: candidate launch failed before image load.
+  No game launched or input sent during the later offline navigation checkpoint.
 
 ## Next actions
 1. Recover root Parts identities and authentic touch bounds from Moon native
