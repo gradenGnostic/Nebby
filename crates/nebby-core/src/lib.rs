@@ -27,6 +27,8 @@ pub struct ModDescriptor {
     pub required_features: Vec<String>,
     #[serde(default)]
     pub revisions: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Title {
@@ -212,6 +214,11 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
                 m.name, t.revision
             ));
         }
+        for other in mods.iter().filter(|other|other.id!=m.id&&c.mods.get(&other.id).copied().unwrap_or(false)){
+            if m.conflicts.contains(&other.id)||other.conflicts.contains(&m.id){
+                return Err(format!("{} and {} cannot be enabled together",m.name,other.name));
+            }
+        }
         for feature in &m.required_features {
             if !c.enabled(feature) {
                 return Err(format!("{} requires runtime feature: {}", m.name, feature));
@@ -317,6 +324,23 @@ mod tests {
         for key in ["NEBBY_DETACHED_SCREENS","NEBBY_SCENE_ASPECT"]{
             assert!(!plan.environment.contains_key(key));assert!(plan.unset_environment.iter().any(|v|v==key));
         }
+    }
+    #[test]
+    fn single_screen_enables_native_battle_art_and_clears_flags_when_disabled(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/single-screen/mod.json")).unwrap();
+        assert!(m.available);c.mods.insert(m.id.clone(),true);
+        let mut loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let plan=launch_plan(&loaded,&t,&[m.clone()]).unwrap();
+        for key in ["NEBBY_MOD_SINGLE_SCREEN","NEBBY_BATTLE_HUD"]{assert_eq!(plan.environment[key],"1");}
+        loaded.mods.insert(m.id.clone(),false);
+        let off=launch_plan(&loaded,&t,&[m.clone()]).unwrap();
+        for key in ["NEBBY_MOD_SINGLE_SCREEN","NEBBY_BATTLE_HUD"]{
+            assert!(!off.environment.contains_key(key));assert!(off.unset_environment.iter().any(|k|k==key));
+        }
+        let detached:ModDescriptor=serde_json::from_str(include_str!("../../../mods/detached-screens/mod.json")).unwrap();
+        loaded.mods.insert(m.id.clone(),true);loaded.mods.insert(detached.id.clone(),true);
+        assert!(launch_plan(&loaded,&t,&[detached,m]).unwrap_err().contains("cannot be enabled together"));
     }
     #[test]fn per_title_keybinds_persist_and_reach_native_host(){
         let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
@@ -440,6 +464,7 @@ mod tests {
             available: true,
             required_features: vec![],
             revisions: vec![],
+            conflicts: vec![],
             environment: BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
         };
         c.mods.insert(m.id.clone(), true);

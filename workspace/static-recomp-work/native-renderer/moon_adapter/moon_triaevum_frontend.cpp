@@ -193,8 +193,12 @@ struct MoonRuntime {
 };
 MoonRuntime runtime;
 std::mutex mutex;
+extern "C" uint32_t moon_native_battle_enabled() noexcept {
+    return !MoonSingleScreen::Detached()&&
+        !(MoonSingleScreen::Enabled()&&(MoonSingleScreen::DebugDual||MoonSingleScreen::ManualPanel));
+}
 extern "C" void moon_native_battle_route(uint32_t active) noexcept {
-    MoonSingleScreen::NativeBattlePass=active!=0&&!MoonSingleScreen::Detached();
+    MoonSingleScreen::NativeBattlePass=active!=0&&moon_native_battle_enabled();
 }
 extern "C" float moon_triaevum_wanted_scene_aspect() noexcept {
     return MoonSingleScreen::WantedSceneAspect();
@@ -577,7 +581,8 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         std::string error;
         // Production API separates transfer recording from snapshot scanout.
         bool accepted = runtime.nativeBackend->SubmitPicaDisplayTransfer(transfer, &error);
-        const bool pairedDual = MoonSingleScreen::Detached() ||
+        const bool pairedDual = MoonSingleScreen::NativeBattlePass || MoonSingleScreen::Detached() ||
+            (MoonSingleScreen::Enabled()&&MoonSingleScreen::DebugDual) ||
             (MoonSingleScreen::Enabled() && MoonSingleScreen::ManualOnly()) || (!MoonSingleScreen::Enabled() &&
             std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT") &&
             !std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY"));

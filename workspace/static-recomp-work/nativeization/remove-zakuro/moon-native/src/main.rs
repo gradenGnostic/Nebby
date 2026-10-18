@@ -53,6 +53,7 @@ fn main(){
         fn moon_scene_projection_observer(observer:Option<unsafe extern "C" fn(f32)>);
         fn moon_battle_module(base:u32,size:u32);
         fn moon_battle_observer(observer:Option<unsafe extern "C" fn(u32)>);
+        fn moon_battle_policy_query(query:Option<unsafe extern "C" fn()->u32>);
         fn moon_battle_page_observer(observer:Option<unsafe extern "C" fn(u32)>);
         fn moon_battle_touch_observer(observer:Option<unsafe extern "C" fn(u32)>);
     }
@@ -60,6 +61,8 @@ fn main(){
     unsafe{moon_scene_projection_observer(window.scene_projection_observer());}
     #[cfg(nebby_scene_projection)]
     unsafe{moon_battle_observer(window.title_observer_u32(c"moon_native_battle_route"));}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_policy_query(window.title_query_u32(c"moon_native_battle_enabled"));}
     #[cfg(nebby_scene_projection)]
     unsafe{moon_battle_page_observer(window.title_observer_u32(c"moon_battle_page_observed"));}
     #[cfg(nebby_scene_projection)]

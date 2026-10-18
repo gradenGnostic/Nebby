@@ -8,6 +8,8 @@ extern void __wrap_f_002E6C68(Context*);
 extern void __wrap_f_0030B5D0(Context*);
 static uint8_t *pages[1<<20];
 static unsigned originals,published,page_snapshot,touch_snapshot,touch_count;
+static uint32_t policy=1;
+static uint32_t policy_query(void){return policy;}
 void __real_f_002E6C68(Context*c){(void)c;originals++;}
 void __real_f_002E6D24(Context*c){(void)c;originals++;}
 void __real_f_0030B5D0(Context*c){(void)c;originals++;}
@@ -32,7 +34,7 @@ int main(void){
     putfloat(0x11103c,100);putfloat(0x111040,40);
     for(unsigned k=0;k<12;++k)putfloat(0x111048+k*4,k==0||k==5||k==10?1.f:0.f);
     c.r[3]=0x110000;
-    setenv("NEBBY_BATTLE_HUD","1",1);__wrap_f_002E6C68(&c);
+    setenv("NEBBY_BATTLE_HUD","1",1);setenv("NEBBY_MOD_SINGLE_SCREEN","1",1);__wrap_f_002E6C68(&c);
     put(0x103000+0x14,0x104000);put(0x104000,0x100800);put(0x104004,0x101);
     c.r[0]=0x103000;c.r[1]=0x105000;c.r[2]=2;c.r[3]=0;c.r[15]=0x3113f4;
     saved=c;moon_battle_queue(&c);assert(!memcmp(&saved,&c,sizeof(c)));
@@ -99,6 +101,11 @@ int main(void){
     moon_battle_pane_end(&c,0x11e000,saved_matrix);
     memcpy(&value,pages[0x11e048>>12]+(0x11e048&4095),4);assert(value==0x3f800000);
     c.r[2]=0;c.r[14]=0x798304;moon_battle_queue(&c);assert(page_snapshot==0);
+    moon_battle_policy_query(policy_query);policy=0;
+    moon_battle_module(0x700000,0x200000);assert(published==0&&page_snapshot==0);
+    float fallback[16]={0,2.f/240,0,0,-2.f/320,0,0,0,0,0,1,0,0,0,0,1};
+    assert(!moon_battle_projection(&c,0x101000,fallback));
+    policy=1;assert(moon_battle_projection(&c,0x101000,fallback));
     setenv("NEBBY_BATTLE_HUD","0",1);
     assert(moon_battle_pane_begin(&c,0x11e000,saved_matrix)==0);
     moon_battle_module(0,0);assert(published==0);assert(page_snapshot==0);
