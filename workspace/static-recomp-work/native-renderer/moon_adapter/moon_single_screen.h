@@ -26,7 +26,6 @@ inline std::atomic<bool> BattleRootActive{false};
 // This is NOT a bottom-framebuffer overlay. Retail owns selection/actions.
 inline std::atomic<bool> NativeBattlePass{false};
 inline std::atomic<uint32_t> NativeBattlePage{0};
-inline std::array<std::atomic<uint32_t>,4> NativeCommandTouch{};
 inline std::array<std::atomic<int>,4> BattleCommands{{-1,-1,-1,-1}};
 inline std::atomic<int> BattleClick{-1};
 inline std::atomic<uint32_t> WindowWidth{1280},WindowHeight{720},WindowId{0};
@@ -90,16 +89,7 @@ inline HostInput Input(){const auto pressedCircle=PendingCircle.exchange(0),pres
   if(MouseDown&&MouseWindow==WindowId){
    using namespace Fast::Renderer3ds;
    auto top=FitScreenSurface(WindowWidth,WindowHeight,400,240,{});
-   if(NativeBattlePage==1){
-    const float x=(MouseX-top.X)/top.Width,y=(MouseY-top.Y)/top.Height;
-    for(unsigned id=0;id<4;id++){
-     const auto r=battle_command_rect(id);const uint32_t touch=NativeCommandTouch[id];
-     if((touch&(1u<<25))&&x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height){
-      i.TouchX=(touch>>8)&511;i.TouchY=(touch>>17)&255;i.TouchDown=1;break;
-     }
-    }return i;
-   }
-   const auto canvas=NativeBattlePage==2?battle_moves_canvas():BattleCanvas{0,0,1,1};
+   const auto canvas=NativeBattlePage==2?battle_moves_canvas():NativeBattlePage==1?battle_canvas():BattleCanvas{0,0,1,1};
    const SingleScreenElement element{1,{0,0,320,240},{canvas.x,canvas.y,canvas.width,canvas.height},0,true,true,false};
    const SingleScreenPage page{std::span<const SingleScreenElement>(&element,1)};
    auto hit=page.HitTest(MouseX-top.X,MouseY-top.Y,top.Width,top.Height);

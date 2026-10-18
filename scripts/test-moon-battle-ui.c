@@ -54,7 +54,7 @@ int main(void){
     for(unsigned k=0;k<7;k++)put(0x11e080+k*4,0);
     for(unsigned k=0;k<12;k++)putfloat(0x11e048+k*4,k==0||k==5||k==10?1.f:0.f);
     uint32_t saved_matrix[12],value;
-    saved=c;assert(moon_battle_pane_begin(&c,0x11e000,saved_matrix)==-1);
+    saved=c;assert(moon_battle_pane_begin(&c,0x11e000,saved_matrix)==0);
     assert(!memcmp(&saved,&c,sizeof c));
     memcpy(&value,pages[0x11e048>>12]+(0x11e048&4095),4);assert(value==0x3f800000);
     put(0x112000,0x616108);putfloat(0x11203c,360);putfloat(0x112040,280);

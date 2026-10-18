@@ -90,6 +90,9 @@ struct MoonRuntime {
     BattleHUD::MoonPageObservation battlePage;
 
     void DrawBattleRoot() {
+        // Native battle mode presents the game's original PICA buttons/text.
+        // The older experimental host-widget path is not used there.
+        if(MoonSingleScreen::NativeBattlePass)return;
         if (!battleRootActive || !battleCommandMap.Verified() ||
             (!MoonSingleScreen::NativeBattlePass&&!MoonSingleScreen::Enabled()) || MoonSingleScreen::DebugDual ||
             MoonSingleScreen::ManualPanel) return;
@@ -111,30 +114,10 @@ struct MoonRuntime {
         io.DeltaTime = 1.f / 60.f;
         nativeBackend->NewImGuiFrame();
         ImGui::NewFrame();
-        if(MoonSingleScreen::NativeBattlePass){
-            const auto top=Fast::Renderer3ds::FitScreenSurface(io.DisplaySize.x,io.DisplaySize.y,400,240,{});
-            auto& draw=*ImGui::GetForegroundDrawList();
-            constexpr const char* labels[]={"Fight","Pokémon","Bag","Run"};
-            const float fontSize=top.Height*.037f;
-            const int hovered=battle_command_hit((MoonSingleScreen::MouseX-top.X)/top.Width,(MoonSingleScreen::MouseY-top.Y)/top.Height);
-            for(unsigned id=0;id<4;id++){
-                const auto r=battle_command_rect(id);
-                const ImVec2 a(top.X+r.x*top.Width,top.Y+r.y*top.Height),b(a.x+r.width*top.Width,a.y+r.height*top.Height);
-                const bool selected=battleSelected==int(id);
-                draw.AddRectFilled(ImVec2(a.x+3,a.y+4),ImVec2(b.x+3,b.y+4),IM_COL32(0,0,0,95),8.f);
-                draw.AddRectFilled(a,b,selected?IM_COL32(250,220,80,245):IM_COL32(21,27,43,235),8.f);
-                if(hovered==int(id))draw.AddRect(a,b,IM_COL32(255,255,255,240),8.f,0,2.f);
-                const auto size=ImGui::GetFont()->CalcTextSizeA(fontSize,10000,0,labels[id]);
-                draw.AddText(ImGui::GetFont(),fontSize,ImVec2(a.x+(b.x-a.x-size.x)*.5f,a.y+(b.y-a.y-size.y)*.5f),selected?IM_COL32(25,28,38,255):IM_COL32_WHITE,labels[id]);
-                if(selected){const float cy=(a.y+b.y)*.5f,s=fontSize*.35f;
-                    draw.AddTriangleFilled(ImVec2(a.x-2*s,cy-s),ImVec2(a.x-2*s,cy+s),ImVec2(a.x-s*.3f,cy),IM_COL32(250,220,80,255));}
-            }
-        }else{
-            const auto hover = MoonBattleRoot::Hit(io.DisplaySize.x,io.DisplaySize.y,
-                        float(MoonSingleScreen::MouseX.load()),float(MoonSingleScreen::MouseY.load()));
-            MoonBattleRoot::Draw(*ImGui::GetForegroundDrawList(),io.DisplaySize.x,
-                                io.DisplaySize.y,battleCommandMap,battleSelected,hover);
-        }
+        const auto hover = MoonBattleRoot::Hit(io.DisplaySize.x,io.DisplaySize.y,
+                    float(MoonSingleScreen::MouseX.load()),float(MoonSingleScreen::MouseY.load()));
+        MoonBattleRoot::Draw(*ImGui::GetForegroundDrawList(),io.DisplaySize.x,
+                            io.DisplaySize.y,battleCommandMap,battleSelected,hover);
         ImGui::Render();
         nativeBackend->RenderImGuiDrawData(ImGui::GetDrawData());
         ImGui::SetCurrentContext(previous);
@@ -321,7 +304,6 @@ extern "C" int moon_battle_root_click() noexcept {
 extern "C" void moon_battle_page_observed(uint32_t packed) noexcept {
     std::lock_guard<std::mutex> lock(mutex);
     MoonSingleScreen::NativeBattlePage=packed&255;
-    if(!(packed&255))for(auto& touch:MoonSingleScreen::NativeCommandTouch)touch=0;
     runtime.battlePage.Observe(packed);
     if((packed&255)==1){
         // IDs verified from the native command Parts; selection is retail's.
@@ -340,8 +322,6 @@ extern "C" void moon_battle_page_observed(uint32_t packed) noexcept {
 }
 extern "C" void moon_battle_touch_observed(uint32_t packed) noexcept {
     std::lock_guard<std::mutex> lock(mutex);
-    if((packed&15)==1&&((packed>>4)&15)<4)
-        MoonSingleScreen::NativeCommandTouch[(packed>>4)&15]=packed;
     runtime.battlePage.ObserveTouch(packed);
     static uint16_t seen[5]={};
     const unsigned role=packed&15,id=(packed>>4)&15;

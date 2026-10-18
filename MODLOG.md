@@ -1,5 +1,16 @@
 # Battle HUD engineering journal
 
+2026-10-18 user art correction: retain Moon's original command/move artwork,
+not host-generated cards. Reuse native PICA layouts with uniform aspect-correct
+scale, a right-docked move list matching the supplied reference, and native
+cursor relocation. The same rectangles inverse-map real touch input. Existing
+isolated save/profile and bounded Hala test reused; no graphics/backend rewrite.
+Verified original-art-{root,moves,cursor,response}.png: native art, native Down
+cursor motion, mouse Fight/move actions and actual opponent turn response.
+Uniform .55 scale preserves texture/font aspect. Z-Power remains available from
+the real equipped save state. Removed unreachable host-card code/hit rectangles.
+Final cleanup is behavior-identical to the live-tested early-return native path.
+
 2026-10-18 polish: replaced distorted command art with four host-rendered cards
 using authentic retail IDs/selection and latest checked native touch centers.
 Scoped native Picture/window/text visitor suppression leaves game logic intact.

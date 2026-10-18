@@ -2,12 +2,9 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    for(unsigned id=0;id<4;id++){
-        BattleCanvas r=battle_command_rect(id);
-        assert(r.x>0&&r.y>0&&r.x+r.width<1&&r.y+r.height<1);
-        assert(battle_command_hit(r.x+r.width*.5f,r.y+r.height*.5f)==(int)id);
-    }
-    assert(battle_command_hit(.5f,.5f)==-1);
+    BattleCanvas native_root=battle_canvas(),native_moves=battle_moves_canvas();
+    assert(fabsf(native_root.width*400-native_root.height*320)<.001f);
+    assert(fabsf(native_moves.width*400-native_moves.height*320)<.001f);
     float p[16]={0,2.f/240,0,0,-2.f/320,0,0,0,0,0,1,0,0,0,0,1};
     float before[16];memcpy(before,p,sizeof p);
     assert(battle_canvas_projection(p));

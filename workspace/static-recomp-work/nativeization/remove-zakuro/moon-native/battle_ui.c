@@ -110,9 +110,10 @@ int moon_battle_pane_begin(Context*c,uint32_t pane,uint32_t saved[12]){
     char name[29]={0};for(unsigned i=0;i<7;i++){uint32_t v;if(!readword(c,pane+0x80+i*4,&v))return 0;memcpy(name+4*i,&v,4);}
     const int cursor=bottom&&!strcmp(name,"Common_Cursor_L");
     if(scope!=1&&!cursor)return 0;
-    if(scope==1||(cursor&&active_page==1))return -1;
-    if(!cursor||active_page!=2)return 0;
-    BattleCanvas dest=battle_moves_canvas();
+    // Restore Moon's own root art and text; never substitute host widgets.
+    if(scope==1)return active_page==1?0:-1;
+    if(!cursor||(active_page!=1&&active_page!=2))return 0;
+    BattleCanvas dest=active_page==1?battle_canvas():battle_moves_canvas();
     float matrix[12];
     for(unsigned i=0;i<12;i++){
         const uint32_t a=pane+0x48+i*4;

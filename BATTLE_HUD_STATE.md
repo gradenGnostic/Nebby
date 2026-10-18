@@ -1,6 +1,24 @@
 # Shared battle HUD checkpoint
 
-## Latest real battle verification (2026-10-18)
+## Current direction: original Moon artwork (2026-10-18)
+- User rejected generic host cards. They are removed from the native battle
+  presentation. Commands, move labels/types/PP, highlights and arrows are the
+  game's actual PICA artwork, not an ImGui recreation or framebuffer crop.
+- Both canvases use uniform .55 scaling (normalized width .44, height .55)
+  to preserve the original artwork/font proportions. Move list docks on the
+  right like the supplied reference; command canvas is inset to fit its quads.
+- Native cursor relocates with each page; inverse touch uses the same canvas.
+  Real Fight click opened moves; Down moved the native arrow; move pointer
+  selection advanced the actual battle. Original save remains isolated.
+- Evidence: data/battle-hud/separation-native/original-art-{root,moves,cursor,
+  response}.png and original-art.log. Test save has Z-Power, so its real Z button
+  is retained (unlike the early-game reference screenshot).
+- Final cleanup removes unreachable card code/unused hit rectangles. Tests:
+  original-art-tests.log and original-art-projection-tests.log; final builds:
+  original-art-final-build.log and original-art-final-renderer.log.
+- Existing live Vulkan resize issue remains; set window size at launch.
+
+## Earlier host-card experiment (superseded, user rejected)
 - POLISH: command UI now uses four native host-rendered vertical cards with
   real retail selection/highlight, shared normalized render/touch geometry,
   and the verified command IDs. No screenshots or fabricated battle actions.
