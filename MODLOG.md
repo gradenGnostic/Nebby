@@ -1,5 +1,15 @@
 # Battle HUD engineering journal
 
+Single Screen integration: bundled enableable descriptor sets both single-screen
+and native battle flags. Reusable symmetric manifest conflicts prevent Detached
+Screens conflicts; Nebby checkboxes uncheck the conflicting selection, persisted
+profiles and launch-time validation covered by tests. Desktop staging includes
+the descriptor. Native host query gates interception for F9/F10, clearing stale
+routes while preserving page ownership; paired transfer refresh works while the
+Single Screen flag is enabled. Live battle mouse actions and F9/F10 roundtrips
+verified (single-screen-*.png/log). Core/desktop/discovery/native tests and UI
+check pass. No game-code regeneration; saves unchanged. Local Gitea only.
+
 2026-10-18 user art correction: retain Moon's original command/move artwork,
 not host-generated cards. Reuse native PICA layouts with uniform aspect-correct
 scale, a right-docked move list matching the supplied reference, and native

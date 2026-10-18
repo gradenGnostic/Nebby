@@ -4,6 +4,7 @@ struct Context;
 /* Title-owned native layout routing. No synthetic battle state/actions. */
 void moon_battle_module(uint32_t base,uint32_t size);
 void moon_battle_observer(void (*observer)(uint32_t));
+void moon_battle_policy_query(uint32_t (*query)(void));
 /* Low byte: verified native page role. Upper 24: selection, or 0xffffff.
  * Role zero clears the title snapshot on module unload/reload. */
 void moon_battle_page_observer(void (*observer)(uint32_t));

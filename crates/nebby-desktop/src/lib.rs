@@ -339,6 +339,14 @@ mod tests {
     }
     use super::*;
     #[test]
+    fn bundled_single_screen_mod_is_enableable(){
+        let (_,mods)=manifests().unwrap();
+        let single=mods.iter().find(|m|m.id=="single-screen").unwrap();
+        assert!(single.available&&single.platforms.iter().any(|p|p=="desktop"));
+        assert_eq!(single.environment["NEBBY_BATTLE_HUD"],"1");
+        assert_eq!(single.environment["NEBBY_MOD_SINGLE_SCREEN"],"1");
+    }
+    #[test]
     fn missing_workspace_recovers_bundled_sdk() {
         let root=std::env::temp_dir().join(format!("nebby-sdk-recovery-{}",std::process::id()));
         let desktop=Desktop::new(root.clone()).unwrap();
@@ -405,6 +413,7 @@ mod tests {
             available: true,
             required_features: vec![],
             revisions: vec![],
+            conflicts: vec![],
             environment: std::collections::BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
         };
         std::fs::write(&source, serde_json::to_vec(&m).unwrap()).unwrap();

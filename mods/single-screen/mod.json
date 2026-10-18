@@ -1,0 +1,12 @@
+{
+ "id":"single-screen",
+ "name":"Single Screen",
+ "description":"Original battle buttons on the main screen, with contextual menus. F9: dual screens. F10: lower-screen panel.",
+ "titles":["0004000000175E00"],
+ "revisions":["1.0"],
+ "platforms":["desktop"],
+ "required_features":["renderer","input"],
+ "available":true,
+ "conflicts":["detached-screens"],
+ "environment":{"NEBBY_MOD_SINGLE_SCREEN":"1","NEBBY_BATTLE_HUD":"1"}
+}

@@ -1,5 +1,25 @@
 # Shared battle HUD checkpoint
 
+## Nebby Single Screen integration
+- Enable Moon -> Mods -> Single Screen. Bundled descriptor now enables both
+  NEBBY_MOD_SINGLE_SCREEN and NEBBY_BATTLE_HUD and ships in desktop staging.
+- Nebby persists the checkbox; disabling it removes both flags. Single Screen
+  and Detached Screens are mutually exclusive; selecting either unchecks the
+  other, and launch validation rejects conflicting imported profiles.
+- Native battle routing now works inside Single Screen. Optional host policy
+  query disables draw interception for F9 original dual screens / F10 panel,
+  then resumes it on return. Native battle transfer pairs refresh the top target
+  after the relocated lower draw pass before presentation.
+- Tests: 21 core +24 desktop pass (3 unrelated ignored), extra bundled-mod
+  discovery test passes, nebby-ui cargo check passes. Native routing/policy test
+  includes Single Screen and query-on/off guards.
+- Live Single Screen=1 verified native root, mouse Fight/move, actual enemy HP
+  reduction, F9 dual-screen roundtrip, F10 panel roundtrip. Evidence under
+  data/battle-hud/separation-native/single-screen-*.png and single-screen-run.log.
+- Native build reused the generated game archive; frontend binary updated.
+  Older existing runtimes need one Build / Update Recomp to pick up host glue.
+  Save hashes unchanged. No other game instance or user settings touched.
+
 ## Current direction: original Moon artwork (2026-10-18)
 - User rejected generic host cards. They are removed from the native battle
   presentation. Commands, move labels/types/PP, highlights and arrows are the

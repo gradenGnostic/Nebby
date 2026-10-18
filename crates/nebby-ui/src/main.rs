@@ -451,6 +451,13 @@ impl eframe::App for Nebby {
                                     .changed()
                                 {
                                     self.config.mods.insert(m.id.clone(), enabled);
+                                    if enabled{
+                                        for other in &self.mods{
+                                            if other.id!=m.id&&(m.conflicts.contains(&other.id)||other.conflicts.contains(&m.id)){
+                                                self.config.mods.insert(other.id.clone(),false);
+                                            }
+                                        }
+                                    }
                                     self.dirty = true;
                                 }
                                 ui.label(

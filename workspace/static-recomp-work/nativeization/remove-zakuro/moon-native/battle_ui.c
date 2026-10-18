@@ -15,6 +15,7 @@ static uint32_t base,size,manager;
 static void (*publish)(uint32_t);
 static void (*publish_page)(uint32_t);
 static void (*publish_touch)(uint32_t);
+static uint32_t (*policy_query)(void);
 static struct {uint32_t owner,tag,work,core,role,selected,n;
     struct{uint32_t id,bound,part;} buttons[16];} pages[32];
 static unsigned count;
@@ -24,7 +25,7 @@ static uint32_t active_page;
 static struct {uint32_t tls,role,bottom;} draw_scope[16];
 static int setting(const char*name){const char*v=getenv(name);return v&&!strcmp(v,"1");}
 static int enabled(void){return setting("NEBBY_BATTLE_HUD")&&
-    !setting("NEBBY_DETACHED_SCREENS")&&!setting("NEBBY_MOD_SINGLE_SCREEN");}
+    !setting("NEBBY_DETACHED_SCREENS")&&(!policy_query||policy_query());}
 static int readword(Context*c,uint32_t a,uint32_t*out){
     if(a>UINT32_MAX-3)return 0;
     uint8_t b[4];for(unsigned i=0;i<4;i++){
@@ -132,9 +133,14 @@ void moon_battle_pane_end(Context*c,uint32_t pane,const uint32_t saved[12]){
     for(unsigned i=0;i<12;i++)mem_write32(c,pane+0x48+i*4,saved[i]);
 }
 void moon_battle_observer(void(*observer)(uint32_t)){publish=observer;}
+void moon_battle_policy_query(uint32_t(*query)(void)){policy_query=query;}
 void moon_battle_page_observer(void(*observer)(uint32_t)){publish_page=observer;}
 void moon_battle_touch_observer(void(*observer)(uint32_t)){publish_touch=observer;}
 void moon_battle_module(uint32_t b,uint32_t s){
+    if(!enabled()){
+        manager=0;memset(draw_scope,0,sizeof draw_scope);
+        if(publish)publish(0);if(publish_page)publish_page(0);
+    }
     if(base!=b||size!=s){base=b;size=s;count=0;manager=0;queued_count=0;active_page=0;memset(draw_scope,0,sizeof draw_scope);if(publish)publish(0);
         if(publish_page)publish_page(0);
         if(enabled())fprintf(stderr,"MOON_BATTLE_MODULE base=%08x size=%08x\n",b,s);}
