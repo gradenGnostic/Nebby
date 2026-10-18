@@ -15,6 +15,9 @@ struct CtrConfigServiceProfile {
     std::uint8_t SystemModel = 0;
     std::uint64_t ConsoleUniqueId = 0;
     std::uint64_t CurrentLocalFriendCode = 0; // No registered Friends account.
+    // CFG000D0000: minor, major, reserved[2]. No agreement inferred for a new
+    // virtual console; unlike emulator defaults this does not bypass consent.
+    std::array<std::uint8_t, 4> AcceptedEulaVersion{};
     std::array<char16_t, 14> UserName{u'N',u'e',u'b',u'b',u'y'};
     // Virtual console birthday, month followed by day.
     std::array<std::uint8_t, 2> Birthday{1, 1};

@@ -42,7 +42,7 @@ Current native targets:
 | Game | Compatible version | Status |
 | --- | --- | --- |
 | Pokémon Moon | EUR base v1.0 | Native runtime; gameplay and save/load working |
-| Pokémon Alpha Sapphire | EUR Rev2 | Native preview; intro/title rendering tested, field and saves not yet verified |
+| Pokémon Alpha Sapphire | EUR Rev2 | Native preview; intro, moving-truck field movement, menus and save/reload verified |
 
 Other listed titles use the experimental Zakuro backend. Listing a game does not guarantee that it boots or plays correctly.
 
@@ -118,7 +118,7 @@ Current Pokémon Moon work includes:
 - Resolution configuration and Nebby launcher integration
 - Mod infrastructure
 
-Alpha Sapphire is being brought up on the shared runtime. Other titles may be experimented with through Zakuro before they receive native implementations.
+Alpha Sapphire uses the shared native runtime with its own title profile and isolated renderer/service builds. Import the compatible EUR Rev2 dump, choose Build / Update Recomp, then Play. Moon's renderer and existing saves are not replaced. The tested checkpoint reaches the moving-truck interior, permits movement and saves/reloads successfully; battles and later areas remain unverified. Some ARM interpreter fallback and audio underruns remain. Offline startup may show a native “Communication failed” dialog; acknowledge it to continue. Other titles may be experimented with through Zakuro before they receive native implementations.
 
 ## Requirements
 
@@ -135,6 +135,8 @@ The current prebuilt desktop bundle requires:
 Older distributions require a source build. Bundled libraries do not replace glibc or GPU drivers.
 
 Building native game code also requires a C/C++ compiler, Rust/Cargo, CMake 3.30 or newer, and Vulkan/SDL development dependencies. Bundled recompilation tools do not replace these build dependencies.
+
+On Ubuntu/Debian, native renderer development packages include `libsdl2-dev`, `libvulkan-dev`, `libshaderc-dev`, `libzip-dev`, `nlohmann-json3-dev`, `libspdlog-dev` and `zlib1g-dev`, plus `build-essential` and `ninja-build`. Install a sufficiently recent CMake separately if your distribution ships an older version.
 
 ## Saves and Troubleshooting
 

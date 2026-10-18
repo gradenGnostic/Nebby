@@ -9,6 +9,7 @@
 #include "fast/oot3d/graphics_settings_runtime.h"
 #include "moon_single_screen.h"
 #include "moon_battle_root_draw.h"
+#include "moon_battle_adapter.h"
 #include "moon_detached_screens.h"
 #include "ship/Context.h"
 
@@ -64,6 +65,10 @@ struct MoonRuntime {
     MoonDetachedScreens detachedScreens;
     uint32_t detachedBottomAddress=0,detachedBottomFlags=0;
     bool backendReady = false;
+    std::vector<Fast::GfxNativePicaRenderTargetColorSnapshot> savedColorTargets;
+    std::vector<Fast::GfxNativePicaTextureCacheEntrySnapshot> savedTextures;
+    Fast::GfxNativePicaPresentationStateSnapshot savedPresentation;
+    bool vramSaved = false;
     bool frameStarted = false;
     bool framePresented = false;
     float sceneProjectionAspect=0.f;
@@ -82,10 +87,14 @@ struct MoonRuntime {
     MoonBattleRoot::CommandMap battleCommandMap;
     int battleSelected = -1;
     bool battleRootActive = false;
+    BattleHUD::MoonPageObservation battlePage;
 
     void DrawBattleRoot() {
+        // Native battle mode presents the game's original PICA buttons/text.
+        // The older experimental host-widget path is not used there.
+        if(MoonSingleScreen::NativeBattlePass)return;
         if (!battleRootActive || !battleCommandMap.Verified() ||
-            !MoonSingleScreen::Enabled() || MoonSingleScreen::DebugDual ||
+            (!MoonSingleScreen::NativeBattlePass&&!MoonSingleScreen::Enabled()) || MoonSingleScreen::DebugDual ||
             MoonSingleScreen::ManualPanel) return;
         const auto previous = ImGui::GetCurrentContext();
         if (!battleOverlayContext) {
@@ -165,8 +174,10 @@ struct MoonRuntime {
             const auto result=settingsRuntime.Apply(settings,false);
             if(!result.Accepted())throw std::runtime_error("Native window resolution rejected");
         }
-        nativeWindow->Init("Pokémon Moon", "Vulkan", false,width,height,50,50);
-        SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),"Pokémon Moon");
+        const char* windowTitle=std::getenv("POKEMON3DS_WINDOW_TITLE");
+        if(!windowTitle||!*windowTitle)windowTitle="Pokémon Moon";
+        nativeWindow->Init(windowTitle, "Vulkan", false,width,height,50,50);
+        SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),windowTitle);
         MoonSingleScreen::Attach(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()));
         detachedScreens.Open();
         nativeBackend = std::make_unique<Fast::GfxRenderingAPIVulkan>(nativeWindow.get());
@@ -182,6 +193,9 @@ struct MoonRuntime {
 };
 MoonRuntime runtime;
 std::mutex mutex;
+extern "C" void moon_native_battle_route(uint32_t active) noexcept {
+    MoonSingleScreen::NativeBattlePass=active!=0&&!MoonSingleScreen::Detached();
+}
 extern "C" float moon_triaevum_wanted_scene_aspect() noexcept {
     return MoonSingleScreen::WantedSceneAspect();
 }
@@ -194,6 +208,58 @@ extern "C" void moon_triaevum_observe_scene_projection(float aspect) noexcept {
 }
 extern "C" uint32_t pokemon3ds_host_window_running() noexcept {
     return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
+}
+// Applets preserve real GPU-resident targets/textures, not a reference frame.
+static void FinishFrameForVramSnapshot() {
+    if (!runtime.frameStarted) return;
+    runtime.nativeBackend->EndFrame();
+    runtime.nativeBackend->FinishRender();
+    ++runtime.framesCompleted;
+    if (runtime.framePresented) ++runtime.framesPresented;
+    runtime.frameStarted = false;
+    runtime.framePresented = false;
+}
+extern "C" bool pokemon3ds_pica_save_vram() noexcept {
+    try {
+        std::lock_guard guard(mutex);
+        if (!runtime.backendReady || !runtime.nativeBackend) return false;
+        FinishFrameForVramSnapshot();
+        std::string error;
+        std::vector<Fast::GfxNativePicaRenderTargetColorSnapshot> colors;
+        std::vector<Fast::GfxNativePicaTextureCacheEntrySnapshot> textures;
+        Fast::GfxNativePicaPresentationStateSnapshot presentation;
+        if (!runtime.nativeBackend->CapturePicaColorTargets(colors, &error) ||
+            !runtime.nativeBackend->CapturePicaTextureCache(textures, &error) ||
+            !runtime.nativeBackend->CapturePicaPresentationState(presentation, &error)) {
+            std::fprintf(stderr, "NATIVE_VRAM_CAPTURE_REJECTED %s\n", error.c_str());
+            return false;
+        }
+        runtime.savedColorTargets = std::move(colors);
+        runtime.savedTextures = std::move(textures);
+        runtime.savedPresentation = std::move(presentation);
+        runtime.vramSaved = true;
+        std::fprintf(stderr, "NATIVE_VRAM_CAPTURE targets=%zu textures=%zu\n",
+            runtime.savedColorTargets.size(), runtime.savedTextures.size());
+        return true;
+    } catch (...) { return false; }
+}
+extern "C" bool pokemon3ds_pica_restore_vram() noexcept {
+    try {
+        std::lock_guard guard(mutex);
+        if (!runtime.vramSaved) return true;
+        if (!runtime.backendReady || !runtime.nativeBackend) return false;
+        FinishFrameForVramSnapshot();
+        std::string error;
+        if (!runtime.nativeBackend->ResetPicaState(&error) ||
+            !runtime.nativeBackend->RestorePicaColorTargets(runtime.savedColorTargets, &error) ||
+            !runtime.nativeBackend->RestorePicaTextureCache(runtime.savedTextures, &error) ||
+            !runtime.nativeBackend->RestorePicaPresentationState(runtime.savedPresentation, &error)) {
+            std::fprintf(stderr, "NATIVE_VRAM_RESTORE_REJECTED %s\n", error.c_str());
+            return false;
+        }
+        std::fprintf(stderr, "NATIVE_VRAM_RESTORE complete\n");
+        return true;
+    } catch (...) { return false; }
 }
 // Host-owned teardown runs before cross-library static logger destruction.
 extern "C" uint32_t pokemon3ds_host_shutdown() noexcept {
@@ -234,6 +300,36 @@ extern "C" void moon_battle_root_state(uint32_t active,int selected,
 // itself dispatch a guest function from the renderer/event-loop thread.
 extern "C" int moon_battle_root_click() noexcept {
     return MoonSingleScreen::BattleClick.exchange(-1);
+}
+extern "C" void moon_battle_page_observed(uint32_t packed) noexcept {
+    std::lock_guard<std::mutex> lock(mutex);
+    MoonSingleScreen::NativeBattlePage=packed&255;
+    runtime.battlePage.Observe(packed);
+    if((packed&255)==1){
+        // IDs verified from the native command Parts; selection is retail's.
+        runtime.battleCommandMap.ids={0,2,1,3};
+        const uint32_t selection=packed>>8;
+        runtime.battleSelected=selection<4?int(selection):-1;
+        runtime.battleRootActive=true;
+    }
+    // Do not leave a stale root interactive when the real game enters a
+    // move/party/target page or unloads Battle.cro.
+    if(runtime.battlePage.State().page!=BattleHUD::Page::Commands){
+        runtime.battleRootActive=false;
+        MoonSingleScreen::BattleRootActive=false;
+        MoonSingleScreen::BattleClick=-1;
+    }
+}
+extern "C" void moon_battle_touch_observed(uint32_t packed) noexcept {
+    std::lock_guard<std::mutex> lock(mutex);
+    runtime.battlePage.ObserveTouch(packed);
+    static uint16_t seen[5]={};
+    const unsigned role=packed&15,id=(packed>>4)&15;
+    if(role>=1&&role<=5&&(packed&(1u<<25))&&!(seen[role-1]&(1u<<id))){
+        seen[role-1]|=uint16_t(1u<<id);
+        std::fprintf(stderr,"MOON_BATTLE_NATIVE_TOUCH role=%u id=%u x=%u y=%u\n",
+            role,id,(packed>>8)&511,(packed>>17)&255);
+    }
 }
 extern "C" void moon_single_screen_context(uint32_t context) noexcept {
     if(MoonSingleScreen::Enabled()&&context>=1&&context<=5)MoonSingleScreen::Context=context;
@@ -481,7 +577,8 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         std::string error;
         // Production API separates transfer recording from snapshot scanout.
         bool accepted = runtime.nativeBackend->SubmitPicaDisplayTransfer(transfer, &error);
-        const bool pairedDual = MoonSingleScreen::Detached() || (!MoonSingleScreen::Enabled() &&
+        const bool pairedDual = MoonSingleScreen::Detached() ||
+            (MoonSingleScreen::Enabled() && MoonSingleScreen::ManualOnly()) || (!MoonSingleScreen::Enabled() &&
             std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT") &&
             !std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY"));
         if (pairedDual && (!accepted || transfer.OutputWidth != 240 ||
@@ -495,19 +592,39 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
             if (!runtime.pendingTopScanout || !runtime.pendingBottomScanout) return true;
             auto top=*runtime.pendingTopScanout;
             auto bottom=*runtime.pendingBottomScanout;
+            if(MoonSingleScreen::NativeBattlePass){
+                // The native bottom layout pass follows the game's original
+                // top transfer. Refresh that transfer AFTER the relocated real
+                // primitives, then scan out only the updated top target.
+                top.AfterDrawSubmissionId=runtime.resolvedDraws;
+                top.Present=false;
+                accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(top,&error);
+                if(!accepted)return false;
+            }
             top.Present=bottom.Present=true;
             top.PresentationRegion=Fast::Renderer3ds::ScreenRegion{0,0,1,.5f};
             bottom.PresentationRegion=Fast::Renderer3ds::ScreenRegion{0,.5f,1,.5f};
             bottom.PresentationMode=Fast::Renderer3ds::PicaPresentationMode::AlphaOverlay;
             bottom.PresentationOpaque=true;
-            if(MoonSingleScreen::Detached()){
+            if(MoonSingleScreen::Enabled() && MoonSingleScreen::ManualOnly()){
+                const auto mode=MoonSingleScreen::Current();
+                top.PresentationRegion=mode==MoonSingleScreen::DualScreen
+                    ?Fast::Renderer3ds::ScreenRegion{0,0,1,.5f}:Fast::Renderer3ds::ScreenRegion{};
+                bottom.PresentationRegion=MoonSingleScreen::BottomRegion();
+                bottom.Present=mode!=MoonSingleScreen::NormalSingleScreen;
+                bottom.PresentationOpaque=mode!=MoonSingleScreen::DualScreen;
+            }
+            if(MoonSingleScreen::Detached()||MoonSingleScreen::NativeBattlePass){
                 top.PresentationRegion=Fast::Renderer3ds::ScreenRegion{};
                 bottom.Present=false;
-                runtime.detachedBottomAddress=bottom.OutputPhysicalAddress;
-                runtime.detachedBottomFlags=bottom.Flags;
+                if(MoonSingleScreen::NativeBattlePass)top.PresentationAspect=0;
+                else {
+                    runtime.detachedBottomAddress=bottom.OutputPhysicalAddress;
+                    runtime.detachedBottomFlags=bottom.Flags;
+                }
             }
             accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(top,&error);
-            if(accepted&&!MoonSingleScreen::Detached()) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
+            if(accepted&&!MoonSingleScreen::Detached()&&!MoonSingleScreen::NativeBattlePass) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
             runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
             runtime.framePresented=accepted;
             transfer.Present=false; // Already composited, in stable top/bottom order.

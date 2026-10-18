@@ -270,6 +270,24 @@ fn path(
     }
     Ok(relative.to_owned())
 }
+fn archive_media_type(raw: &[u8]) -> u8 {
+    raw.get(8).copied().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod archive_path_tests {
+    use super::archive_media_type;
+    #[test]
+    fn media_type_does_not_include_sdk_padding() {
+        let mut path = [0xff; 12];
+        for media in 0..=2 {
+            path[8] = media;
+            assert_eq!(archive_media_type(&path), media);
+        }
+        assert_eq!(archive_media_type(&[]), 0);
+    }
+}
+
 fn archive(
     s: &Context<'_, impl FsMemory, impl Sized>,
     id: u32,
@@ -281,7 +299,22 @@ fn archive(
             .unwrap_or(0)
     };
     let prefix = match id {
-        3 | 0x2345678a => "content".to_owned(),
+        0x2345678a => {
+            let title=w(0) as u64 | ((w(4) as u64)<<32);
+            // CTR archive paths store a single media-type byte followed by
+            // padding, not a u32. Retail SDK leaves the padding unspecified.
+            let media = archive_media_type(raw);
+            log::info!("NATIVE_NCCH_ARCHIVE title={title:016x} media={media} own={:016x}",s.kernel.program_id);
+            if title==0x0004009b00010402 && media==0 {
+                return Ok(Archive{id,prefix:"native-system-v1/region-manifest.romfs".into()});
+            }
+            if raw.len()>=8 && title!=s.kernel.program_id && title!=0 {
+                log::warn!("NATIVE_NCCH_MISSING title={title:016x}; refusing unrelated game RomFS");
+                return Err(errors::FS_NOT_FOUND);
+            }
+            "content".to_owned()
+        },
+        3 => "content".to_owned(),
         4 => std::env::var("POKEMOON_SAVEDATA_SUBDIR")
             .unwrap_or_else(|_| format!("savedata/{:016X}", s.kernel.program_id)),
         6 | 7 => format!(
@@ -324,7 +357,22 @@ fn open_file(
     ptr: u32,
     flags: u32,
 ) -> Result<u32, ResultCode> {
-    let (root, name, base, limit, writable) = if a.id == 3 || a.id == 0x2345678a {
+    let (root, name, base, limit, writable) = if a.id==0x2345678a && a.prefix=="native-system-v1/region-manifest.romfs" {
+        let raw=bytes(s,size,ptr)?;
+        if kind!=2 || raw.len()<12 || u32::from_le_bytes(raw[..4].try_into().unwrap())!=0 {
+            return Err(errors::FS_INVALID_PATH);
+        }
+        let root=std::env::var("POKEMOON_NATIVE_FS_ROOT").map_err(|_|errors::FS_INVALID_PATH)?;
+        let target=Path::new(&root).join(&a.prefix);
+        if !target.exists(){
+            std::fs::create_dir_all(target.parent().unwrap()).map_err(|_|errors::FS_INVALID_PATH)?;
+            use std::io::Write;
+            let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|_|errors::FS_INVALID_PATH)?;
+            file.write_all(&super::system_archives::region_manifest()).map_err(|_|errors::FS_INVALID_PATH)?;
+            log::info!("NATIVE_SYSTEM_ARCHIVE region_manifest source=generated_country_tables");
+        }
+        (2,a.prefix.clone(),0,u64::MAX,false)
+    } else if a.id == 3 || a.id == 0x2345678a {
         let raw = bytes(s, size, ptr)?;
         let selected = if kind == 2 && raw.len() >= 4 {
             u32::from_le_bytes(raw[..4].try_into().unwrap())

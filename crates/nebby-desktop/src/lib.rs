@@ -161,18 +161,21 @@ impl Desktop {
             .map_err(|e| e.to_string())
     }
     pub fn verify(&self, c: &Config, t: &Title) -> Vec<(String, bool)> {
-        let runtime_ready = self.native_build_state(c, t) == nebby_core::library::BuildState::Ready;
-        let mut checks: Vec<(String, bool)> = [("Game data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native filesystem library","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"),("Renderer library","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"),("Native GSP library","static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect();
+        let runtime_ready = self.existing_build_available(c, t);
+        let mut checks: Vec<(String, bool)> = [("Game data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native filesystem library",nebby_core::native_filesystem_library(t)),("Renderer library",nebby_core::native_renderer_library(t)),("Native GSP library",nebby_core::native_service_library(t))].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect();
         checks.insert(1, ("Native runtime build (includes audio and input)".into(), runtime_ready));
         checks
     }
     pub fn native_build_state(&self,c:&Config,t:&Title)->nebby_core::library::BuildState{
         use nebby_core::library::BuildState;
         if !Path::new(&join(&c.workspace,&t.input)).is_file(){return BuildState::NotImported;}
+        if t.native_profile.is_some()&&[nebby_core::native_renderer_library(t),nebby_core::native_service_library(t),nebby_core::native_filesystem_library(t)].iter().any(|p|!Path::new(&join(&c.workspace,p)).is_file()){
+            return BuildState::NeedsBuild;
+        }
         if let Ok(error)=fs::read_to_string(self.root.join("builds").join(&t.id).join("build-error.txt")){
             if !error.trim().is_empty(){return BuildState::Failed(error);}
         }
-        let executable=PathBuf::from(join(&c.workspace,&t.executable));
+        let executable=PathBuf::from(nebby_core::runtime_executable(c,t));
         let Ok(built)=executable.metadata().and_then(|m|m.modified()) else{return BuildState::NeedsBuild;};
         if crate::recomp::recorded_build_outdated(&self.root.join("builds").join(&t.id)){return BuildState::Outdated;}
         let source=PathBuf::from(join(&c.workspace,&t.build_manifest));
@@ -183,6 +186,15 @@ impl Desktop {
         }
         let sources=source.parent().and_then(Path::parent).unwrap_or(&source);
         if newer(sources,built){BuildState::Outdated}else{BuildState::Ready}
+    }
+    /// Updates and failed replacement builds do not invalidate the previous
+    /// executable. Capability/identity checks still run at launch.
+    pub fn existing_build_available(&self,c:&Config,t:&Title)->bool{
+        if !Path::new(&join(&c.workspace,&t.input)).is_file()
+            || !Path::new(&nebby_core::runtime_executable(c,t)).is_file(){return false;}
+        t.native_profile.is_none() || [nebby_core::native_renderer_library(t),
+            nebby_core::native_service_library(t),nebby_core::native_filesystem_library(t)]
+            .iter().all(|p|Path::new(&join(&c.workspace,p)).is_file())
     }
     pub fn open_folder(&self, path: &Path) -> Result<(), String> {
         fs::create_dir_all(path).map_err(|e| e.to_string())?;
@@ -289,6 +301,31 @@ pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn alpha_readiness_requires_its_own_sdk_libraries(){
+        use super::*;
+        let title:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let moon:Title=serde_json::from_str(include_str!("../../../titles/moon.json")).unwrap();
+        let root=std::env::temp_dir().join(format!("nebby-alpha-ready-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let desktop=Desktop::new(root.clone()).unwrap();
+        let workspace=root.join("sdk");
+        let config=Config::new(&title,workspace.to_string_lossy().into_owned(),root.join("saves").to_string_lossy().into_owned());
+        let file=|relative:&str|{let p=workspace.join(relative);fs::create_dir_all(p.parent().unwrap()).unwrap();fs::write(p,b"fixture only").unwrap();};
+        for relative in [&*title.input,&*title.executable,nebby_core::native_renderer_library(&moon),nebby_core::native_service_library(&moon),"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"]{file(relative);}
+        assert_eq!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::NeedsBuild);
+        assert!(!desktop.existing_build_available(&config,&title));
+        assert!(desktop.verify(&config,&title).iter().any(|(name,ready)|name=="Renderer library"&&!ready));
+        file(nebby_core::native_renderer_library(&title));file(nebby_core::native_service_library(&title));file(nebby_core::native_filesystem_library(&title));
+        assert_eq!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::Ready);
+        assert!(desktop.existing_build_available(&config,&title));
+        let errors=desktop.root.join("builds").join(&title.id);
+        fs::create_dir_all(&errors).unwrap();
+        fs::write(errors.join("build-error.txt"),"replacement build cancelled").unwrap();
+        assert!(matches!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::Failed(_)));
+        assert!(desktop.existing_build_available(&config,&title));
+        assert!(desktop.verify(&config,&title).iter().find(|(name,_)|name=="Native runtime build (includes audio and input)").unwrap().1);
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn installed_resources_win_over_another_checkout_cwd(){
         let unique=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();

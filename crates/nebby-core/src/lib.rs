@@ -56,6 +56,8 @@ pub struct Config {
     pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
     #[serde(default)]
     pub modern_camera: BTreeMap<String,modern_camera::Settings>,
+    #[serde(default)]
+    pub runtime_executables: BTreeMap<String,String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -84,6 +86,7 @@ impl Config {
             graphics: GraphicsSettings::default(),
             keybinds:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
+            runtime_executables:BTreeMap::new(),
         }
     }
     pub fn enabled(&self, id: &str) -> bool {
@@ -118,6 +121,21 @@ pub fn join(root: &str, relative: &str) -> String {
         root.trim_end_matches('/'),
         relative.trim_start_matches('/')
     )
+}
+pub fn native_renderer_library(t:&Title)->&'static str{
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/libalpha_shared_pica.so"}
+    else{"static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"}
+}
+pub fn native_service_library(t:&Title)->&'static str{
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/libctr_native_gsp.so"}
+    else{"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so"}
+}
+pub fn native_filesystem_library(t:&Title)->&'static str{
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/libctr_native_filesystem.so"}
+    else{"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"}
+}
+pub fn runtime_executable(c:&Config,t:&Title)->String{
+    join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable))
 }
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
     if c.version != 1 {
@@ -155,14 +173,14 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
             "POKEMOON_NATIVE_FS_LIB".into(),
             join(
                 &c.workspace,
-                "static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so",
+                native_filesystem_library(t),
             ),
         ),
         (
             "POKEMOON_TRIAEVUM_FRONTEND_LIB".into(),
             join(
                 &c.workspace,
-                "static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so",
+                native_renderer_library(t),
             ),
         ),
         ("ZAKURO_HID_GAMEPLAY_BYPASS".into(), "1".into()),
@@ -217,8 +235,12 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("NEBBY_MODERN_CAMERA_TRACE".into(),"0".into());
     if modern {
         let key=modern_camera::profile_key(&t.id,&c.profile);
-        let settings=c.modern_camera.get(&key).cloned().unwrap_or_default();
+        let settings=c.modern_camera.get(&key).cloned().unwrap_or_else(||modern_camera::Settings::for_title(&t.id));
+        if t.id=="000400000011C500"&&(settings.collision||settings.camera_relative){return Err("Alpha Sapphire camera collision and camera-relative movement are not yet supported; disable those options.".into());}
         env.extend(settings.environment()?);
+        if t.id=="000400000011C500"{
+            for key in ["NEBBY_MODERN_CAMERA_FOV","NEBBY_MODERN_CAMERA_COLLISION","NEBBY_MODERN_CAMERA_RELATIVE"]{env.remove(key);}
+        }
         if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
             let mut bindings=default_keybinds();
             for (action,key) in [("circle_up","W"),("circle_down","S"),("circle_left","A"),("circle_right","D"),("x","C"),("y","V")] {bindings.insert(action.into(),key.into());}
@@ -228,14 +250,17 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,4).to_string());
     env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
     env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
+    // Leave Moon's known-good adapter override alone. Alpha uses production
+    // device capability selection rather than forcing the first adapter.
+    if t.id=="000400000011C500"{env.remove("OOT3D_GRAPHICS_VULKAN_ADAPTER");}
     let arguments=if let Some(profile)=&t.native_profile{
         env.insert("POKEMON3DS_WINDOW_TITLE".into(),t.name.clone());
         if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Native runtime requires native renderer and filesystem".into());}
-        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")]
+        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,native_service_library(t))]
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
         unset_environment,
-        executable: join(&c.workspace, &t.executable),
+        executable: runtime_executable(c,t),
         arguments,
         environment: env,
         working_directory: c.workspace.clone(),
@@ -267,6 +292,17 @@ pub fn keyboard_keys()->&'static [&'static str]{&["A","B","C","D","E","F","G","H
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn existing_runtime_selection_is_persisted_and_launch_only(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        c.runtime_executables.insert(t.id.clone(),"/existing/pokemoon-native".into());
+        let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let launch=launch_plan(&loaded,&t,&[]).unwrap();
+        assert_eq!(launch.executable,"/existing/pokemoon-native");
+        assert_eq!(build_plan(&loaded,&t).executable,"cargo");
+        let other:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        assert_eq!(runtime_executable(&loaded,&other),join(&loaded.workspace,&other.executable));
+    }
     #[test]
     fn experimental_screen_mods_persist_and_toggle_environment(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
@@ -301,7 +337,30 @@ mod tests {
         assert!(plan.executable.ends_with("/oras-native"));
         assert!(plan.arguments[1].ends_with("/alpha-sapphire/profile.json"));
         assert_eq!(plan.environment["POKEMON3DS_WINDOW_TITLE"],"Pokémon Alpha Sapphire");
+        assert!(plan.environment["POKEMOON_TRIAEVUM_FRONTEND_LIB"].contains("/alpha-sapphire/renderer-build/"));
+        assert!(plan.arguments[2].contains("/alpha-sapphire/services-build/"));
+        assert!(!plan.environment.contains_key("OOT3D_GRAPHICS_VULKAN_ADAPTER"));
+        assert_ne!(native_renderer_library(&t),native_renderer_library(&title()));
+        assert_ne!(native_service_library(&t),native_service_library(&title()));
+        assert_ne!(native_filesystem_library(&t),native_filesystem_library(&title()));
         assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
+    }
+    #[test]
+    fn alpha_camera_uses_own_defaults_and_rejects_unported_options(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/modern-camera/mod.json")).unwrap();
+        let mut config=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
+        config.mods.insert(m.id.clone(),true);
+        let plan=launch_plan(&config,&t,&[m.clone()]).unwrap();
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_DISTANCE"],"180");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
+        assert!(!plan.environment.contains_key("NEBBY_MODERN_CAMERA_FOV"));
+        assert!(plan.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));
+        let mut wrong=t.clone();wrong.revision="unverified".into();
+        assert!(launch_plan(&config,&wrong,&[m.clone()]).is_err());
+        let mut settings=modern_camera::Settings::for_title(&t.id);settings.collision=true;
+        config.modern_camera.insert(modern_camera::profile_key(&t.id,&config.profile),settings);
+        assert!(launch_plan(&config,&t,&[m]).unwrap_err().contains("not yet supported"));
     }
     #[test]
     fn persistence_roundtrip() {

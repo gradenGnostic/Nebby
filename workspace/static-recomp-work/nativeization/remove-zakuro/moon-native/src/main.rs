@@ -24,7 +24,7 @@ fn main(){
     if std::env::args().nth(1).as_deref()==Some("--capabilities") {
         println!("modern_camera={}",cfg!(nebby_modern_camera));
         println!("modern_camera_axes={}",cfg!(nebby_modern_camera));
-        println!("scene_projection={}",cfg!(nebby_scene_projection));return;
+        println!("scene_projection={}",cfg!(nebby_scene_projection)||cfg!(nebby_alpha_mods));return;
     }
     env_logger::init();
     let args:Vec<_>=std::env::args().collect();assert_eq!(args.len(),4,"pokemoon-native <game> <profile> <native CTR library>");
@@ -37,18 +37,33 @@ fn main(){
     process.attach_linked(&linked).unwrap();
     let save_root=std::path::PathBuf::from(std::env::var_os("POKEMOON_NATIVE_FS_ROOT").expect("native save profile required"));
     let identity=console_identity(&save_root).expect("native persistent console identity");
-    process.services=Some(ProcessServices{directory:ServiceNamespace::new(["cfg:u","cfg:s","cfg:i","APT:A","APT:U","APT:S","ndm:u","fs:USER","hid:USER","hid:SPVR","gsp::Gpu","dsp::DSP","y2r:u","frd:u","ssl:C","nwm::UDS","ldr:ro","boss:U"]),objects:ServiceObjects::new(ServiceRouter::new(Path::new(&args[3]),2,1,0,identity).unwrap()),hid:HidSession::open(&args[3]).unwrap(),dsp:DspSession::open(&args[3]).unwrap(),gsp:GspSession::open(&args[3]).unwrap()});
+    process.services=Some(ProcessServices{directory:ServiceNamespace::new(["cfg:u","cfg:s","cfg:i","APT:A","APT:U","APT:S","ndm:u","fs:USER","hid:USER","hid:SPVR","gsp::Gpu","dsp::DSP","y2r:u","frd:u","ssl:C","nwm::UDS","ldr:ro","boss:U","ptm:u"]),objects:ServiceObjects::new(ServiceRouter::new(Path::new(&args[3]),2,1,0,identity).unwrap()),hid:HidSession::open(&args[3]).unwrap(),dsp:DspSession::open(&args[3]).unwrap(),gsp:GspSession::open(&args[3]).unwrap()});
     pokemon3ds_runtime::platform::input::configure();
     let frontend=std::env::var("POKEMOON_TRIAEVUM_FRONTEND_LIB").expect("native PICA frontend library required");
     process.gpu=Some(pokemon3ds_runtime::platform::gpu::NativeGpu::new(pokemon3ds_runtime::platform::pica::PicaFrontend::open(Path::new(&frontend)).unwrap()));
     let window=pokemon3ds_runtime::platform::HostWindow::open(Path::new(&frontend)).unwrap();
+    window.install_error_presenter(&mut process.services.as_mut().unwrap().objects.router).unwrap();
+    #[cfg(nebby_alpha_mods)]
+    unsafe extern "C" {fn alpha_mod_host_frame(aspect:f32);fn alpha_mod_observer(observer:Option<unsafe extern "C" fn(f32)>);fn alpha_mod_field_module(base:u32,size:u32);}
+    #[cfg(nebby_alpha_mods)]
+    unsafe{alpha_mod_observer(window.scene_projection_observer());}
     #[cfg(nebby_scene_projection)]
     unsafe extern "C" {
         fn moon_scene_projection_host_aspect(aspect:f32);
         fn moon_scene_projection_observer(observer:Option<unsafe extern "C" fn(f32)>);
+        fn moon_battle_module(base:u32,size:u32);
+        fn moon_battle_observer(observer:Option<unsafe extern "C" fn(u32)>);
+        fn moon_battle_page_observer(observer:Option<unsafe extern "C" fn(u32)>);
+        fn moon_battle_touch_observer(observer:Option<unsafe extern "C" fn(u32)>);
     }
     #[cfg(nebby_scene_projection)]
     unsafe{moon_scene_projection_observer(window.scene_projection_observer());}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_observer(window.title_observer_u32(c"moon_native_battle_route"));}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_page_observer(window.title_observer_u32(c"moon_battle_page_observed"));}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_touch_observer(window.title_observer_u32(c"moon_battle_touch_observed"));}
     let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).unwrap();
     let started=std::time::Instant::now();
     let mut gamepads=pokemon3ds_runtime::platform::gamepad::Gamepads::new();
@@ -57,8 +72,20 @@ fn main(){
     loop{
         let tick=process.cpu.cycles;
         if tick>=timing.frame{
+            #[cfg(nebby_scene_projection)]
+            {
+                let battle=process.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("battle.cro")||m.name.eq_ignore_ascii_case("battle"));
+                let (base,size)=battle.map_or((0,0),|m|(m.base,m.size));
+                unsafe{moon_battle_module(base,size);}
+            }
             let p=&mut *process;let services=p.services.as_mut().unwrap();
             let mut input=window.input();gamepads.sample(&mut input);
+            #[cfg(nebby_alpha_mods)]
+            {
+                let module=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("DllField"));
+                let(base,size)=module.map_or((0,0),|m|(m.base,m.size));
+                unsafe{alpha_mod_field_module(base,size);alpha_mod_host_frame(window.scene_aspect());}
+            }
             #[cfg(nebby_scene_projection)]
             unsafe{moon_scene_projection_host_aspect(window.scene_aspect());}
             #[cfg(nebby_modern_camera)]

@@ -13,6 +13,10 @@ void __real_f_003113F4(Context *ctx) {
 void __real_f_00350018(Context *ctx) {
     assert(!memcmp(ctx,&before,sizeof(*ctx)));++called;
 }
+void __real_f_001091B0(Context *ctx) {(void)ctx;}
+void __real_f_002A79B8(Context *ctx) {(void)ctx;}
+void __real_f_002A0850(Context *ctx) {(void)ctx;}
+void __real_f_002A0900(Context *ctx) {(void)ctx;}
 int main(void) {
     Context *ctx=calloc(1,sizeof(*ctx));assert(ctx);
     const uint32_t entries[]={0x003113F4,0x003113F8,0x00350018,0x00350048};

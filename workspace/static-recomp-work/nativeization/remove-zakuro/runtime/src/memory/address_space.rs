@@ -3,6 +3,60 @@ use super::{owner::{AddressSpaceOwner,Mapping},page_span};
 use crate::{GuestMemory,execution::{arm::Bus,aot::AotMemory},services::router::ServiceMemory};
 use std::collections::BTreeMap;
 const PAGE_SIZE:u32=4096;
+#[cfg(test)]mod alias_tests{
+    use super::*;
+    use crate::process::svc::AllocationMemory;
+    #[test]
+    #[ignore="requires native address-space shared library"]
+    fn native_alias_roundtrip(){
+        let library=std::env::var("NATIVE_MEMORY_TEST_LIB").unwrap();
+        let owner=AddressSpaceOwner::open(&library,0x8000000,0x4000000).unwrap();
+        let mut memory=AddressSpace::new(owner);let backing=memory.allocate(1,12288).unwrap();
+        memory.map(Mapping{base:0x8000000,physical:backing,size:12288,permission:3,state:5}).unwrap();
+        assert!(memory.write_bytes(0x8001000,b"alias"));
+        memory.map_alias(0x9000000,0x8001000,4096,3).unwrap();
+        let mut data=[0;5];assert!(memory.read_bytes(0x9000000,&mut data));assert_eq!(&data,b"alias");
+        assert!(!memory.read_bytes(0x8001000,&mut data));
+        assert_eq!(memory.query(0x9000000).state,9);
+        assert_eq!(memory.query(0x8001000).state,8);
+        assert_eq!(memory.query(0x8002000).permission,3);
+        assert!(memory.write_bytes(0x8002000,b"tail"));
+        assert!(memory.write_bytes(0x9000000,b"other"));
+        assert!(memory.unmap_alias(0x9000000,0x8000000,4096).is_err());
+        memory.unmap_alias(0x9000000,0x8001000,4096).unwrap();
+        assert!(memory.read_bytes(0x8001000,&mut data));assert_eq!(&data,b"other");
+        assert!(!memory.read_bytes(0x9000000,&mut data));
+        assert!(memory.write_bytes(0x8000000,b"prefix"));
+        assert_eq!(memory.query(0x8001000).state,5);
+        memory.protect_pages(0x8001000,4096,1).unwrap();
+        assert!(memory.read_bytes(0x8001000,&mut data));
+        assert!(!memory.write_bytes(0x8001000,b"write"));
+        assert!(memory.write_bytes(0x8000000,b"prefix"));
+        assert!(memory.protect_pages(0x8001000,12288,3).is_err());
+        assert_eq!(memory.query(0x8001000).permission,1);
+        memory.protect_pages(0x8001000,4096,3).unwrap();
+        assert!(memory.write_bytes(0x8001000,b"write"));
+    }
+    #[test]
+    #[ignore="requires native address-space shared library"]
+    fn native_shared_unmap_retains_backing(){
+        use crate::process::svc::{SharedMapping,SharedUnmapping};
+        let library=std::env::var("NATIVE_MEMORY_TEST_LIB").unwrap();
+        let owner=AddressSpaceOwner::open(&library,0x8000000,0x4000000).unwrap();
+        let mut memory=AddressSpace::new(owner);let backing=memory.allocate(1,8192).unwrap();
+        memory.map(Mapping{base:0x8000000,physical:backing,size:8192,permission:3,state:5}).unwrap();
+        assert!(memory.write_bytes(0x8000000,b"shared"));
+        assert_eq!(memory.map_shared(0x10004000,backing,4096,1).unwrap(),0x10004000);
+        let mut data=[0;6];assert!(memory.read_bytes(0x10004000,&mut data));assert_eq!(&data,b"shared");
+        memory.unmap_shared(0x10004000,4096).unwrap();
+        assert!(!memory.read_bytes(0x10004000,&mut data));
+        assert!(memory.read_bytes(0x8000000,&mut data));assert_eq!(&data,b"shared");
+        assert!(memory.write_bytes(0x8001000,b"neighbor"));
+        memory.map_shared(0x10004000,backing,4096,3).unwrap();
+        assert!(memory.write_bytes(0x10004000,b"mapped"));
+        assert!(memory.read_bytes(0x8000000,&mut data));assert_eq!(&data,b"mapped");
+    }
+}
 pub struct AddressSpace {
     owner:AddressSpaceOwner,
     read:Box<[*mut u8]>,write:Box<[*mut u8]>,mappings:BTreeMap<u32,Mapping>,
@@ -43,6 +97,14 @@ impl AddressSpace {
             let pointer=unsafe{pointer.add(offset*PAGE_SIZE as usize)};
             self.read[page]=if mapping.permission&1!=0{pointer}else{std::ptr::null_mut()};
             self.write[page]=if mapping.permission&2!=0{pointer}else{std::ptr::null_mut()};
+        }
+        let end=mapping.base as u64+mapping.size as u64;
+        let overlapping:Vec<_>=self.mappings.values().copied().filter(|old|(old.base as u64)<end&&(old.base as u64+old.size as u64)>mapping.base as u64).collect();
+        for old in overlapping{
+            self.mappings.remove(&old.base);
+            if old.base<mapping.base{self.mappings.insert(old.base,Mapping{size:mapping.base-old.base,..old});}
+            let old_end=old.base as u64+old.size as u64;
+            if old_end>end{let base=end as u32;self.mappings.insert(base,Mapping{base,physical:old.physical+(base-old.base),size:(old_end-end)as u32,..old});}
         }
         self.mappings.insert(mapping.base,mapping);Ok(())
     }
@@ -99,6 +161,7 @@ impl AddressSpace {
     }
 }
 impl ServiceMemory for AddressSpace {
+    fn allocate_shared(&mut self,size:u32)->Option<u32>{self.allocate(2,size)}
     fn check_span(&self,address:u32,size:usize,writable:bool)->bool {
         let Some(pages)=u32::try_from(size).ok().and_then(|size|page_span(address,size))else{return false;};
         let table=if writable{&self.write}else{&self.read};pages.into_iter().all(|page|!table[page].is_null())
@@ -217,7 +280,62 @@ impl crate::process::svc::SharedMapping for AddressSpace {
         Ok(chosen)
     }
 }
+impl crate::process::svc::SharedUnmapping for AddressSpace {
+    fn unmap_shared(&mut self,address:u32,size:u32)->Result<(),u32>{
+        self.unmap(address,size).map_err(|_|0xe0e01bf5u32)
+    }
+}
 impl crate::process::svc::AllocationMemory<u32> for AddressSpace {
+    fn protect_pages(&mut self,address:u32,size:u32,permission:u32)->Result<(),u32>{
+        if address%4096!=0||size==0||size%4096!=0||address.checked_add(size).is_none()||!matches!(permission,0|1|3){return Err(0xe0e01bf5);}
+        let mut updated=Vec::new();let mut offset=0;
+        while offset<size{
+            let original=self.mapping_at(address+offset).ok_or(0xe0e01bf5u32)?;
+            let within=address+offset-original.base;
+            let count=(original.size-within).min(size-offset);
+            updated.push(Mapping{base:address+offset,physical:original.physical+within,size:count,permission,state:original.state});
+            offset+=count;
+        }
+        self.unmap(address,size).map_err(|_|0xe0e01bf5u32)?;
+        for mapping in updated{self.map(mapping).map_err(|_|0xe0e01bf5u32)?;}
+        Ok(())
+    }
+    fn unmap_alias(&mut self,destination:u32,source:u32,size:u32)->Result<(),u32>{
+        if destination%4096!=0||source%4096!=0||size==0||size%4096!=0||destination.checked_add(size).is_none()||source.checked_add(size).is_none(){return Err(0xe0e01bf5);}
+        let mut restored=Vec::new();let mut offset=0;
+        while offset<size{
+            let alias=self.mapping_at(destination+offset).ok_or(0xe0e01bf5u32)?;
+            let original=self.mapping_at(source+offset).ok_or(0xe0e01bf5u32)?;
+            if alias.state!=9||original.state!=8||alias.physical+(destination+offset-alias.base)!=original.physical+(source+offset-original.base){return Err(0xe0e01bf5);}
+            let within=source+offset-original.base;
+            let count=(original.size-within).min(alias.size-(destination+offset-alias.base)).min(size-offset);
+            restored.push(Mapping{base:source+offset,physical:original.physical+within,size:count,permission:3,state:5});
+            offset+=count;
+        }
+        self.unmap(destination,size).map_err(|_|0xe0e01bf5u32)?;
+        self.unmap(source,size).map_err(|_|0xe0e01bf5u32)?;
+        for mapping in restored{self.map(mapping).map_err(|_|0xe0e01bf5u32)?;}
+        Ok(())
+    }
+    fn map_alias(&mut self,destination:u32,source:u32,size:u32,permission:u32)->Result<(),u32>{
+        if destination%4096!=0||source%4096!=0||size==0||size%4096!=0||destination.checked_add(size).is_none()||source.checked_add(size).is_none()||!matches!(permission,1|3){return Err(0xe0e01bf5);}
+        let mut mappings=Vec::new();let mut offset=0;
+        while offset<size{
+            let original=self.mapping_at(source+offset).ok_or(0xe0e01bf5u32)?;
+            if original.state!=5||original.permission&3!=3{return Err(0xe0e01bf5);}
+            let within=source+offset-original.base;
+            let count=(original.size-within).min(size-offset);
+            if (destination+offset..destination+offset+count).step_by(4096).any(|page|self.mapping_at(page).is_some()){return Err(0xe0e01bf5);}
+            mappings.push(Mapping{base:destination+offset,physical:original.physical+within,size:count,permission,state:9});
+            offset+=count;
+        }
+        self.unmap(source,size).map_err(|_|0xe0e01bf5u32)?;
+        for mapping in mappings{
+            self.map(Mapping{base:source+(mapping.base-destination),permission:0,state:8,..mapping}).map_err(|_|0xe0e01bf5u32)?;
+            self.map(mapping).map_err(|_|0xe0e01bf5u32)?;
+        }
+        Ok(())
+    }
     fn allocate_region(&mut self,region:&u32,size:u32)->Result<u32,u32>{
         self.allocate(*region,size).ok_or(0xd86007f3)
     }

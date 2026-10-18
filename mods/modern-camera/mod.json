@@ -1,10 +1,10 @@
 {
   "id": "modern-camera",
   "name": "Modern Camera",
-  "description": "Mouse/right-stick orbit, follow camera and camera-relative movement. Requires a camera-enabled native build.",
-  "titles": ["0004000000175E00"],
+  "description": "Mouse/right-stick orbit and follow camera. Alpha preview keeps retail FOV; collision and camera-relative movement remain Moon-only. Requires Build / Update Recomp.",
+  "titles": ["0004000000175E00", "000400000011C500"],
   "platforms": ["desktop"],
   "available": true,
   "environment": {},
-  "revisions": ["1.0"]
+  "revisions": ["1.0", "Rev 2"]
 }

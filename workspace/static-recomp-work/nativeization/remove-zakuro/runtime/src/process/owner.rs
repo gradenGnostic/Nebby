@@ -22,6 +22,7 @@ pub struct NativeProcess {
     pub filesystem:crate::services::fs_ipc::NativeFsState,
     pub recompiled:Option<crate::execution::aot::Library>,
     pub interpreter_fallback_entries:u64,
+    pub aot_dispatched_instructions:u64,
     pub gpu:Option<crate::platform::gpu::NativeGpu>,
 }
 pub struct ProcessServices {
@@ -46,7 +47,7 @@ impl NativeProcess {
         kernel.reschedule_pending=true;
         let mut cpu=Cpu::new();
         if !kernel.schedule(&mut cpu,0){return Err(ImageError("native primary thread not runnable".into()));}
-        Ok(Self{image,memory,kernel,cpu,loader:LoaderState::default(),exited:false,services:None,filesystem:Default::default(),recompiled:None,interpreter_fallback_entries:0,gpu:None})
+        Ok(Self{image,memory,kernel,cpu,loader:LoaderState::default(),exited:false,services:None,filesystem:Default::default(),recompiled:None,interpreter_fallback_entries:0,aot_dispatched_instructions:0,gpu:None})
     }
     pub fn attach_linked(&mut self,linked:&crate::execution::aot::Linked)->Result<(),String>{
         if linked.program_id()!=self.kernel.program_id{return Err("linked AOT title differs from native process image".into());}
@@ -59,6 +60,7 @@ impl NativeProcess {
         if let Some(library)=self.recompiled.as_ref(){
             if library.has_code(self.cpu.regs[15]|self.cpu.cpsr.thumb as u32){
                 let (ran,stop)=library.run(&mut self.cpu,&mut self.memory,budget);
+                self.aot_dispatched_instructions=self.aot_dispatched_instructions.saturating_add(ran);
                 if ran!=0||!matches!(stop,Stop::Left){return stop;}
             }
         }
@@ -71,12 +73,21 @@ impl NativeProcess {
     /// Returned placements update the caller's linked AOT module table.
     pub fn send_sync_request(&mut self)->Result<Vec<super::loader::ModulePlacement>,String>{
         use crate::{ipc::message::{CommandBuffer,Header},services::{service_kind,ServiceKind}};
-        let Some(target)=super::svc::session_target(&mut self.kernel,&mut self.cpu.regs)else{return Ok(Vec::new());};
+        let requested_handle=self.cpu.regs[0];
+        let Some(target)=super::svc::session_target(&mut self.kernel,&mut self.cpu.regs)else{
+            log::warn!("NATIVE_IPC_INVALID_HANDLE handle={requested_handle:08x} lr={:08x}",self.cpu.regs[14]);
+            return Ok(Vec::new());
+        };
         let tls=self.kernel.current().ok_or("native IPC requires a running thread")?.tls;
         let buffer=CommandBuffer::new(tls);
         let mut words=[0;64];
         for(index,word)in words.iter_mut().enumerate(){*word=buffer.get(&mut self.memory,index as u32);}
+        static IPC_TRACE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+        if *IPC_TRACE.get_or_init(||std::env::var_os("POKEMON3DS_TRACE_IPC").is_some()) && target.name()!="gsp::Gpu"{
+            log::info!("NATIVE_IPC_TRACE target={target:?} header={:08x} words={:08x?} lr={:08x}",words[0],&words[1..6],self.cpu.regs[14]);
+        }
         let mut placements=Vec::new();
+        let request_header=words[0];
         match service_kind(target.name()).ok_or_else(||format!("unregistered native IPC service {}",target.name()))?{
             ServiceKind::Gsp=>{
                 let gsp=&mut self.services.as_mut().ok_or("native GSP session not attached")?.gsp;
@@ -95,23 +106,50 @@ impl NativeProcess {
                     image_path:&self.image.path,romfs_range:self.image.title.romfs_level3_range(),tick:self.cpu.cycles};
                 let header=Header(words[0]);
                 crate::services::fs_ipc::handle(&mut context,&buffer,header,&target);
+                let result=buffer.get(&mut self.memory,1);
+                if result&0x80000000!=0 {log::warn!("NATIVE_FS_IPC_ERROR service={} request={request_header:08x} result={result:08x}",target.name());}
                 return Ok(Vec::new());
             }
             ServiceKind::Directory|ServiceKind::BackgroundStorage=>{
-                self.services.as_mut().ok_or("native service namespace not attached")?.directory
+                let outcome=self.services.as_mut().ok_or("native service namespace not attached")?.directory
                     .dispatch(&mut words,&mut self.kernel,service_kind(target.name())==Some(ServiceKind::BackgroundStorage))?;
+                if let Some(name)=outcome.unavailable{log::warn!("NATIVE_SERVICE_UNAVAILABLE {name}");}
             }
             ServiceKind::Loader=>{
                 placements=self.loader.loader.dispatch(&mut words,&mut self.memory,self.kernel.program_id)
                     .map_err(|error|format!("native loader request rejected: {error:?}"))?;
                 if let Some(library)=self.recompiled.as_mut(){for module in &placements{library.place(&module.name,module.base);}}
             }
-            kind@ (ServiceKind::Config|ServiceKind::Ndm|ServiceKind::Apt|ServiceKind::Y2r|ServiceKind::Friends|ServiceKind::Ssl|ServiceKind::Uds)=>{
+            ServiceKind::Ptm=>crate::services::ptm::dispatch(&mut words,&mut self.memory)?,
+            ServiceKind::Apt if words[0]==0x00440000=>{
+                use crate::kernel::{KObject,SharedMemory};
+                let cached=self.kernel.objects.iter().find_map(|(id,obj)|match obj {
+                    KObject::SharedMemory(block) if block.name=="SharedFont"=>Some((id,block.address)),_=>None
+                });
+                let (object,address)=if let Some(cached)=cached {cached}else {
+                    let size=(crate::services::shared_font::build(0).len() as u32).div_ceil(0x1000)*0x1000;
+                    let paddr=self.memory.allocate(2,size).ok_or("native shared font allocation failed")?;
+                    let address=self.kernel.linear_base.checked_add(paddr.checked_sub(0x20000000).ok_or("shared font physical base")?).ok_or("shared font address overflow")?;
+                    let bytes=crate::services::shared_font::build(address);
+                    if !self.memory.write_gpu(paddr,&bytes){return Err("shared font upload failed".into());}
+                    self.memory.map(crate::memory::owner::Mapping{base:address,size,physical:paddr,permission:1,state:6})?;
+                    let object=self.kernel.objects.insert(KObject::SharedMemory(SharedMemory{name:"SharedFont".into(),address,size,paddr,mapped_at:Some(address)}));
+                    self.kernel.objects.add_ref(object);
+                    log::info!("NATIVE_APT_SHARED_FONT address={address:08x} size={size} source=generated_ascii");
+                    (object,address)
+                };
+                words[0]=0x00440082;words[1]=0;words[2]=address;words[3]=0;
+                words[4]=self.kernel.handles.create(&mut self.kernel.objects,object,"native shared font");
+            }
+            kind@ (ServiceKind::Config|ServiceKind::Ndm|ServiceKind::Apt|ServiceKind::Y2r|ServiceKind::Ssl|ServiceKind::Uds|ServiceKind::Friends)=>{
                 let service=match kind{ServiceKind::Config=>0,ServiceKind::Ndm=>1,ServiceKind::Apt=>2,ServiceKind::Y2r=>3,ServiceKind::Friends=>4,ServiceKind::Ssl=>5,ServiceKind::Uds=>6,_=>unreachable!()};
                 self.services.as_mut().ok_or("native service objects not attached")?.objects
                     .dispatch(service,&mut words,&mut self.memory,tls.checked_add(0x180).ok_or("native static buffer table overflow")?,&mut self.kernel)?;
             }
             kind=>return Err(format!("native process service hook not connected: {kind:?}")),
+        }
+        if words[1] & 0x80000000 != 0 {
+            log::warn!("NATIVE_IPC_ERROR service={} request={request_header:08x} result={:08x}",target.name(),words[1]);
         }
         let header=Header(words[0]);let count=1+header.normal_params()+header.translate_params();
         if count>64{return Err("native IPC reply overflow".into());}
@@ -140,6 +178,7 @@ impl NativeProcess {
             0x08=>svc::create_thread(&mut self.kernel,&mut self.cpu.regs,&mut self.memory),
             0x1e=>svc::create_memory_block(&mut self.kernel,&mut self.cpu.regs,&mut self.memory),
             0x1f=>{svc::map_memory_block(&mut self.kernel,&mut self.cpu.regs,&mut self.memory);}
+            0x20=>svc::unmap_memory_block(&mut self.kernel,&mut self.cpu.regs,&mut self.memory),
             0x22=>svc::arbitrate(&mut self.kernel,&mut self.cpu.regs,tick,&mut self.memory),
             0x24|0x25=>{svc::wait_registers(&mut self.kernel,&mut self.cpu.regs,tick,&mut self.memory,number);}
             0x2b=>{let committed=self.memory.region_used(self.kernel.memory_region)as u64;svc::process_info(&mut self.kernel,&mut self.cpu.regs,committed);}

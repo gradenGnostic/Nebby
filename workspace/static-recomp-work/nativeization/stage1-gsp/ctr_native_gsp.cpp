@@ -62,6 +62,8 @@ struct CallbackGpu final : CtrGpuBackend {
         return action && action(context,3,f.Screen,args,6);
     }
     void SetLcdForceBlack(bool b) override {if(action)action(context,4,b,nullptr,0);}
+    bool SaveVramState() override {return action && action(context,5,0,nullptr,0);}
+    bool RestoreVramState() override {return action && action(context,6,0,nullptr,0);}
     std::vector<uint8_t> TakeInterrupts() override {auto out=std::move(interrupts);interrupts.clear();return out;}
 };
 struct Runtime {
@@ -74,6 +76,9 @@ struct Runtime {
 #define API extern "C" __attribute__((visibility("default")))
 API void* ctr_native_gsp_create() noexcept {try{return new Runtime;}catch(...){return nullptr;}}
 API void ctr_native_gsp_destroy(void* p) noexcept {delete static_cast<Runtime*>(p);}
+API bool ctr_native_gsp_has_gpu_right(void* p) noexcept {
+    return p && static_cast<Runtime*>(p)->service.HasGpuRight();
+}
 struct ServicesRuntime {
     CallbackMemory memory;
     CtrIpcRouter router;
@@ -124,6 +129,17 @@ struct ServicesRuntime {
 };
 API void* ctr_native_services_create(uint32_t region,uint32_t language,uint32_t model,uint64_t identity) noexcept {try{return new ServicesRuntime(region,language,model,identity);}catch(...){return nullptr;}}
 API void ctr_native_services_destroy(void* p) noexcept {delete static_cast<ServicesRuntime*>(p);}
+using PresentError = bool(*)(void*,uint32_t,int32_t,const char16_t*,size_t);
+API bool ctr_native_services_set_error_presenter(void* p,void* context,PresentError present) noexcept {
+    try {
+        if(!p || !present)return false;
+        static_cast<ServicesRuntime*>(p)->apt->SetErrorPresenter(
+            [context,present](uint32_t type,int32_t code,std::span<const char16_t> message){
+                return present(context,type,code,message.data(),message.size());
+            });
+        return true;
+    }catch(...){return false;}
+}
 API uint32_t ctr_native_services_object_identity(void* p,uint32_t handle) noexcept {
     try{auto& runtime=*static_cast<ServicesRuntime*>(p);auto object=runtime.router.KernelObject(handle);
         if(!object)return 0;

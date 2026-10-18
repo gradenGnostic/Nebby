@@ -47,6 +47,60 @@ CtrGspService::CtrGspService(GuestAddressSpace& memory, CtrIpcRouter& router,
 CtrResult CtrGspService::Dispatch(std::span<std::uint32_t> commandBuffer) {
     if (commandBuffer.empty()) return CtrIpcRouter::UnhandledResult;
     const std::uint32_t request = commandBuffer[0];
+    if (request == 0x00190000U && commandBuffer.size() >= 2 && mBackend) {
+        if (!mBackend->SaveVramState()) return CtrIpcRouter::UnhandledResult;
+        mSavedFramebuffers = mFramebuffers;
+        mSavedForceBlack = mForceBlack;
+        mVramSaved = true;
+        commandBuffer[0] = 0x00190040U;
+        commandBuffer[1] = 0;
+        return 0;
+    }
+    if (request == 0x001A0000U && commandBuffer.size() >= 2 && mBackend) {
+        if (mVramSaved) {
+            if (!mBackend->RestoreVramState()) return CtrIpcRouter::UnhandledResult;
+            for (const auto& fb : mSavedFramebuffers)
+                if (fb.Stride && !mBackend->SetFramebuffer(fb))
+                    return CtrIpcRouter::UnhandledResult;
+            mFramebuffers = mSavedFramebuffers;
+            mForceBlack = mSavedForceBlack;
+            mBackend->SetLcdForceBlack(mForceBlack);
+        }
+        commandBuffer[0] = 0x001A0040U;
+        commandBuffer[1] = 0;
+        return 0;
+    }
+    if (request == 0x00180000U && commandBuffer.size() >= 10) {
+        auto framebuffers = mFramebuffers;
+        // Import returns the next scanout state, including swaps queued since
+        // the last vblank. Addresses retain the guest VA supplied by the SDK.
+        if (mSharedMemory && mSharedMemory->MappedMemory) {
+            for (std::uint32_t screen = 0; screen < 2; ++screen) {
+                const auto record = mMemory.ResolveRead(
+                    mSharedMemory->MappedAddress + 0x200U + screen * 0x40U, 0x40U);
+                if (record.size() != 0x40U) return CtrIpcRouter::UnhandledResult;
+                const auto header = ReadWord(record, 0);
+                if (((header >> 8U) & 0xffU) == 0) continue;
+                const auto index = header & 0xffU;
+                if (index >= 2) return CtrIpcRouter::UnhandledResult;
+                const auto offset = 4U + index * 0x1cU;
+                framebuffers[screen] = CtrGspFramebuffer{screen, ReadWord(record, offset),
+                    ReadWord(record, offset + 4), ReadWord(record, offset + 8),
+                    ReadWord(record, offset + 12), ReadWord(record, offset + 16),
+                    ReadWord(record, offset + 20)};
+            }
+        }
+        commandBuffer[0] = 0x00180240U;
+        commandBuffer[1] = 0;
+        for (std::uint32_t screen = 0; screen < 2; ++screen) {
+            const auto& fb = framebuffers[screen];
+            commandBuffer[2 + screen * 4] = fb.AddressLeft;
+            commandBuffer[3 + screen * 4] = screen == 0 ? fb.AddressRight : 0;
+            commandBuffer[4 + screen * 4] = fb.Format;
+            commandBuffer[5 + screen * 4] = fb.Stride;
+        }
+        return 0;
+    }
     if ((request == kFlushCacheRequest || request == kInvalidateCacheRequest || request == 0x001f0082U) &&
         commandBuffer.size() >= 5 && commandBuffer[3] == 0 &&
         commandBuffer[4] == kCurrentProcessHandle &&
@@ -58,7 +112,17 @@ CtrResult CtrGspService::Dispatch(std::span<std::uint32_t> commandBuffer) {
     }
     if (request == kAcquireRightRequest && commandBuffer.size() >= 4 &&
         commandBuffer[2] == 0 && commandBuffer[3] == kCurrentProcessHandle) {
+        mGpuRightAcquired = true;
         commandBuffer[0] = kAcquireRightResponse;
+        commandBuffer[1] = 0;
+        return 0;
+    }
+    if (request == 0x00170000U && commandBuffer.size() >= 2) {
+        // ReleaseRight relinquishes session ownership, not resources/scanout.
+        // Releasing without ownership also succeeds (CTR GSP contract;
+        // behavioral reference: Azahar gsp_gpu.cpp::ReleaseRight).
+        mGpuRightAcquired = false;
+        commandBuffer[0] = 0x00170040U;
         commandBuffer[1] = 0;
         return 0;
     }
@@ -101,6 +165,7 @@ CtrResult CtrGspService::Dispatch(std::span<std::uint32_t> commandBuffer) {
     if (request == kSetLcdForceBlackRequest && commandBuffer.size() >= 2 &&
         mBackend) {
         mBackend->SetLcdForceBlack(commandBuffer[1] != 0);
+        mForceBlack = commandBuffer[1] != 0;
         commandBuffer[0] = kSetLcdForceBlackResponse;
         commandBuffer[1] = 0;
         return 0;
@@ -116,6 +181,7 @@ CtrResult CtrGspService::Dispatch(std::span<std::uint32_t> commandBuffer) {
             (framebuffer.Format & 7U) > 4U ||
             !mBackend->SetFramebuffer(framebuffer))
             return CtrIpcRouter::UnhandledResult;
+        mFramebuffers[framebuffer.Screen] = framebuffer;
         commandBuffer[0] = kSetBufferSwapResponse;
         commandBuffer[1] = 0;
         return 0;
@@ -238,6 +304,7 @@ bool CtrGspService::OnVBlank() {
             ReadWord(record, offset + 12), ReadWord(record, offset + 16),
             ReadWord(record, offset + 20)};
         if (!mBackend->SetFramebuffer(fb)) return false;
+        mFramebuffers[screen] = fb;
         WriteWord(record, 0, index);
     }
     return QueueInterrupt(2) && QueueInterrupt(3);

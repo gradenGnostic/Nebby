@@ -401,9 +401,23 @@ impl eframe::App for Nebby {
                             ui.heading("Play & build");
                             let build_state=if self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
                             ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
-                            let ready=build_state==nebby_core::library::BuildState::Ready&&self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
+                            let ready=self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
+                            if ready&&build_state!=nebby_core::library::BuildState::Ready{
+                                ui.label("Existing build available. Updating is optional.");
+                            }
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Play").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
+                            if ui.add_enabled(self.job.is_none(),egui::Button::new("Choose existing build…")).clicked(){
+                                if let Some(path)=rfd::FileDialog::new().pick_file(){
+                                    self.config.runtime_executables.insert(self.config.title.clone(),path.to_string_lossy().into_owned());
+                                    self.dirty=true;
+                                    self.status="Existing build selected. No recompilation needed.".into();
+                                }
+                            }
+                            if self.config.runtime_executables.contains_key(&self.config.title)&&ui.button("Use default build").clicked(){
+                                self.config.runtime_executables.remove(&self.config.title);
+                                self.dirty=true;
+                            }
                             ui.add_space(12.);
                             egui::CollapsingHeader::new("Mods").show(ui,|ui|{
                             if ui.button("Import mod descriptor…").clicked() {
@@ -446,7 +460,9 @@ impl eframe::App for Nebby {
                                 );
                                 if m.id=="modern-camera" && enabled {
                                     let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
-                                    let settings=self.config.modern_camera.entry(key).or_default();
+                                    let alpha=self.config.title=="000400000011C500";
+                                    let defaults=nebby_core::modern_camera::Settings::for_title(&self.config.title);
+                                    let settings=self.config.modern_camera.entry(key).or_insert(defaults);
                                     let mut changed=false;
                                     ui.add_enabled_ui(self.job.is_none(),|ui|{
                                         for (label,value,min,max) in [
@@ -456,12 +472,15 @@ impl eframe::App for Nebby {
                                             ("Height",&mut settings.height,-100.,300.),
                                             ("FOV",&mut settings.fov_degrees,25.,85.),
                                             ("Smoothing",&mut settings.smoothing,0.,0.5)] {
-                                            changed|=ui.add(egui::Slider::new(value,min..=max).text(label)).changed();
+                                            changed|=ui.add_enabled(!alpha||label!="FOV",egui::Slider::new(value,min..=max).text(label)).changed();
                                         }
                                         changed|=ui.checkbox(&mut settings.invert_x,"Invert X").changed();
                                         changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
-                                        changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
-                                        changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
+                                        ui.add_enabled_ui(!alpha,|ui|{
+                                            changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
+                                            changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
+                                        });
+                                        if alpha{ui.label("Alpha: retail FOV; collision and camera-relative movement pending. Recenter restores the retail viewing direction.");}
                                         egui::ComboBox::from_id_salt("modern-camera-recenter").selected_text(format!("Recenter: {} / R3",settings.recenter_key)).show_ui(ui,|ui|{
                                             for key in ["R","T","F","Space","F7","F8"] {changed|=ui.selectable_value(&mut settings.recenter_key,key.into(),key).changed();}
                                         });
