@@ -19,6 +19,9 @@
   (missing ctr_native_services_set_error_presenter); rebuilt it from current
   checked-in source. Local Nebby uses the tested native executable via its
   existing-build override and canonical Nebby workspace, not the old lab runtime.
+- Final actual Nebby UI launch, 1280x720 at 2x: loaded existing save into the
+  Pokémon Center with unobstructed field; C opened the contextual native menu,
+  Z closed it. Evidence: nebby-2x-{loaded,menu}.png. No save operation performed.
 
 ## Nebby Single Screen integration
 - Enable Moon -> Mods -> Single Screen. Bundled descriptor now enables both
