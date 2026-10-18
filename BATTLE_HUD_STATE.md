@@ -15,6 +15,10 @@
 - Evidence: data/battle-hud/separation-native/rebuilt-{field,menu,real-root,
   real-moves,real-response}.png and rebuilt-policy.log. Save copy unmodified.
 - Focused native battle routing test and four projection suites pass.
+- Nebby launch exposed an independently stale bundled CTR service library
+  (missing ctr_native_services_set_error_presenter); rebuilt it from current
+  checked-in source. Local Nebby uses the tested native executable via its
+  existing-build override and canonical Nebby workspace, not the old lab runtime.
 
 ## Nebby Single Screen integration
 - Enable Moon -> Mods -> Single Screen. Bundled descriptor now enables both
