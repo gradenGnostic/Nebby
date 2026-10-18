@@ -62,16 +62,13 @@ inline void Draw(ImDrawList&d,ImFont*font,float x,float y,float width,float heig
         d.AddRectFilled({a.x+4,a.y+4},{b.x-4,b.y-4},base[id],round-3);
         d.AddRectFilled({a.x+5,a.y+5},{b.x-5,a.y+h*.43f},rgba(255,255,255,id==unsigned(hovered)?90:55),round-4,ImDrawFlags_RoundCornersTop);
         d.AddRectFilled({a.x+5,a.y+h*.61f},{b.x-5,b.y-5},rgba(0,0,0,35),round-4,ImDrawFlags_RoundCornersBottom);
-        const ImVec2 center{a.x+h*.57f,a.y+h*.51f};
-        d.AddCircleFilled(center,h*.43f,rgba(0,0,0,35),48);
-        d.AddCircle(center,h*.41f,rgba(255,255,255,95),48,h*.025f);
-        icon(d,id,center,h);
+        // Text-only presentation for now; native selection and hit regions stay unchanged.
         float textSize=h*.47f;
-        const float available=b.x-center.x-h*.7f;
+        const float available=b.x-a.x-h*.5f;
         const ImVec2 measured=font->CalcTextSizeA(textSize,10000,0,labels[id].c_str());
         if(measured.x>available)textSize*=available/measured.x;
         const auto size=font->CalcTextSizeA(textSize,10000,0,labels[id].c_str());
-        outlined_text(d,font,textSize,{b.x-h*.20f-size.x,a.y+(h-size.y)*.5f-h*.015f},labels[id].c_str());
+        outlined_text(d,font,textSize,{a.x+(b.x-a.x-size.x)*.5f,a.y+(h-size.y)*.5f-h*.015f},labels[id].c_str());
         if(int(id)==selected){
             ImVec2 t0{a.x-h*.20f,a.y+h*.24f},t1{a.x+h*.085f,a.y+h*.5f},t2{a.x-h*.20f,a.y+h*.76f};
             d.AddTriangleFilled(t0,t1,t2,rgba(255,255,255));d.AddTriangle(t0,t1,t2,rgba(24,20,32),h*.06f);
