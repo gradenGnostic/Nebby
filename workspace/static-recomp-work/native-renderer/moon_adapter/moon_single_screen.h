@@ -13,7 +13,7 @@
 namespace MoonSingleScreen {
 enum Mode:uint32_t { DualScreen=0,NormalSingleScreen=1,BottomPanel=2,BattleOverlay=3,NativePage=4,BattleRoot=5 };
 inline bool Enabled(){static bool enabled=[](){const char*v=std::getenv("NEBBY_MOD_SINGLE_SCREEN");return v&&std::strcmp(v,"1")==0;}();return enabled;}
-inline std::atomic<uint32_t> Context{BottomPanel};
+inline std::atomic<uint32_t> Context{NormalSingleScreen};
 inline std::atomic<bool> DebugDual{false},ManualPanel{false};
 inline std::atomic<uint32_t> Held{0};
 // Retain short host presses even when down/up happen between guest frames.

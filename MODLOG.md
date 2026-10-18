@@ -1,5 +1,15 @@
 # Battle HUD engineering journal
 
+2026-10-18: Replaced legacy always-on Single Screen scanout overlay after the
+user correctly reported a field regression missed by battle-only verification.
+Native title bootstrap now owns semantic UI context (verified UIViewManager
+registry, passive Rotom exclusions, CRO lifecycle). Single Screen always enables
+real battle draw separation; no generic buttons or screenshot controls.
+Paired scanout preserves top/bottom ordering and contextual touch transforms.
+Verified clean field, modal menu input, real Fight -> move list -> turn response.
+Focused battle ABI/routing and all four projection suites pass. No game-code
+regeneration, save writes, unrelated changes, or pushes.
+
 Single Screen integration: bundled enableable descriptor sets both single-screen
 and native battle flags. Reusable symmetric manifest conflicts prevent Detached
 Screens conflicts; Nebby checkboxes uncheck the conflicting selection, persisted

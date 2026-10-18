@@ -1,5 +1,28 @@
 # Shared battle HUD checkpoint
 
+## Single Screen replacement — 2026-10-18
+- User found the old lower-framebuffer overlay permanently covering field play.
+  Root cause: default BottomPanel context; the native bootstrap never published
+  the UI lifecycle updates previously supplied by the removed Zakuro app.
+- Removed legacy unpaired scanout overlay branch. Native bootstrap now reads
+  checked Moon UIViewManager slots and CRO lifecycle once per guest frame.
+  Rotom/passive dialogue stays hidden; modal menus alone show the lower panel.
+- Real battle draws use the existing HUD-separation hooks. Single Screen itself
+  enables them even when a stale profile omits NEBBY_BATTLE_HUD. F9 dual-screen
+  and F10 manual recovery still gate native redirection correctly.
+- Runtime verified: clean loaded field, S menu, touch opens/closes a menu,
+  native Fight touch opens move/PP list, move touch advances real battle.
+- Evidence: data/battle-hud/separation-native/rebuilt-{field,menu,real-root,
+  real-moves,real-response}.png and rebuilt-policy.log. Save copy unmodified.
+- Focused native battle routing test and four projection suites pass.
+- Nebby launch exposed an independently stale bundled CTR service library
+  (missing ctr_native_services_set_error_presenter); rebuilt it from current
+  checked-in source. Local Nebby uses the tested native executable via its
+  existing-build override and canonical Nebby workspace, not the old lab runtime.
+- Final actual Nebby UI launch, 1280x720 at 2x: loaded existing save into the
+  Pokémon Center with unobstructed field; C opened the contextual native menu,
+  Z closed it. Evidence: nebby-2x-{loaded,menu}.png. No save operation performed.
+
 ## Nebby Single Screen integration
 - Enable Moon -> Mods -> Single Screen. Bundled descriptor now enables both
   NEBBY_MOD_SINGLE_SCREEN and NEBBY_BATTLE_HUD and ships in desktop staging.

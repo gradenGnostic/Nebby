@@ -107,6 +107,9 @@ int main(void){
     assert(!moon_battle_projection(&c,0x101000,fallback));
     policy=1;assert(moon_battle_projection(&c,0x101000,fallback));
     setenv("NEBBY_BATTLE_HUD","0",1);
+    float single_only[16]={0,2.f/240,0,0,-2.f/320,0,0,0,0,0,1,0,0,0,0,1};
+    assert(moon_battle_projection(&c,0x101000,single_only));
+    setenv("NEBBY_MOD_SINGLE_SCREEN","0",1);
     assert(moon_battle_pane_begin(&c,0x11e000,saved_matrix)==0);
     moon_battle_module(0,0);assert(published==0);assert(page_snapshot==0);
     assert(originals==4);puts("Battle native routing: guards, ABI, target, unload pass");

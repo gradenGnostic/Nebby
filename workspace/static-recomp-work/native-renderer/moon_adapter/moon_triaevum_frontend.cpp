@@ -336,7 +336,10 @@ extern "C" void moon_battle_touch_observed(uint32_t packed) noexcept {
     }
 }
 extern "C" void moon_single_screen_context(uint32_t context) noexcept {
-    if(MoonSingleScreen::Enabled()&&context>=1&&context<=5)MoonSingleScreen::Context=context;
+    if(MoonSingleScreen::Enabled()&&(context==1||context==2)) {
+        if(MoonSingleScreen::Context.exchange(context)!=context)
+            std::fprintf(stderr,"MOON_HUD_POLICY=%s\n",context==1?"scene":"modal-menu");
+    }
 }
 extern "C" void moon_single_screen_command(uint32_t command) noexcept {
     if(!MoonSingleScreen::Enabled())return;
@@ -581,7 +584,12 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         std::string error;
         // Production API separates transfer recording from snapshot scanout.
         bool accepted = runtime.nativeBackend->SubmitPicaDisplayTransfer(transfer, &error);
-        const bool pairedDual = MoonSingleScreen::NativeBattlePass || MoonSingleScreen::Detached() ||
+        if(MoonSingleScreen::Enabled()) {
+            static unsigned firstTransfers=0;
+            if(firstTransfers++<8)std::fprintf(stderr,"MOON_HUD_TRANSFER output=%ux%u accepted=%d error=%s\n",
+                transfer.OutputWidth,transfer.OutputHeight,accepted,error.c_str());
+        }
+        const bool pairedDual = MoonSingleScreen::Enabled() || MoonSingleScreen::NativeBattlePass || MoonSingleScreen::Detached() ||
             (MoonSingleScreen::Enabled()&&MoonSingleScreen::DebugDual) ||
             (MoonSingleScreen::Enabled() && MoonSingleScreen::ManualOnly()) || (!MoonSingleScreen::Enabled() &&
             std::getenv("TRIAEVUM_DUAL_SCREEN_SCANOUT") &&
@@ -611,7 +619,7 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
             bottom.PresentationRegion=Fast::Renderer3ds::ScreenRegion{0,.5f,1,.5f};
             bottom.PresentationMode=Fast::Renderer3ds::PicaPresentationMode::AlphaOverlay;
             bottom.PresentationOpaque=true;
-            if(MoonSingleScreen::Enabled() && MoonSingleScreen::ManualOnly()){
+            if(MoonSingleScreen::Enabled()){
                 const auto mode=MoonSingleScreen::Current();
                 top.PresentationRegion=mode==MoonSingleScreen::DualScreen
                     ?Fast::Renderer3ds::ScreenRegion{0,0,1,.5f}:Fast::Renderer3ds::ScreenRegion{};
@@ -635,16 +643,7 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
             transfer.Present=false; // Already composited, in stable top/bottom order.
         }
         else if (accepted) {
-            if (MoonSingleScreen::Enabled()) {
-                const auto mode=MoonSingleScreen::Current();
-                const bool top=transfer.OutputHeight==400;
-                transfer.Present=top || (mode!=MoonSingleScreen::NormalSingleScreen&&mode!=MoonSingleScreen::NativePage&&mode!=MoonSingleScreen::BattleRoot);
-                if(top) transfer.PresentationRegion=mode==MoonSingleScreen::DualScreen
-                    ?Fast::Renderer3ds::ScreenRegion{0,0,1,.5f}:Fast::Renderer3ds::ScreenRegion{};
-                else {transfer.PresentationRegion=MoonSingleScreen::BottomRegion();transfer.PresentationMode=Fast::Renderer3ds::PicaPresentationMode::AlphaOverlay;transfer.PresentationOpaque=mode!=MoonSingleScreen::DualScreen;}
-                static uint32_t previous=UINT32_MAX;
-                if(previous!=mode){previous=mode;std::fprintf(stderr,"SINGLE_SCREEN_PRESENT mode=%u top=400x240 bottom=320x240\n",mode);}
-            } else if (!std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY") || transfer.OutputHeight == 400) {
+            if (!std::getenv("POKEMOON_TRIAEVUM_CAPTURE_TOP_ONLY") || transfer.OutputHeight == 400) {
                 transfer.Present = true;
 #ifdef __ANDROID__
                 // Original screen semantics on Android, not the shelved desktop overlay.

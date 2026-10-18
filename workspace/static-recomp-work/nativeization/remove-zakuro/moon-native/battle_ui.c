@@ -24,7 +24,7 @@ static unsigned queued_count;
 static uint32_t active_page;
 static struct {uint32_t tls,role,bottom;} draw_scope[16];
 static int setting(const char*name){const char*v=getenv(name);return v&&!strcmp(v,"1");}
-static int enabled(void){return setting("NEBBY_BATTLE_HUD")&&
+static int enabled(void){return (setting("NEBBY_BATTLE_HUD")||setting("NEBBY_MOD_SINGLE_SCREEN"))&&
     !setting("NEBBY_DETACHED_SCREENS")&&(!policy_query||policy_query());}
 static int readword(Context*c,uint32_t a,uint32_t*out){
     if(a>UINT32_MAX-3)return 0;
