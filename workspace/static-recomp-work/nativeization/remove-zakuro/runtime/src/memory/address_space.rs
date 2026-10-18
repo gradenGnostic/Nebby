@@ -3,6 +3,25 @@ use super::{owner::{AddressSpaceOwner,Mapping},page_span};
 use crate::{GuestMemory,execution::{arm::Bus,aot::AotMemory},services::router::ServiceMemory};
 use std::collections::BTreeMap;
 const PAGE_SIZE:u32=4096;
+fn fill_pattern(output:&mut[u8],value:u32,width:usize){
+    fn fill<const N:usize>(output:&mut[u8],pattern:&[u8;4]){
+        let mut chunks=output.chunks_exact_mut(N);
+        for chunk in &mut chunks{chunk.copy_from_slice(&pattern[..N]);}
+        let tail=chunks.into_remainder();let count=tail.len();tail.copy_from_slice(&pattern[..count]);
+    }
+    let pattern=value.to_le_bytes();
+    match width{2=>fill::<2>(output,&pattern),3=>fill::<3>(output,&pattern),4=>fill::<4>(output,&pattern),_=>unreachable!()}
+}
+#[cfg(test)]mod fill_tests{
+    use super::*;
+    #[test]fn native_gpu_fills_match_retail_pattern_for_all_tails(){
+        for width in 2..=4{for size in 0..129{
+            let mut output=vec![0;size];fill_pattern(&mut output,0x12345678,width);
+            let pattern=0x12345678u32.to_le_bytes();
+            assert!(output.iter().enumerate().all(|(i,&v)|v==pattern[i%width]));
+        }}
+    }
+}
 #[cfg(test)]mod alias_tests{
     use super::*;
     use crate::process::svc::AllocationMemory;
@@ -86,6 +105,19 @@ impl AddressSpace {
         let pointer=self.physical_pointer(address,size);
         if pointer.is_null(){return self.write_bytes(address,bytes);}
         unsafe{std::ptr::copy_nonoverlapping(bytes.as_ptr(),pointer,bytes.len());}true
+    }
+    /// Repeated little-endian GPU fill, directly into checked native backing.
+    /// Specialized widths avoid integer division and allocation for every byte.
+    pub fn fill_gpu(&mut self,address:u32,size:usize,value:u32,width:usize)->bool {
+        if !matches!(width,2..=4){return false;}
+        let Ok(length)=u32::try_from(size)else{return false;};
+        let pointer=self.physical_pointer(address,length);
+        if !pointer.is_null(){
+            let output=unsafe{std::slice::from_raw_parts_mut(pointer,size)};
+            fill_pattern(output,value,width);return true;
+        }
+        let mut output=vec![0;size];fill_pattern(&mut output,value,width);
+        self.write_bytes(address,&output)
     }
     pub fn map(&mut self,mapping:Mapping)->Result<(),String> {
         let pages=page_span(mapping.base,mapping.size).ok_or("mapping overflows address space")?;

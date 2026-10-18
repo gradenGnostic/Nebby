@@ -33,8 +33,7 @@ impl NativeGpu {
                     if start==0||end<=start{continue;}
                     let size=(end-start)as usize;if size>16<<20{return Err("GPU fill exceeds limit".into());}
                     let control=words[6]>>(bank*16);let width=if control&(1<<9)!=0{4}else if control&(1<<8)!=0{3}else{2};
-                    let pattern=value.to_le_bytes();let bytes:Vec<_>=(0..size).map(|index|pattern[index%width]).collect();
-                    if !memory.write_gpu(start,&bytes){return Err("GPU fill backing unavailable".into());}
+                    if !memory.fill_gpu(start,size,value,width){return Err("GPU fill backing unavailable".into());}
                     self.frontend.memory_fill(start,end,value,width as u32);
                 },
                 3=>{if !self.frontend.display_transfer(words[0],words[1],words[2],words[3],words[4],memory){self.cpu_transfer(memory,words)?;}}

@@ -1,5 +1,30 @@
 # Battle HUD engineering journal
 
+2026-10-18 performance checkpoint:
+- Profiled the same loaded Hala field save at 1000x720 / 1x / Single Screen,
+  native input/renderer/audio unchanged. Only one Moon instance at a time.
+- Found absolute startup-clock pacing accumulated unlimited catch-up debt after
+  shader/host stalls. HostPacer now rebases after >one vblank of lateness without
+  skipping guest simulation ticks or changing the guest clock frequency.
+- Replaced per-byte modulo/temporary-vector GX framebuffer fills with checked
+  direct native backing fills, specialized for 16/24/32-bit patterns; preserves
+  partial-word tails and mapped-memory fallback semantics.
+- Removed redundant bottom GPU copy when that surface is not being presented;
+  the original guest transfer still executes, including hidden bottom scanout.
+- Added opt-in NEBBY_PROFILE_RUNTIME=1 CPU/GPU phase and actual presentation FPS
+  diagnostics. Off by default; vblank throughput is not mislabeled as game FPS.
+- Same steady field: before ~25-26 host vblanks/s, after ~32-36 (~25-35% higher).
+  Final measured presentation ~16-18 FPS on this Haswell machine. No resolution,
+  workload, synchronization or rendering fidelity reductions. RTX2060 not tested.
+- Controlled two-second host pause recovered without a fast-forward burst.
+- Runtime unit tests: 62 pass, 2 integration tests ignored; native battle routing
+  and four scene/HUD projection suites pass. Loaded field, moved, opened/closed
+  menu; save untouched. Performance is improved, not universally stall-free:
+  transfer/presentation work and cold shader/pipeline creation remain costs.
+- Evidence: data/battle-hud/separation-native/performance-{gpu,optimized,final}.log
+  and performance-final-{field,menu}.png. Native linked game archive reused;
+  no retail code regeneration. Local host executable rebuilt; no pushes.
+
 2026-10-18: Replaced legacy always-on Single Screen scanout overlay after the
 user correctly reported a field regression missed by battle-only verification.
 Native title bootstrap now owns semantic UI context (verified UIViewManager

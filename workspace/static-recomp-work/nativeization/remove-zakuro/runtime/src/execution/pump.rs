@@ -25,6 +25,20 @@ pub fn prepare<R>(cpu:&mut Cpu,kernel:&mut NativeScheduler<ThreadContext,R>,timi
 
 /// Guest-clock deadlines, independent of host presentation/audio callbacks.
 pub struct ProcessTiming{pub frame:u64,pub audio:u64,pub preempt:u64,frame_period:u64,audio_period:u64,preempt_period:u64}
+/// Limit host catch-up debt without changing guest clocks or dropping game ticks.
+/// Shader compilation/window stalls must not become seconds of fast-forward.
+#[derive(Default)]
+pub struct HostPacer { offset: std::time::Duration, pub rebases: u64 }
+impl HostPacer {
+    pub fn delay(&mut self,guest:std::time::Duration,host:std::time::Duration)->std::time::Duration {
+        let deadline=guest.saturating_add(self.offset);
+        if host.saturating_sub(deadline)>std::time::Duration::from_micros(16_667) {
+            self.offset=host.saturating_sub(guest);
+            self.rebases+=1;
+            std::time::Duration::ZERO
+        } else {deadline.saturating_sub(host)}
+    }
+}
 impl ProcessTiming{
     pub fn new(frame_period:u64,audio_period:u64,preempt_period:u64)->Self{
         assert!(frame_period!=0&&audio_period!=0&&preempt_period!=0);
@@ -38,6 +52,23 @@ impl ProcessTiming{
 
 #[cfg(test)]mod timing_tests{
     use super::*;
+    #[test]fn host_stalls_do_not_create_fast_forward_debt(){
+        use std::time::Duration as D;
+        let mut pace=HostPacer::default();
+        assert_eq!(pace.delay(D::from_millis(16),D::from_millis(6)),D::from_millis(10));
+        assert_eq!(pace.delay(D::from_millis(32),D::from_secs(5)),D::ZERO);
+        assert_eq!(pace.rebases,1);
+        assert_eq!(pace.delay(D::from_millis(48),D::from_millis(5001)),D::from_millis(15));
+        // Repeated slow frames remain slow, never accumulate a later speed burst.
+        for i in 1..100 {let guest=D::from_millis(48+i*16);let host=D::from_millis(5001+i*40);assert_eq!(pace.delay(guest,host),D::ZERO);}
+    }
+    #[test]fn host_pacing_keeps_normal_speed_and_small_jitter(){
+        use std::time::Duration as D;
+        let mut pace=HostPacer::default();
+        assert_eq!(pace.delay(D::from_secs(2),D::from_millis(1990)),D::from_millis(10));
+        assert_eq!(pace.delay(D::from_secs(2),D::from_millis(2005)),D::ZERO);
+        assert_eq!(pace.rebases,0);
+    }
     #[test]fn audio_deadlines_preserve_cadence_after_overshoot(){let mut timing=ProcessTiming::new(100,10,2);let mut due=0;while timing.audio_due(35){due+=1;}assert_eq!(due,3);assert_eq!(timing.audio,40);assert!(!timing.audio_due(35));}
     #[test]fn guest_execution_obeys_all_deadlines(){let mut timing=ProcessTiming::new(100,10,2);assert_eq!(timing.execution_limit(None),2);assert!(timing.preempt_due(2));assert_eq!(timing.execution_limit(Some(3)),3);timing.frame_done(110);assert_eq!(timing.frame,210);}
     #[test]fn native_prepare_schedules_exits_and_bounds_idle_audio_clock(){

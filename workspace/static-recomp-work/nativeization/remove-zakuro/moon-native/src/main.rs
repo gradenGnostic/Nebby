@@ -73,12 +73,17 @@ fn main(){
     let screen_context=window.title_observer_u32(c"moon_single_screen_context");
     let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).unwrap();
     let started=std::time::Instant::now();
+    let mut host_pacer=pokemon3ds_runtime::execution::pump::HostPacer::default();
+    let profiling=std::env::var_os("NEBBY_PROFILE_RUNTIME").is_some();
+    let mut profile_since=std::time::Instant::now();
+    let(mut phase_ns,mut profile_frames,mut profile_tick)=([0u128;4],0u64,0u64);
     let mut gamepads=pokemon3ds_runtime::platform::gamepad::Gamepads::new();
     let mut timing=pokemon3ds_runtime::execution::pump::ProcessTiming::new(pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ/60,160*8192,8192);
     eprintln!("MOON_NATIVE_BOOTSTRAP zakuro_runtime_libraries=0 {}",process.recompiled.as_ref().unwrap().describe());
     loop{
         let tick=process.cpu.cycles;
         if tick>=timing.frame{
+            let frame_sample=profiling.then(std::time::Instant::now);
             #[cfg(nebby_scene_projection)]
             {
                 let battle=process.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("battle.cro")||m.name.eq_ignore_ascii_case("battle"));
@@ -120,18 +125,35 @@ fn main(){
             timing.frame_done(tick);
             if !window.running(){eprintln!("MOON_NATIVE_RUNTIME interpreter_fallback_entries={} aot_fallback_instructions={} native_svc_calls={} missing_svc_calls={}",process.interpreter_fallback_entries,process.recompiled.as_ref().unwrap().fallbacks(),pokemon3ds_runtime::process::svc::counters().0,pokemon3ds_runtime::process::svc::counters().1);return;}
             let elapsed=std::time::Duration::from_secs_f64(tick as f64/pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ as f64);
-            let delay=elapsed.saturating_sub(started.elapsed());if !delay.is_zero(){std::thread::sleep(delay);}
+            if let Some(sample)=frame_sample{phase_ns[3]+=sample.elapsed().as_nanos();}
+            let delay=host_pacer.delay(elapsed,started.elapsed());if !delay.is_zero(){std::thread::sleep(delay);}
+            if profiling {
+                profile_frames+=1;
+                let wall=profile_since.elapsed().as_secs_f64();
+                if wall>=2. {
+                    eprintln!("MOON_PERF host_vblanks_per_s={:.2} guest_speed={:.3} execute_ms={:.1} ipc_ms={:.1} kernel_ms={:.1} frame_ms={:.1} pacing_rebases={}",
+                        profile_frames as f64/wall,(tick-profile_tick)as f64/pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ as f64/wall,
+                        phase_ns[0]as f64/1e6,phase_ns[1]as f64/1e6,phase_ns[2]as f64/1e6,phase_ns[3]as f64/1e6,host_pacer.rebases);
+                    profile_since=std::time::Instant::now();phase_ns=[0;4];profile_frames=0;profile_tick=tick;
+                }
+            }
         }
         while timing.audio_due(tick){let p=&mut *process;let pcm=p.services.as_mut().unwrap().dsp.frame(&mut p.memory,&mut p.kernel).unwrap();audio.push(&pcm);}
         if timing.preempt_due(tick){process.kernel.reschedule_pending=true;}
         let audio_running=process.services.as_ref().unwrap().dsp.running;
         if !pokemon3ds_runtime::execution::pump::prepare(&mut process.cpu,&mut process.kernel,&timing,None,audio_running){continue;}
         let budget=timing.execution_limit(None).saturating_sub(process.cpu.cycles).max(1);
-        match process.execute_slice(budget){
+        let execute_sample=profiling.then(std::time::Instant::now);
+        let stop=process.execute_slice(budget);
+        if let Some(sample)=execute_sample{phase_ns[0]+=sample.elapsed().as_nanos();}
+        let service_sample=profiling.then(std::time::Instant::now);
+        let phase=if matches!(&stop,Stop::Svc(0x32)){1}else{2};
+        match stop{
             Stop::Svc(0x32)=>{process.send_sync_request().unwrap();}
             Stop::Svc(number)=>{let tick=process.cpu.cycles;if !process.dispatch_kernel(number,tick){panic!("native process syscall hook missing: svc={number:02x} pc={:08x} registers={:08x?}",process.cpu.regs[15],&process.cpu.regs[..5]);}}
             Stop::Left=>{},Stop::Exit(exit)=>panic!("native process exit: {exit:?}"),
         }
+        if let Some(sample)=service_sample{phase_ns[phase]+=sample.elapsed().as_nanos();}
         if process.exited{return;}
     }
 }

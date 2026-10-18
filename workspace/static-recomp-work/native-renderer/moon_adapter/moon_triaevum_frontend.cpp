@@ -24,8 +24,24 @@
 #include <cstdio>
 #include <filesystem>
 #include <unordered_set>
+#include <chrono>
+#include <array>
 
 namespace {
+struct PerfSpan {
+    using Clock=std::chrono::steady_clock;
+    static inline const bool enabled=std::getenv("NEBBY_PROFILE_RUNTIME")!=nullptr;
+    static inline std::array<double,4> milliseconds{};
+    static inline auto since=Clock::now();
+    unsigned phase;Clock::time_point start;
+    explicit PerfSpan(unsigned p):phase(p),start(enabled?Clock::now():Clock::time_point{}){}
+    ~PerfSpan(){if(!enabled)return;auto now=Clock::now();milliseconds[phase]+=std::chrono::duration<double,std::milli>(now-start).count();
+        if(now-since>std::chrono::seconds(2)){
+            std::fprintf(stderr,"MOON_GPU_PERF resolve_ms=%.1f plan_ms=%.1f submit_ms=%.1f transfer_ms=%.1f\n",milliseconds[0],milliseconds[1],milliseconds[2],milliseconds[3]);
+            milliseconds={};since=now;
+        }
+    }
+};
 struct MoonSink final : Oot3dNativeGame::Oot3dPicaPacketSink {
     bool ReadCommandList(uint32_t address, uint32_t size, std::vector<uint32_t>& words) override;
     uint64_t draws = 0;
@@ -393,14 +409,16 @@ extern "C" uint64_t moon_triaevum_submit_pica(
         command.Parameters[1] = size;
         std::string error;
         Oot3dSourceRuntime::CtrGspCommand ctrCommand{command.Control, command.Parameters};
-        if (!runtime.ctrBackend.SubmitCommand(ctrCommand, words))
-            return UINT64_MAX;
+        {PerfSpan sample(0);
+            if (!runtime.ctrBackend.SubmitCommand(ctrCommand, words)) return UINT64_MAX;
+        }
         auto resolved = runtime.queue.TakePendingDraws();
         runtime.resolvedDraws += resolved.size();
         for (const auto& submission : resolved) {
             Oot3dNativeGame::Oot3dPicaVulkanDrawPlan plan;
-            if (!Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
-                    submission, plan, &error, &runtime.shaderCache)) {
+            const bool planned=[&](){PerfSpan sample(1);return Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
+                    submission, plan, &error, &runtime.shaderCache);}();
+            if (!planned) {
                 ++runtime.rejectedPlans;
                 continue;
             }
@@ -518,7 +536,8 @@ extern "C" uint64_t moon_triaevum_submit_pica(
                     }
                     runtime.pendingFills.clear();
                 }
-                if (Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(*runtime.nativeBackend, plan, &submitError)) {
+                const bool submitted=[&](){PerfSpan sample(2);return Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(*runtime.nativeBackend, plan, &submitError);}();
+                if (submitted) {
                     ++runtime.submitSuccess;
                     if (runtime.submitSuccess == 1) std::fprintf(stderr, "FIRST_TRIAEVUM_DRAW_SUBMITTED\n");
                 } else {
@@ -563,6 +582,7 @@ extern "C" uint64_t moon_triaevum_textures() noexcept { return runtime.textures;
 extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, uint32_t inputSize, uint32_t outputSize, uint32_t flags, void* memoryContext, GuestRead guestRead) noexcept {
     try {
         std::lock_guard guard(mutex);
+        PerfSpan transferSample(3);
         GuestMemoryScope memoryScope(memoryContext, guestRead);
         if (!runtime.backendReady || !runtime.frameStarted) return false;
         Fast::Renderer3ds::PicaDisplayTransferView transfer{};
@@ -637,7 +657,9 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
                 }
             }
             accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(top,&error);
-            if(accepted&&!MoonSingleScreen::Detached()&&!MoonSingleScreen::NativeBattlePass) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
+            // The guest's bottom transfer was already recorded above. Calling
+            // it again with Present=false repeats the GPU copy, not a no-op.
+            if(accepted&&bottom.Present) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
             runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
             runtime.framePresented=accepted;
             transfer.Present=false; // Already composited, in stable top/bottom order.
@@ -668,6 +690,11 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         runtime.nativeBackend->FinishRender();
         if(MoonSingleScreen::Detached())runtime.detachedScreens.Update(*runtime.nativeBackend,runtime.detachedBottomAddress,runtime.detachedBottomFlags);
         if (runtime.framePresented) ++runtime.framesPresented;
+        if(PerfSpan::enabled){
+            static auto since=PerfSpan::Clock::now();static uint64_t frames=0;
+            const auto now=PerfSpan::Clock::now();const double seconds=std::chrono::duration<double>(now-since).count();
+            if(seconds>=2.){std::fprintf(stderr,"MOON_PRESENT_PERF fps=%.2f\n",(runtime.framesPresented-frames)/seconds);frames=runtime.framesPresented;since=now;}
+        }
         runtime.framePresented = false;
         runtime.sceneProjectionAspect=0.f;
         if (runtime.transferCount == 1 || runtime.transferCount % 600 == 0)
