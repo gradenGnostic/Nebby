@@ -1,6 +1,8 @@
 // Native title composition, independent of any Zakuro application/runtime crate.
 use pokemon3ds_runtime::{process::{image::{NativeProcessImage,TitleProfile},owner::{NativeProcess,ProcessLayout,ProcessServices},pages::KernelPages},execution::aot::{Linked,Stop},scheduler::ThreadProfile,services::{directory::ServiceNamespace,objects::ServiceObjects,router::ServiceRouter,hid::HidSession,dsp::DspSession,gsp::GspSession}};
 use std::{ffi::c_void,ptr::addr_of,path::Path};
+#[cfg(nebby_scene_projection)]
+mod screen_policy;
 unsafe extern "C"{static recomp_abi:u32;static recomp_entry_count:u32;static recomp_entries:u8;static recomp_module_count:u32;static recomp_modules:u8;}
 fn console_identity(root:&Path)->std::io::Result<u64>{
     use std::io::{Read,Write};
@@ -67,6 +69,8 @@ fn main(){
     unsafe{moon_battle_page_observer(window.title_observer_u32(c"moon_battle_page_observed"));}
     #[cfg(nebby_scene_projection)]
     unsafe{moon_battle_touch_observer(window.title_observer_u32(c"moon_battle_touch_observed"));}
+    #[cfg(nebby_scene_projection)]
+    let screen_context=window.title_observer_u32(c"moon_single_screen_context");
     let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).unwrap();
     let started=std::time::Instant::now();
     let mut gamepads=pokemon3ds_runtime::platform::gamepad::Gamepads::new();
@@ -80,6 +84,7 @@ fn main(){
                 let battle=process.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("battle.cro")||m.name.eq_ignore_ascii_case("battle"));
                 let (base,size)=battle.map_or((0,0),|m|(m.base,m.size));
                 unsafe{moon_battle_module(base,size);}
+                if let Some(publish)=screen_context { unsafe{publish(screen_policy::context(&process));} }
             }
             let p=&mut *process;let services=p.services.as_mut().unwrap();
             let mut input=window.input();gamepads.sample(&mut input);
