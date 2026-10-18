@@ -1,5 +1,51 @@
 # Battle HUD engineering journal
 
+2026-10-18 polish: replaced distorted command art with four host-rendered cards
+using authentic retail IDs/selection and latest checked native touch centers.
+Scoped native Picture/window/text visitor suppression leaves game logic intact.
+Move/PP canvas enlarged; native cursor draw matrix is relocated/restored with it.
+Per-frame Battle+98304 top-HUD queue clears stale UI before lower page queues;
+Battle+a13c0 identifies verified move/PP layout. Mouse tests opened actual Fight,
+party and Bag; Run produced real trainer-escape refusal. Keyboard cursor movement
+and selection highlighting verified. Focused ABI/projection and geometry tests
+pass. Resize exposed missing Vulkan OnResize notification; targeted fix built,
+final resize/battle gate in progress. No publication or save writes.
+
+Resize experiment follow-up: initial 1000/1280 layouts and cursor fit verified.
+Live Vulkan resize has an inherited clipping issue; adding OnResize stalls on
+this Intel backend, so that experimental notification was removed. Do not claim
+live resizing fixed. Stable UI frontend rebuilt (cards-stable-build.log).
+Stable build's final battle gate passed: real Fight/move pointer selection
+advanced actual turns (Fake Out/flinch, then damage/opponent Close Combat).
+Evidence cards-stable-*.png/log. Actual cursor relocation and keyboard native
+highlight verified; party/Bag/Run tested separately in cards-final-*.png.
+Source projection/ABI/guard and canvas/inverse-hit tests pass. Saves unchanged.
+
+2026-10-18: Background-removal gate passed in real Hala battle. Scoped native
+Picture suppression covers page/avatar and separate bottom weather backgrounds.
+Battle-owned bottom G2D move/PP layouts share the compact render/input canvas;
+layouts also queued on top remain unchanged. Mouse Fight and Flammenwurf execute
+real game actions, attack text and damage without opaque background coverage.
+Evidence and remaining cursor/decorations/page-validation gaps: BATTLE_HUD_STATE.md.
+Routing/ABI/scope and render/inverse-touch focused tests pass; incremental native
+build 4.67s, no generated Moon C regeneration. Both checkpoint save hashes intact.
+Reference techniques: native layout interception (OOT3DHud), draw-layer composition
+(gen1recomp-ds-mod), TriAevum shared presentation/input geometry; no donor code copied.
+
+2026-10-18: Real Hala checkpoint established: native page routing currently
+overwrites the battle with bottom-page backgrounds. New scoped primitive route
+uses observed native pane names, verified layout core from work+4 and checked
+pivot-90 projection copies; shared battle_canvas.h supplies rendering and touch
+geometry. Keep the same real command/move logic. Baseline executable preserved
+at data/battle-hud/pokemoon-native-before-separation. No game regeneration.
+Root native Parts confirm Fight0, Bag2, Pokemon1, Run3 (not guessed order).
+Read-only traces and copied test save under data/battle-hud/separation-native.
+Compatibility symlinks in Downloads for moved Nebby/Nemo restore existing
+absolute build-cache dependencies; canonical projects remain /mnt/ext/nebby
+and /mnt/ext/Nemo. No repositories or worktrees were reset/replaced.
+Compact projection/native-background patch compiles and focused ABI tests pass;
+runtime acceptance still in progress, not yet a working HUD claim.
+
 2026-10-17: Continue attachment goal on feature/hud-separation. Existing native
 recomp/TriAevum runtime is the route; no new loader, emulator or GPU migration.
 Preserve staged screen-policy work. No pushes or save changes.

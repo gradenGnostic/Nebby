@@ -1,6 +1,68 @@
 # Shared battle HUD checkpoint
 
-## Current runtime gate (latest)
+## Latest real battle verification (2026-10-18)
+- POLISH: command UI now uses four native host-rendered vertical cards with
+  real retail selection/highlight, shared normalized render/touch geometry,
+  and the verified command IDs. No screenshots or fabricated battle actions.
+- Native root art/text is omitted only at actual draw visitors; real hitboxes
+  and logic stay intact. Root cursor is replaced by the selected-card marker.
+  Move/PP page uses a larger inset canvas; its actual native cursor matrix is
+  transformed for drawing then restored byte-for-byte.
+- Verified mouse Fight, Pokémon (real party), Bag (real item inventory), and
+  Run (real trainer-escape refusal). Verified keyboard selection highlight and
+  native move cursor Down. Per-frame top-HUD queue clears stale UI visibility:
+  party/Bag screens no longer retain root cards. No save changes.
+- Evidence: separation-native/cards-final-{root,party,bag,run}.png,
+  cards-move-cursor.png, cards-root-selection.png, cards.log/cards-final.log.
+- Startup sizes 1000x720 and 1280x720 verified: cards and move cursor fit.
+  Existing live Vulkan resize clips output; an OnResize experiment stalled the
+  Intel backend and was REVERTED. Use desired size at launch; no renderer rewrite
+  included in this UI checkpoint. cards-stable-build.log is the final frontend.
+- Final stable build verified again: cards-stable-root.png, cards-stable-moves.png,
+  cards-stable-attack.png (opponent Fake Out), cards-stable-response.png (real
+  flinch), cards-stable-turn2.png (player HP 151/189), and
+  cards-stable-flamethrower.png (opponent's next attack, enemy HP reduced).
+  Do not mistake that last filename for a screenshot of the fire animation.
+- Working local test launch: bash data/battle-hud/separation-native/launch.sh.
+  Uses copied League save and stable frontend/native executable; no game C
+  regeneration. Normal kernel/service/input/renderer ownership unchanged.
+
+### Earlier background-only checkpoint
+
+- NEW: command and move/PP layouts overlay the actual Hala battle without their
+  opaque green/blue backgrounds. Mouse Fight -> Flammenwurf produced real attack
+  text and damage; keyboard X also opened moves. Native art/input preserved.
+- Shared bottom-camera weather layouts need separate background suppression;
+  Battle-owned G2D move layouts use the compact canvas without requiring a
+  button-manager constructor. Shared top/HP layouts are excluded.
+- Evidence: data/battle-hud/separation-native/layouts-root.png, layouts-moves.png,
+  layouts-animation.png (attack text), layouts-attack.png (HP reduced), layouts.log.
+- Routing/ABI/scope, canvas and inverse-touch focused tests pass. Latest native
+  build build-layouts.log: 4.67s, existing generated game archive reused.
+- Remaining polish: common cursor projection, blue/Z decorations, root buttons
+  beneath moves. Party/Bag/Yes-No and disabled-mod 5:3 fallback not live-tested.
+  This proves background removal, NOT completion of every battle UI page.
+- Original and isolated save hashes unchanged:
+  f314d44be3515d3b319c9b4b581771234fd6b0c58fd46166bf977dbd914aa61a.
+
+### Earlier failed baseline (superseded for background removal)
+- Workspace now /mnt/ext/nebby; Nemo /mnt/ext/Nemo. Moon CXI is local at
+  /mnt/ext/moon-game-data/main.fully-decrypted.cxi; archive outage no longer blocks.
+- User supplied a save next to Hala at the League. Copied profile, loaded it,
+  spoke to Hala and entered the real battle. No long traversal required.
+- Tested the existing native runtime at data/widescreen/native-target/release/
+  pokemoon-native against current frontend, NEBBY_BATTLE_HUD=1, scale1.
+- FAIL: entire bottom layout covers main battle, not separated controls.
+  Real Fight click opens move names/PP; Flammenwurf selection executes actual
+  attack text, but opaque blue UI background obscures battle/animations.
+- Evidence: data/battle-hud/league-test.9R0j4H/RESULTS.txt, run.log,
+  root-ready.png, fight-moves.png, move-response.png. No fabricated state.
+- Original checkpoint preserved; testing used league-test.9R0j4H/profile and
+  issued no save commands. Remaining pages/controller/fallback not tested.
+- Next implementation: isolate native command/move primitives and omit opaque
+  page/background draws; retain actual battle scene and animation visibility.
+
+## Historical archive outage / candidate build
 - Native Moon executable builds successfully from current Nebby source:
   /tmp/nebby-battle-runtime-build.log (release, 1m09s).
 - Isolated candidate: /tmp/nebby-moon-battle-runtime. Original known-good

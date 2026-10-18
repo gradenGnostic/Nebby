@@ -74,6 +74,11 @@ impl HostWindow {
     pub fn camera_recenter(&self)->bool{self.mouse.as_ref().is_some_and(RelativeMouse::recenter)}
     pub fn scene_aspect(&self)->f32{self.scene_aspect.map_or(5./3.,|get|unsafe{get()})}
     pub fn scene_projection_observer(&self)->Option<unsafe extern "C" fn(f32)>{self.scene_observer}
+    /// Optional title-owned presentation contract; absent on older backends.
+    pub fn title_observer_u32(&self,name:&std::ffi::CStr)->Option<unsafe extern "C" fn(u32)>{
+        let symbol=unsafe{dlsym(self.library,name.as_ptr())};
+        if symbol.is_null(){None}else{Some(unsafe{std::mem::transmute(symbol)})}
+    }
     pub fn input(&self)->HostInput{let mut value=HostInput::default();unsafe{(self.input)(&mut value);let edges=(self.edges)();value.pressed_buttons=edges as u32;value.pressed_circle=(edges>>32)as u32;}
         if std::env::var_os("NEBBY_REMOTE_INPUT").is_some_and(|v|v=="1") {
             let mut ages=self.remote_taps.get();
