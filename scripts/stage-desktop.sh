@@ -41,6 +41,10 @@ if [ -f "$task_root/assets/nebby.png" ]; then
     mkdir -p "$task_output/assets"
     cp "$task_root/assets/nebby.png" "$task_output/assets/"
 fi
+if [ -d "$task_root/assets/fonts" ]; then
+    mkdir -p "$task_output/assets"
+    cp -R "$task_root/assets/fonts" "$task_output/assets/"
+fi
 chmod +x "$task_output/LaunchNebby.sh"
 echo "Staged launcher and managed tools. Native SDK and donor-source export are still required."
 echo "No ROM, save, keys or generated game executable was copied."

@@ -9,6 +9,7 @@
 #include "fast/oot3d/graphics_settings_runtime.h"
 #include "moon_single_screen.h"
 #include "moon_battle_root_draw.h"
+#include "moon_battle_command_cards.h"
 #include "moon_battle_adapter.h"
 #include "moon_detached_screens.h"
 #include "ship/Context.h"
@@ -26,6 +27,7 @@
 #include <unordered_set>
 #include <chrono>
 #include <array>
+#include <dlfcn.h>
 
 namespace {
 struct PerfSpan {
@@ -100,15 +102,14 @@ struct MoonRuntime {
     std::vector<Fast::Renderer3ds::PicaMemoryFillView> pendingFills;
     std::unordered_set<uint64_t> dumpedPrograms;
     ImGuiContext* battleOverlayContext = nullptr;
+    ImFont* battleFont=nullptr;
     MoonBattleRoot::CommandMap battleCommandMap;
     int battleSelected = -1;
     bool battleRootActive = false;
     BattleHUD::MoonPageObservation battlePage;
 
     void DrawBattleRoot() {
-        // Native battle mode presents the game's original PICA buttons/text.
-        // The older experimental host-widget path is not used there.
-        if(MoonSingleScreen::NativeBattlePass)return;
+        if(!MoonSingleScreen::NativeBattlePass||!MoonSingleScreen::CompactCommandsReady())return;
         if (!battleRootActive || !battleCommandMap.Verified() ||
             (!MoonSingleScreen::NativeBattlePass&&!MoonSingleScreen::Enabled()) || MoonSingleScreen::DebugDual ||
             MoonSingleScreen::ManualPanel) return;
@@ -118,6 +119,19 @@ struct MoonRuntime {
             ImGui::SetCurrentContext(battleOverlayContext);
             ImGui::GetIO().IniFilename = nullptr;
             ImGui::GetIO().LogFilename = nullptr;
+            // Bundle-owned font, found relative to this renderer library;
+            // no developer home paths or game assets are required.
+            Dl_info location{};
+            if(dladdr(static_cast<const void*>(this),&location)&&location.dli_fname){
+                for(auto folder=std::filesystem::path(location.dli_fname).parent_path();!folder.empty();){
+                    const auto font=folder/"assets/fonts/DejaVuSans-Bold.ttf";
+                    if(std::filesystem::is_regular_file(font)){
+                        battleFont=ImGui::GetIO().Fonts->AddFontFromFileTTF(font.c_str(),32.f);break;
+                    }
+                    const auto parent=folder.parent_path();if(parent==folder)break;folder=parent;
+                }
+            }
+            if(!battleFont){ImFontConfig config;config.SizePixels=28.f;battleFont=ImGui::GetIO().Fonts->AddFontDefault(&config);}
         }
         ImGui::SetCurrentContext(battleOverlayContext);
         if (!nativeBackend->InitImGuiBackend()) {
@@ -130,10 +144,17 @@ struct MoonRuntime {
         io.DeltaTime = 1.f / 60.f;
         nativeBackend->NewImGuiFrame();
         ImGui::NewFrame();
-        const auto hover = MoonBattleRoot::Hit(io.DisplaySize.x,io.DisplaySize.y,
-                    float(MoonSingleScreen::MouseX.load()),float(MoonSingleScreen::MouseY.load()));
-        MoonBattleRoot::Draw(*ImGui::GetForegroundDrawList(),io.DisplaySize.x,
-                            io.DisplaySize.y,battleCommandMap,battleSelected,hover);
+        const auto top=Fast::Renderer3ds::FitScreenSurface(uint32_t(io.DisplaySize.x),uint32_t(io.DisplaySize.y),400,240,{});
+        const int hover=battle_command_hit((MoonSingleScreen::MouseX-top.X)/top.Width,(MoonSingleScreen::MouseY-top.Y)/top.Height);
+        std::array<std::string,4> labels;
+        switch(MoonSingleScreen::BattleUiLanguage()){
+            case 5:labels={"Kampf","Pokémon","Beutel","Flucht"};break;
+            case 3:labels={"Attaque","Pokémon","Sac","Fuite"};break;
+            case 4:labels={"Lotta","Pokémon","Borsa","Fuga"};break;
+            case 7:labels={"Luchar","Pokémon","Bolsa","Huir"};break;
+            default:labels={"Fight","Pokémon","Bag","Run"};break;
+        }
+        MoonCommandCards::Draw(*ImGui::GetForegroundDrawList(),battleFont,top.X,top.Y,top.Width,top.Height,labels,battleSelected,hover);
         ImGui::Render();
         nativeBackend->RenderImGuiDrawData(ImGui::GetDrawData());
         ImGui::SetCurrentContext(previous);
@@ -210,11 +231,13 @@ struct MoonRuntime {
 MoonRuntime runtime;
 std::mutex mutex;
 extern "C" uint32_t moon_native_battle_enabled() noexcept {
-    return !MoonSingleScreen::Detached()&&
-        !(MoonSingleScreen::Enabled()&&(MoonSingleScreen::DebugDual||MoonSingleScreen::ManualPanel));
+    if(MoonSingleScreen::Detached()||
+        (MoonSingleScreen::Enabled()&&(MoonSingleScreen::DebugDual||MoonSingleScreen::ManualPanel)))return 0;
+    return 1u|(MoonSingleScreen::CompactCommandsReady()?2u:0u)|(MoonSingleScreen::CompactCommands()?4u:0u);
 }
 extern "C" void moon_native_battle_route(uint32_t active) noexcept {
     MoonSingleScreen::NativeBattlePass=active!=0&&moon_native_battle_enabled();
+    if(!active)for(auto&touch:MoonSingleScreen::NativeCommandTouches)touch=0;
 }
 extern "C" float moon_triaevum_wanted_scene_aspect() noexcept {
     return MoonSingleScreen::WantedSceneAspect();
@@ -345,6 +368,7 @@ extern "C" void moon_battle_touch_observed(uint32_t packed) noexcept {
     runtime.battlePage.ObserveTouch(packed);
     static uint16_t seen[5]={};
     const unsigned role=packed&15,id=(packed>>4)&15;
+    if(role==1&&id<4)MoonSingleScreen::NativeCommandTouches[id]=packed;
     if(role>=1&&role<=5&&(packed&(1u<<25))&&!(seen[role-1]&(1u<<id))){
         seen[role-1]|=uint16_t(1u<<id);
         std::fprintf(stderr,"MOON_BATTLE_NATIVE_TOUCH role=%u id=%u x=%u y=%u\n",

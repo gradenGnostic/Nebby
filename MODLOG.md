@@ -124,3 +124,14 @@ confirm, missing metadata preserves original input ownership. Snapshot transitio
 clears prior cancel metadata. Focused navigation/adapter/cancel/ImGui tests pass.
 Portable focused suite: bash scripts/test-battle-hud-offline.sh; SANITIZE=1 adds
 address/undefined-behavior checking. No title support enabled or live data invented.
+
+2026-10-19: Clean command cards follow the supplied reference layout. All four
+cards drive real native commands (moves/PP, party, items, trainer flee refusal),
+using the command Parts' drawn BG_Thick centers, not stale hidden Bound matrices.
+Native selection drives the arrow; no fake battle state or screenshot buttons.
+Battle HUD +0x104ff8 shares its G2D core between HP and messages. Verified
+Plt_Msg Parts ancestry isolates only message artwork/text; per-draw matrices
+are restored. Focused C and C++ routing/layout tests and projection suites pass.
+Own vector art; licensed DejaVu font packaged; read-only profile locale format
+references and detailed ownership/evidence are recorded in BATTLE_HUD_STATE.md.
+Unrelated staged Alpha/detached-screen changes preserved. No pushes.

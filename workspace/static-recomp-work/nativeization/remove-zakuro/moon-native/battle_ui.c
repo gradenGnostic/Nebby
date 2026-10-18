@@ -22,7 +22,7 @@ static unsigned count;
 static struct {uint32_t core,top,role;} queued_layouts[128];
 static unsigned queued_count;
 static uint32_t active_page;
-static struct {uint32_t tls,role,bottom;} draw_scope[16];
+static struct {uint32_t tls,role,bottom,hud;} draw_scope[16];
 static int setting(const char*name){const char*v=getenv(name);return v&&!strcmp(v,"1");}
 static int enabled(void){return (setting("NEBBY_BATTLE_HUD")||setting("NEBBY_MOD_SINGLE_SCREEN"))&&
     !setting("NEBBY_DETACHED_SCREENS")&&(!policy_query||policy_query());}
@@ -35,10 +35,9 @@ static int readword(Context*c,uint32_t a,uint32_t*out){
 /* UIView::GetLayoutWork 48d384 -> G2DUtil48ee3c: owner+60 owns
  * the array at g2d+14, count at+18, eight bytes per LytWk entry.
  * A page owns background/shadow layouts as well as its button layout. */
-static int owns_core(Context*c,unsigned page,uint32_t core){
-    if(pages[page].core==core)return 1;
+static int view_owns_core(Context*c,uint32_t owner,uint32_t core){
     uint32_t g2d,entries,n;
-    if(pages[page].owner>UINT32_MAX-0x60||!readword(c,pages[page].owner+0x60,&g2d)||
+    if(owner>UINT32_MAX-0x60||!readword(c,owner+0x60,&g2d)||
        !g2d||g2d>UINT32_MAX-0x18||!readword(c,g2d+0x14,&entries)||
        !readword(c,g2d+0x18,&n)||n>64||(uint64_t)entries+n*8>UINT32_MAX)return 0;
     for(unsigned i=0;i<n;i++){
@@ -47,13 +46,53 @@ static int owns_core(Context*c,unsigned page,uint32_t core){
            readword(c,work+4,&base_core)&&base_core==core)return 1;
     }return 0;
 }
+static int owns_core(Context*c,unsigned page,uint32_t core){
+    return pages[page].core==core||view_owns_core(c,pages[page].owner,core);
+}
+static int battle_hud_core(Context*c,uint32_t core){
+    uint32_t literal,registry;
+    if(!readword(c,0x00357644,&literal)||!readword(c,literal,&registry)||registry>UINT32_MAX-0x80)return 0;
+    for(unsigned slot=0;slot<=32;slot++){
+        uint32_t view,tag;
+        if(readword(c,registry+slot*4,&view)&&view&&readword(c,view,&tag)&&
+           tag==base+0x104ff8&&view_owns_core(c,view,core))return 1;
+    }return 0;
+}
+/* The verified Battle HUD owns HP plates AND the message. Only descendants
+ * of its Plt_Msg Parts (not arbitrary Window_00/TextBox names) may move. */
+static int message_descendant(Context*c,uint32_t pane){
+    for(unsigned depth=0;depth<32&&pane;depth++){
+        uint32_t tag,parent;if(pane>UINT32_MAX-0x9b||!readword(c,pane,&tag))return 0;
+        if(tag==0x00615fc8){
+            char name[29]={0};
+            for(unsigned j=0;j<7;j++){uint32_t v;if(!readword(c,pane+0x80+j*4,&v))return 0;memcpy(name+4*j,&v,4);}
+            if(!strcmp(name,"Plt_Msg"))return 1;
+        }
+        if(!readword(c,pane+12,&parent)||parent==pane)return 0;
+        pane=parent;
+    }return 0;
+}
+static void publish_pane_center(Context*c,uint32_t pane,uint32_t role,uint32_t id){
+    if(!publish_touch||pane>UINT32_MAX-0x77)return;
+    BattlePane geometry={0};uint32_t word;int valid=1;
+    if(readword(c,pane+0x3c,&word))memcpy(&geometry.width,&word,4);else valid=0;
+    if(readword(c,pane+0x40,&word))memcpy(&geometry.height,&word,4);else valid=0;
+    if(readword(c,pane+0x44,&word))geometry.origin=word>>24;else valid=0;
+    for(unsigned k=0;k<12&&valid;k++){
+        if(readword(c,pane+0x48+k*4,&word))memcpy(geometry.matrix+k,&word,4);else valid=0;
+    }
+    uint16_t x=0,y=0;valid=valid&&battle_pane_touch(&geometry,&x,&y);
+    publish_touch(role|(id<<4)|((uint32_t)x<<8)|((uint32_t)y<<17)|((uint32_t)valid<<25));
+}
 int moon_battle_projection(Context*c,uint32_t core,float p[16]){
     if(!c->tls)return 0;
     unsigned at=0;for(;at<16;at++)if(!draw_scope[at].tls||draw_scope[at].tls==c->tls)break;
     if(at==16)return 0;
     draw_scope[at].tls=c->tls;draw_scope[at].role=0;
-    draw_scope[at].bottom=0;
+    draw_scope[at].bottom=0;draw_scope[at].hud=0;
     if(!enabled()||!base)return 0;
+    if(policy_query&&(policy_query()&4)&&p[1]==2.f/240&&p[4]==-2.f/400&&p[15]==1.f)
+        draw_scope[at].hud=battle_hud_core(c,core);
     /* The shared weather/background UIView has no button manager. Identify
      * its native bottom camera, never the top scene's 400-wide camera. */
     draw_scope[at].bottom=p[1]==2.f/240&&p[4]==-2.f/320&&p[15]==1.f;
@@ -106,15 +145,31 @@ int moon_battle_picture(Context*c){
  * state are never edited. Restore the computed matrix after each visitor. */
 int moon_battle_pane_begin(Context*c,uint32_t pane,uint32_t saved[12]){
     if(!enabled()||!base||pane>UINT32_MAX-0xa0)return 0;
-    uint32_t scope=0,bottom=0;
-    for(unsigned i=0;i<16;i++)if(draw_scope[i].tls==c->tls){scope=draw_scope[i].role;bottom=draw_scope[i].bottom;}
+    uint32_t scope=0,bottom=0,hud=0;
+    for(unsigned i=0;i<16;i++)if(draw_scope[i].tls==c->tls){scope=draw_scope[i].role;bottom=draw_scope[i].bottom;hud=draw_scope[i].hud;}
     char name[29]={0};for(unsigned i=0;i<7;i++){uint32_t v;if(!readword(c,pane+0x80+i*4,&v))return 0;memcpy(name+4*i,&v,4);}
+    const int message=hud&&message_descendant(c,pane);
     const int cursor=bottom&&!strcmp(name,"Common_Cursor_L");
-    if(scope!=1&&!cursor)return 0;
-    // Restore Moon's own root art and text; never substitute host widgets.
-    if(scope==1)return active_page==1?0:-1;
-    if(!cursor||(active_page!=1&&active_page!=2))return 0;
-    BattleCanvas dest=active_page==1?battle_canvas():battle_moves_canvas();
+    /* Bounding panes are not drawn and may retain an identity world matrix.
+     * Use the verified button Part's drawn BG_Thick child AFTER native matrix
+     * calculation, never its stale hidden bounding-pane transform. */
+    if(scope==1&&!strcmp(name,"BG_Thick")){
+        uint32_t parent,tag;
+        if(readword(c,pane,&tag)&&tag==0x00616108&&readword(c,pane+12,&parent))
+            for(unsigned i=0;i<count;i++)if(pages[i].role==1)
+                for(unsigned j=0;j<pages[i].n;j++)if(pages[i].buttons[j].id<4&&pages[i].buttons[j].part==parent)
+                    publish_pane_center(c,pane,1,pages[i].buttons[j].id);
+    }
+    const int compact=active_page==1&&policy_query&&(policy_query()&2);
+    if(compact&&(scope==1||scope==6||cursor))return -1;
+    if(!message){
+        if(scope!=1&&!cursor)return 0;
+        // Original-art fallback and other pages retain the real native draw path.
+        if(scope==1)return active_page==1?0:-1;
+        if(!cursor||(active_page!=1&&active_page!=2))return 0;
+    }
+    const BattleCanvas message_canvas={0.f,.17f,.78f,.78f};
+    BattleCanvas dest=message?message_canvas:active_page==1?battle_canvas():battle_moves_canvas();
     float matrix[12];
     for(unsigned i=0;i<12;i++){
         const uint32_t a=pane+0x48+i*4;
@@ -124,9 +179,10 @@ int moon_battle_pane_begin(Context*c,uint32_t pane,uint32_t saved[12]){
     }
     for(unsigned i=0;i<4;i++)matrix[i]*=dest.width;
     for(unsigned i=4;i<8;i++)matrix[i]*=dest.height;
-    matrix[3]+=(dest.x+dest.width*.5f-.5f)*320.f;
+    matrix[3]+=(dest.x+dest.width*.5f-.5f)*(message?400.f:320.f);
     matrix[7]+=(.5f-dest.y-dest.height*.5f)*240.f;
     for(unsigned i=0;i<12;i++){uint32_t v;memcpy(&v,matrix+i,4);mem_write32(c,pane+0x48+i*4,v);}
+    if(message){static unsigned logged;if(logged++<3)fprintf(stderr,"MOON_BATTLE_MESSAGE_SEPARATED pane=%08x name=%s\n",pane,name);}
     return 1;
 }
 void moon_battle_pane_end(Context*c,uint32_t pane,const uint32_t saved[12]){
@@ -242,6 +298,7 @@ void moon_battle_queue(Context*c){
                 publish_page(pages[i].role|(selection<<8));
             }
             if(publish_touch)for(unsigned j=0;j<pages[i].n;j++){
+                if(pages[i].role==1&&pages[i].buttons[j].id<4)continue;
                 uint32_t pane=pages[i].buttons[j].bound,word;
                 BattlePane geometry={0};int valid=pane<=UINT32_MAX-0x77;
                 if(valid&&readword(c,pane+0x3c,&word))memcpy(&geometry.width,&word,4);else valid=0;

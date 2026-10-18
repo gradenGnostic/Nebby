@@ -1,5 +1,48 @@
 # Shared battle HUD checkpoint
 
+## Command-card cleanup — 2026-10-19
+- Replaced the root command artwork with glossy, individually drawn right-side
+  cards matching the requested arrangement: Fight, Pokémon, Bag, Run. These are
+  vector controls, not a screenshot or a bottom-framebuffer crop. Native game
+  selection still owns the arrow and all actual command/page transitions.
+- Real mouse integration verified against Hala: Fight opens native moves/PP;
+  Pokémon opens the real party; Bag opens real items; Run produces the retail
+  trainer-battle refusal. Evidence: separation-native/clean-final-{fight,party,
+  bag,run}.png under data/battle-hud. No save written.
+- Critical touch correction: hidden Bound panes retain identity matrices.
+  Capture the drawn Picture BG_Thick child of each verified command Part after
+  its native world transform instead. Real centers (Fight/Pokémon/Bag/Run):
+  (303,121), (1,81), (1,165), (163,229). Duplicate/unresolved targets preserve
+  original art rather than guessing coordinates. Mouse release clears touch.
+- Native top HUD owner is Battle.cro +0x104ff8. Its one G2D core contains HP
+  plates AND dialogue: never shrink the entire core. Verified message subtree:
+  Parts Plt_Msg (vtable 0x615fc8) -> All -> Window_00 / Null_Text -> Null_Text1
+  -> TextBox_01, TextBox_02. Only that subtree's draw-time world matrices move;
+  each is restored afterward. Other Window_00/TextBox panes are not sufficient
+  identities. Earlier Tool::TalkWindow registry assumption was disproven.
+- Labels read the existing SM profile language, read-only (MyStatus 0x1200,
+  language +0x35), with English default. Format facts verified against PKHeX's
+  SaveBlockAccessor7SM.cs and MyStatus7.cs; no PKHeX code/software integrated.
+  https://github.com/kwsch/PKHeX/blob/master/PKHeX.Core/Saves/Access/SaveBlockAccessor7SM.cs
+  https://github.com/kwsch/PKHeX/blob/master/PKHeX.Core/Saves/Substructures/Gen7/MyStatus7.cs
+- DejaVu Sans Bold and its license are bundled under assets/fonts. Non-Latin
+  profiles and NEBBY_BATTLE_ORIGINAL_ART=1 retain native artwork. F9/F10 guards,
+  native moves/PP, party and other original page handling remain in place.
+- Focused checks: scripts/test-battle-command-layout.sh (all four destinations,
+  release, duplicate-target/page/fallback guards); scripts/test-moon-battle-ui.sh
+  (checked native tree/ABI/matrix restoration and unrelated HP preservation);
+  scripts/test-moon-projection.sh (four suites); test-battle-hud-offline.sh.
+- Final runtime: clean-cards-verified.log records Window_00/TextBox_01/02
+  relocation. clean-cards-final-message.png shows the actual native refusal
+  dialogue ending before the new command column; HP and scene remain independent.
+  clean-cards-final.png shows restored compact cards after F9 original dual-screen
+  was restored and returned to
+  compact mode, evidenced by clean-cards-f9-fallback.png. All these files are
+  local under data/battle-hud/separation-native (not published game artwork).
+- Both original/test profile hashes remain
+  f314d44be3515d3b319c9b4b581771234fd6b0c58fd46166bf977dbd914aa61a.
+  No generated game-code regeneration, save writes, or pushes.
+
 ## Single Screen replacement — 2026-10-18
 - User found the old lower-framebuffer overlay permanently covering field play.
   Root cause: default BottomPanel context; the native bootstrap never published
