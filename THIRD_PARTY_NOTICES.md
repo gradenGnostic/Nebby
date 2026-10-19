@@ -23,6 +23,7 @@ Nebby's original launcher is MIT (LICENSE). This does not relicense games, chara
 | NRI | MIT | TriAevum LICENSES/NRI-MIT.txt and copyrights |
 | Prism | MIT | Exported `vendor/prism/LICENSE`, source notices and local changes |
 | Dear ImGui | MIT | Exported `vendor/imgui/LICENSE.txt` and separately licensed example dependencies |
+| stb_image | MIT / public-domain alternative | Verbatim dual-license text in `vendor/stb/stb_image.h`; pinned revision and SHA-256 in `PROVENANCE.json` |
 | Monocypher | BSD-2-Clause / CC0 dual-license | Exported `vendor/monocypher/LICENCE.md` and individual file notices |
 | BS thread-pool | MIT | Exported `vendor/threadpool/LICENSE.txt` and source notices |
 | Vulkan Memory Allocator | MIT | Exported `vendor/vma/LICENSE.txt` and source notices |

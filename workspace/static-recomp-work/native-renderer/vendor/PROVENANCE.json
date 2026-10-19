@@ -1,5 +1,14 @@
 [
   {
+    "name": "stb",
+    "commit": "0bc88af4de5fb022db643c2d8e549a0927749354",
+    "declared_source_url": "https://github.com/nothings/stb",
+    "license": "MIT OR Unlicense (verbatim license text in stb_image.h)",
+    "file_sha256": {
+      "stb_image.h": "c54b15a689e6a1f32c75e2ec23afa442e3e0e37e894b73c1974d08679b20dd5c"
+    }
+  },
+  {
     "name": "nri",
     "commit": "4b485316463969f182db15e67aad2aec2f40a3d7",
     "declared_source_url": null,

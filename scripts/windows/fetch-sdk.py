@@ -71,7 +71,7 @@ def main():
         for dependency in record.get("DEPENDS", []):
             select(dependency)
 
-    roots = ROOTS + (["gcc", "cmake", "ninja", "pkgconf"] if options.build_tools else [])
+    roots = ROOTS + (["gcc", "cmake", "ninja", "pkgconf", "python"] if options.build_tools else [])
     for name in roots:
         select("mingw-w64-x86_64-" + name)
     lock = [{key: record[key] for key in ("NAME", "VERSION", "FILENAME", "SHA256SUM")}

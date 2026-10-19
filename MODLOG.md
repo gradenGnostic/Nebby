@@ -39,6 +39,12 @@
 - Native-built Moon/services/filesystem stage reaches saved field,accepts
   movement,and quits normally under Wine. Evidence moon-native-windows-field.png;
   /tmp/nebby-native-windows-moon-smoke.log. Windows UI unit tests4PASS.
+- Native Windows renderer configure exposed missing Python and an external
+  STB download relying on a missing SDK CA path. Build-tool SDK now includes
+  Python;the exact pinned STB header is vendored with its complete dual-license
+  text,provenance,and SHA256-checked CMake selection (no TLS bypass).
+  Windows-native CMake config passes without developer prefix overrides or
+  STB downloads;Linux lifecycle regression1PASS. Native renderer build ongoing.
 - Evidence:data/windows-port/evidence/moon-windows-field.png and
   moon-windows-field-menu.png;private run log /tmp/nebby-windows-moon-existing2.log.
 - Alpha Windows archive build continues separately. No pushes.
