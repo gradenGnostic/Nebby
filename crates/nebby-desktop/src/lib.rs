@@ -87,6 +87,27 @@ impl Desktop {
     pub fn save_library(&self,library:&nebby_core::library::Library)->Result<(),String> {
         self.write("configs/library.json",&serde_json::to_vec_pretty(library).map_err(|e|e.to_string())?)
     }
+    /// Both frontends must resolve imported content before planning, checking,
+    /// or building. Manifest input paths are development fallbacks only.
+    pub fn resolve_titles(&self,config:&Config,titles:&mut[Title])->Result<nebby_core::library::Library,String>{
+        let mut library=self.load_library()?;
+        let mut discovered=false;
+        for title in titles {
+            if let Some(game)=library.games.get(&title.id){
+                if game.title_id!=title.id{return Err(format!("Library identity mismatch for {}",title.id));}
+                let policy=nebby_core::library::catalog().into_iter().find(|entry|entry.title_id==title.id)
+                    .ok_or("Imported title has no compatibility policy")?;
+                policy.validate_import(game)?;
+                title.input=game.content_path.clone();
+            }else if let Ok(game)=crate::import::inspect(Path::new(&join(&config.workspace,&title.input))){
+                if game.title_id!=title.id{continue;}
+                title.input=game.content_path.clone();
+                library.games.insert(game.title_id.clone(),game);discovered=true;
+            }
+        }
+        if discovered{self.save_library(&library)?;}
+        Ok(library)
+    }
     pub fn install_mod(&self, path: &Path) -> Result<ModDescriptor, String> {
         let m: ModDescriptor = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -181,13 +202,12 @@ impl Desktop {
         let Ok(built)=executable.metadata().and_then(|m|m.modified()) else{return BuildState::NeedsBuild;};
         if crate::recomp::recorded_build_outdated(&self.root.join("builds").join(&t.id)){return BuildState::Outdated;}
         let source=PathBuf::from(join(&c.workspace,&t.build_manifest));
-        fn newer(path:&Path,built:std::time::SystemTime)->bool{
-            if path.is_dir(){return fs::read_dir(path).is_ok_and(|entries|entries.filter_map(Result::ok).any(|entry|entry.file_name()!="target"&&newer(&entry.path(),built)));}
-            if !matches!(path.extension().and_then(|s|s.to_str()),Some("rs"|"toml"|"c"|"h")){return false;}
-            path.metadata().and_then(|m|m.modified()).is_ok_and(|time|time>built)
-        }
-        let sources=source.parent().and_then(Path::parent).unwrap_or(&source);
-        if newer(sources,built){BuildState::Outdated}else{BuildState::Ready}
+        // Unmanaged baselines have no dependency record. Inspect only the
+        // owning package and genuinely shared bootstrap/runtime, not sibling
+        // build caches or unrelated title projects.
+        let mut roots=vec![source.parent().unwrap_or(&source).to_owned()];
+        for relative in ["static-recomp-work/nativeization/remove-zakuro/runtime","static-recomp-work/nativeization/remove-zakuro/moon-native"]{roots.push(PathBuf::from(join(&c.workspace,relative)));}
+        if roots.iter().any(|root|crate::recomp::project_sources_newer(root,built)){BuildState::Outdated}else{BuildState::Ready}
     }
     /// Updates and failed replacement builds do not invalidate the previous
     /// executable. Capability/identity checks still run at launch.

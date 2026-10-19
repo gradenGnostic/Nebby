@@ -1,5 +1,31 @@
 # Battle HUD engineering journal
 
+2026-10-19 Import/build-dependency audit:
+- CLI and UI share library-backed title resolution before status,planning,
+  build,and launch. Imported absolute paths override development manifest
+  fallbacks;library identity/compatibility mismatches are rejected.
+- CLI subprocess regression proves imported Unicode/space-containing paths
+  reach the native launch plan without needing any real game data.
+- Native build records now traverse Cargo's local path dependency graph,
+  including the independent runtime and recomp ABI,plus renderer vendors,
+  SDK inputs,assembly/shaders/templates,title manifests,and output executable.
+- Fixed build.rs being incorrectly skipped as a build directory. Source
+  directory fingerprints detect added/deleted inputs without treating normal
+  build-output directories as edits. Corrupt/old/empty records mean outdated,
+  not current;existing working binaries remain launchable.
+- Build-output exclusion uses actual CMake/Cargo markers,not broad filename
+  prefixes that hide build-support sources. Generated adapter headers are
+  tracked even when the AOT archive is reused. Unmanaged-build timestamp
+  checks no longer sweep unrelated sibling projects or generated caches.
+- UI dependency scans are throttled to two seconds and invalidated after
+  configuration/job changes rather than rescanning all inputs every repaint.
+- scripts/check-rust.sh and GitHub CI explicitly test both Cargo workspaces;
+  root-only tests never covered the nested runtime. Local full gate passes:
+  25 core +28 desktop +4 UI +1 CLI integration +68 native runtime tests,
+  seven integration tests explicitly ignored. Linux UI/CLI release builds pass.
+- Windows work remains paused. No game launched,game code regenerated,user
+  configs altered,or remote pushed for this audit.
+
 2026-10-19 Per-game launcher settings:
 - Library selection and game import now snapshot/restore each 3DS title's mods,
   runtime features,render/window resolution,profile,and save directory.

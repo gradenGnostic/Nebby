@@ -68,6 +68,7 @@ struct Nebby {
     job: Option<(Child, String)>,
     job_title: Option<String>,
     build_progress: Option<build_progress::BuildProgress>,
+    build_state_cache:Option<(String,std::time::Instant,nebby_core::library::BuildState)>,
     dirty: bool,
     library: nebby_core::library::Library,
     selected: String,
@@ -113,12 +114,7 @@ impl Nebby {
             desktop.save(&c)?;
             c
         };
-        let mut library=desktop.load_library()?;
-        for title in &mut titles {
-            if let Some(game)=library.games.get(&title.id){title.input=game.content_path.clone();}
-            else if let Ok(game)=nebby_desktop::import::inspect(std::path::Path::new(&join(&config.workspace,&title.input))){library.games.insert(game.title_id.clone(),game);}
-        }
-        desktop.save_library(&library)?;
+        let library=desktop.resolve_titles(&config,&mut titles)?;
         let selected=config.title.clone();
         let image=brand_pixels();
         let size=[128,128];
@@ -154,6 +150,7 @@ impl Nebby {
             job: None,
             job_title: None,
             build_progress: None,
+            build_state_cache:None,
             dirty: false,
             library,
             selected,
@@ -229,6 +226,13 @@ impl Nebby {
             self.status = e;
         }
     }
+    fn cached_build_state(&mut self)->nebby_core::library::BuildState{
+        if let Some((title,time,state))=&self.build_state_cache{
+            if title==&self.config.title&&time.elapsed()<std::time::Duration::from_secs(2){return state.clone();}
+        }
+        let state=self.desktop.native_build_state(&self.config,self.title());
+        self.build_state_cache=Some((self.config.title.clone(),std::time::Instant::now(),state.clone()));state
+    }
 }
 impl eframe::App for Nebby {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -248,12 +252,14 @@ impl eframe::App for Nebby {
                     self.status = if s.success(){format!("{name} finished")}else{format!("{name} failed ({s}) · View log")};
                     self.job = None;
                     self.job_title=None;
+                    self.build_state_cache=None;
                     self.build_progress=None;
                 }
                 Err(e) => {
                     self.status = e.to_string();
                     self.job = None;
                     self.job_title=None;
+                    self.build_state_cache=None;
                     self.build_progress=None;
                 }
                 _ => {
@@ -416,7 +422,7 @@ impl eframe::App for Nebby {
                         .inner_margin(16.)
                         .show(&mut cols[0], |ui| {
                             ui.heading("Play & build");
-                            let build_state=if self.job_title.as_deref()==Some(self.config.title.as_str())&&self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
+                            let build_state=if self.job_title.as_deref()==Some(self.config.title.as_str())&&self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.cached_build_state()};
                             ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
                             let ready=self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
                             if ready&&build_state!=nebby_core::library::BuildState::Ready{
@@ -618,6 +624,7 @@ impl eframe::App for Nebby {
             ui.label("Native build cache is stored in the selected SDK workspace.");
         });
         if self.dirty {
+            self.build_state_cache=None;
             match self.desktop.save(&self.config) {
                 Ok(()) => {
                     self.dirty = false;
