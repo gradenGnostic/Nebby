@@ -82,3 +82,14 @@ endif()
 enable_testing()
 add_test(NAME moon_renderer_lifecycle COMMAND moon_renderer_lifecycle_tests)
 set_tests_properties(moon_renderer_lifecycle PROPERTIES TIMEOUT 15)
+
+add_executable(nri_destroy_lifetime_tests EXCLUDE_FROM_ALL nri_destroy_lifetime_tests.cpp)
+target_compile_definitions(nri_destroy_lifetime_tests PRIVATE
+  NRI_ENABLE_D3D11_SUPPORT=0 NRI_ENABLE_D3D12_SUPPORT=0 NRI_ENABLE_VK_SUPPORT=0)
+target_include_directories(nri_destroy_lifetime_tests PRIVATE
+  "${NEBBY_VENDOR}/nri/Include" "${NEBBY_VENDOR}/nri/Source/Shared"
+  "${NEBBY_VENDOR}/vulkan_headers/include")
+if(WIN32)
+  target_compile_definitions(nri_destroy_lifetime_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+add_test(NAME nri_destroy_lifetime COMMAND nri_destroy_lifetime_tests)

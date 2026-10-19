@@ -31,7 +31,7 @@ def unpack(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-tools", action="store_true",
-                        help="also stage Windows-native GCC/CMake/Ninja/pkgconf")
+                        help="also stage Windows-native GCC/CMake/Ninja/pkgconf/Python")
     parser.add_argument("--destination", type=Path, default=DEST,
                         help="isolated SDK extraction directory")
     parser.add_argument("--lock-file", type=Path, default=CACHE / "sdk-lock.json")

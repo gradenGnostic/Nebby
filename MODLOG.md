@@ -45,6 +45,14 @@
   text,provenance,and SHA256-checked CMake selection (no TLS bypass).
   Windows-native CMake config passes without developer prefix overrides or
   STB downloads;Linux lifecycle regression1PASS. Native renderer build ongoing.
+- Alpha's existing generated C compiles into a separate Windows COFF archive;
+  Windows-native Cargo/GCC links oras-native.exe. Under Wine it renders intro,
+  reads Continue,loads the copied truck save,and accepts movement. One normal
+  offline communication applet was acknowledged,no service changes. No battles.
+- GCC15's NRI Vulkan build exposed a real lifetime bug:Destroy() called
+  GetDevice() after the explicit object destructor. Capture allocator callbacks
+  before destruction instead. Focused Linux and Windows lifetime probes PASS;
+  actual NRI_VK -Werror build now PASS. Full native renderer build continues.
 - Evidence:data/windows-port/evidence/moon-windows-field.png and
   moon-windows-field-menu.png;private run log /tmp/nebby-windows-moon-existing2.log.
 - Alpha Windows archive build continues separately. No pushes.
