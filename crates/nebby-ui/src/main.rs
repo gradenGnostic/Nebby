@@ -66,6 +66,7 @@ struct Nebby {
     artwork: std::collections::BTreeMap<String,egui::TextureHandle>,
     status: String,
     job: Option<(Child, String)>,
+    job_title: Option<String>,
     build_progress: Option<build_progress::BuildProgress>,
     dirty: bool,
     library: nebby_core::library::Library,
@@ -151,6 +152,7 @@ impl Nebby {
             artwork,
             status: String::new(),
             job: None,
+            job_title: None,
             build_progress: None,
             dirty: false,
             library,
@@ -185,7 +187,7 @@ impl Nebby {
             match nebby_desktop::import::inspect(path){
                 Ok(game)=>{
                     self.selected=game.title_id.clone();
-                    if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.title=title.id.clone();self.dirty=true;}
+                    if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.select_title(title);self.dirty=true;}
                     self.library.games.insert(game.title_id.clone(),game);
                     self.status=match self.desktop.save_library(&self.library){Ok(())=>"Game imported.".into(),Err(e)=>e};
                     self.status=="Game imported."
@@ -216,6 +218,7 @@ impl Nebby {
                     self.desktop.root.join("logs").display()
                 );
                 self.job = Some((child, name));
+                self.job_title=Some(self.config.title.clone());
                 self.build_progress=progress;
             }
             Err(e) => self.status = e,
@@ -244,11 +247,13 @@ impl eframe::App for Nebby {
                 Ok(Some(s)) => {
                     self.status = if s.success(){format!("{name} finished")}else{format!("{name} failed ({s}) · View log")};
                     self.job = None;
+                    self.job_title=None;
                     self.build_progress=None;
                 }
                 Err(e) => {
                     self.status = e.to_string();
                     self.job = None;
+                    self.job_title=None;
                     self.build_progress=None;
                 }
                 _ => {
@@ -300,7 +305,7 @@ impl eframe::App for Nebby {
                         let key=format!("{}-grids{}",t.title_id,if imported{""}else{"-dim"});
                         if library_card(ui,&t,imported,self.selected==t.title_id,self.artwork.get(&key)){
                             self.selected=t.title_id.clone();
-                            if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.title=native.id.clone();self.config.features=native.features.iter().map(|f|(f.id.clone(),f.default)).collect();self.dirty=true;}
+                            if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.select_title(native);self.dirty=true;}
                         }
                     }
                 }
@@ -401,7 +406,7 @@ impl eframe::App for Nebby {
                                         if ui.selectable_label(selected,format!("{w}×{h}")).clicked(){self.config.graphics.window_width=w;self.config.graphics.window_height=h;self.dirty=true;}
                                     }
                                 });
-                            ui.small("Applies on next launch.");
+                            ui.small("Saved per game. Applies on next launch.");
                             ui.add_space(10.);
                             ui.label(RichText::new("Runtime · Native").color(LILAC));
                         });
@@ -411,7 +416,7 @@ impl eframe::App for Nebby {
                         .inner_margin(16.)
                         .show(&mut cols[0], |ui| {
                             ui.heading("Play & build");
-                            let build_state=if self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
+                            let build_state=if self.job_title.as_deref()==Some(self.config.title.as_str())&&self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
                             ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
                             let ready=self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
                             if ready&&build_state!=nebby_core::library::BuildState::Ready{
@@ -419,7 +424,7 @@ impl eframe::App for Nebby {
                             }
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Play").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
-                            if let Some(progress)=&self.build_progress {
+                            if let Some(progress)=self.build_progress.as_ref().filter(|_|self.job_title.as_deref()==Some(self.config.title.as_str())) {
                                 ui.add(egui::ProgressBar::new(progress.fraction()).animate(true).text(format!("{} · estimated {:.0}%",progress.label,progress.fraction()*100.)));
                                 ui.small(progress.timing()).on_hover_text("Approximate ETA from elapsed time, build stages and compiler progress. Cache hits and linking can change it.");
                             }
@@ -587,10 +592,10 @@ impl eframe::App for Nebby {
         });
         self.import_open=import_open&&!imported;
         egui::Window::new("Settings").open(&mut self.settings_open).default_width(560.).show(ui.ctx(),|ui|{
-            ui.label("Profile");
+            ui.label("Profile · selected game");
             self.dirty |= ui.text_edit_singleline(&mut self.config.profile).changed();
             ui.add_space(8.);
-            ui.label("Native SDK / build workspace");
+            ui.label("Native SDK / build workspace · shared");
             ui.horizontal(|ui|{
                 self.dirty |= ui.text_edit_singleline(&mut self.config.workspace).changed();
                 if ui.button("Browse…").clicked(){
@@ -599,7 +604,7 @@ impl eframe::App for Nebby {
                     }
                 }
             });
-            ui.label("Save directory · existing saves are never imported automatically");
+            ui.label("Save directory · selected game; existing saves are not moved");
             ui.horizontal(|ui|{
                 self.dirty |= ui.text_edit_singleline(&mut self.config.save_root).changed();
                 if ui.button("Choose…").clicked(){

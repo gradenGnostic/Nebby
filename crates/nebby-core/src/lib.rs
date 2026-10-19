@@ -60,6 +60,18 @@ pub struct Config {
     pub modern_camera: BTreeMap<String,modern_camera::Settings>,
     #[serde(default)]
     pub runtime_executables: BTreeMap<String,String>,
+    #[serde(default)]
+    pub per_title: BTreeMap<String,TitleSettings>,
+    #[serde(default)]
+    pub default_save_root: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TitleSettings {
+    pub profile:String,
+    pub save_root:String,
+    pub features:BTreeMap<String,bool>,
+    pub mods:BTreeMap<String,bool>,
+    pub graphics:GraphicsSettings,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -73,6 +85,7 @@ impl Default for GraphicsSettings {
 }
 impl Config {
     pub fn new(title: &Title, workspace: String, save_root: String) -> Self {
+        let default_save_root=Some(save_root.clone());
         Self {
             version: 1,
             workspace,
@@ -89,10 +102,41 @@ impl Config {
             keybinds:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
             runtime_executables:BTreeMap::new(),
+            per_title:BTreeMap::new(),
+            default_save_root,
         }
     }
     pub fn enabled(&self, id: &str) -> bool {
         self.features.get(id).copied().unwrap_or(false)
+    }
+    /// Top-level fields remain the selected title's editable settings. Old
+    /// configs migrate lazily: shared legacy settings belong only to that
+    /// selected title, never to every game supporting the same mod ID.
+    pub fn select_title(&mut self,title:&Title){
+        if self.title==title.id{return;}
+        let default_root=self.default_save_root.get_or_insert_with(||self.save_root.clone()).clone();
+        self.per_title.insert(self.title.clone(),TitleSettings{
+            profile:self.profile.clone(),save_root:self.save_root.clone(),
+            features:self.features.clone(),mods:self.mods.clone(),graphics:self.graphics.clone(),
+        });
+        let settings=self.per_title.get(&title.id).cloned().unwrap_or_else(||TitleSettings{
+            profile:"Alola".into(),save_root:default_root,
+            features:title.features.iter().map(|f|(f.id.clone(),f.default)).collect(),
+            mods:BTreeMap::new(),graphics:GraphicsSettings::default(),
+        });
+        self.title=title.id.clone();self.profile=settings.profile;self.save_root=settings.save_root;
+        self.features=settings.features;self.mods=settings.mods;self.graphics=settings.graphics;
+    }
+    pub fn for_title(&self,title:&Title)->Self{
+        let mut config=self.clone();config.select_title(title);config
+    }
+    pub fn relocate_default_save_root(&mut self,new_root:String){
+        let old_root=self.default_save_root.as_ref().unwrap_or(&self.save_root).clone();
+        if self.save_root==old_root{self.save_root=new_root.clone();}
+        for settings in self.per_title.values_mut(){
+            if settings.save_root==old_root{settings.save_root=new_root.clone();}
+        }
+        self.default_save_root=Some(new_root);
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -150,6 +194,8 @@ pub fn shared_library_filename(stem:&str)->String{
     if cfg!(windows){format!("{stem}.dll")}else{format!("lib{stem}.so")}
 }
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
+    let scoped=c.for_title(t);
+    let c=&scoped;
     if c.version != 1 {
         return Err("Unsupported config version".into());
     }
@@ -308,6 +354,69 @@ pub fn keyboard_keys()->&'static [&'static str]{&["A","B","C","D","E","F","G","H
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn game_settings_survive_switches_and_restart_without_leaking(){
+        let moon=title();
+        let alpha:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let mut c=Config::new(&moon,"/workspace".into(),"/default-saves".into());
+        c.mods.insert("modern-camera".into(),true);
+        c.mods.insert("detached-screens".into(),true);
+        c.graphics=GraphicsSettings{render_scale:3,window_width:1920,window_height:1080};
+        c.profile="Moon profile".into();c.save_root="/moon-saves".into();
+        c.features.insert("diagnostic".into(),true);
+        c.select_title(&alpha);
+        assert!(c.mods.is_empty());assert_eq!(c.graphics.render_scale,1);
+        assert_eq!((c.graphics.window_width,c.graphics.window_height),(1280,720));
+        assert_eq!(c.save_root,"/default-saves");assert_eq!(c.profile,"Alola");
+        assert!(!c.enabled("diagnostic"));
+        c.mods.insert("alpha-single-screen".into(),true);
+        c.graphics=GraphicsSettings{render_scale:2,window_width:960,window_height:540};
+        c.profile="Alpha profile".into();c.save_root="/alpha-saves".into();
+        let mut c:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        c.select_title(&moon);
+        assert_eq!(c.mods.get("modern-camera"),Some(&true));
+        assert!(!c.mods.contains_key("alpha-single-screen"));
+        assert_eq!(c.graphics.render_scale,3);assert!(c.enabled("diagnostic"));
+        assert_eq!((c.graphics.window_width,c.graphics.window_height),(1920,1080));
+        assert_eq!(c.save_root,"/moon-saves");assert_eq!(c.profile,"Moon profile");
+        c.select_title(&alpha);
+        assert_eq!(c.mods.get("alpha-single-screen"),Some(&true));
+        assert_eq!(c.graphics.render_scale,2);assert_eq!(c.save_root,"/alpha-saves");
+        assert_eq!((c.graphics.window_width,c.graphics.window_height),(960,540));
+        assert_eq!(c.profile,"Alpha profile");
+    }
+    #[test]
+    fn legacy_settings_and_launch_plans_are_title_scoped(){
+        let moon=title();
+        let alpha:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let mut c=Config::new(&moon,"/workspace".into(),"/saves".into());
+        c.mods.insert("detached-screens".into(),true);c.graphics.render_scale=4;
+        let mut json=serde_json::to_value(c).unwrap();
+        json.as_object_mut().unwrap().remove("per_title");
+        json.as_object_mut().unwrap().remove("default_save_root");
+        let mut c:Config=serde_json::from_value(json).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/detached-screens/mod.json")).unwrap();
+        let plan=launch_plan(&c,&alpha,&[m.clone()]).unwrap();
+        assert!(!plan.environment.contains_key("NEBBY_DETACHED_SCREENS"));
+        assert!(plan.unset_environment.iter().any(|key|key=="NEBBY_DETACHED_SCREENS"));
+        assert_eq!(plan.environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"1");
+        assert_eq!(c.title,moon.id); // Planning another game is non-mutating.
+        c.select_title(&alpha);c.select_title(&moon);
+        let plan=launch_plan(&c,&moon,&[m]).unwrap();
+        assert_eq!(plan.environment["NEBBY_DETACHED_SCREENS"],"1");
+        assert_eq!(plan.environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"4");
+    }
+    #[test]
+    fn portable_relocation_preserves_custom_per_game_save_paths(){
+        let moon=title();
+        let alpha:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let mut c=Config::new(&moon,"/workspace".into(),"/old/default".into());
+        c.select_title(&alpha);c.save_root="/custom/alpha".into();
+        c.relocate_default_save_root("/new/default".into());
+        assert_eq!(c.save_root,"/custom/alpha");
+        c.select_title(&moon);assert_eq!(c.save_root,"/new/default");
+        c.select_title(&alpha);assert_eq!(c.save_root,"/custom/alpha");
+    }
     #[test]
     fn existing_runtime_selection_is_persisted_and_launch_only(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());

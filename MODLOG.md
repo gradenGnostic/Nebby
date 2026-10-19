@@ -1,5 +1,19 @@
 # Battle HUD engineering journal
 
+2026-10-19 Per-game launcher settings:
+- Library selection and game import now snapshot/restore each 3DS title's mods,
+  runtime features,render/window resolution,profile,and save directory.
+- Legacy settings stay with their selected game;new games start with default
+  mods/graphics. Planning another title's launch also uses its own settings.
+- Existing keyboard bindings,camera preferences,and executable overrides were
+  already title-keyed. SDK/tool locations remain intentionally shared.
+- Portable path relocation now preserves custom per-game save roots;no save
+  data is moved. Build indicators/progress no longer appear on unrelated games.
+- Tests cover switching,restart persistence,legacy configs,real launch-plan
+  environment isolation,and portable save relocation. Linux release UI builds;
+  25 core +25 desktop +4 UI tests pass,3 integration tests explicitly ignored.
+- No game launched,no actual user configuration rewritten,no remote push.
+
 2026-10-19 Linux publication gate:
 - Linux release builds pass:Nebby UI,Moon native runtime,Alpha native runtime,
   and production shared PICA renderer. No game-code regeneration.

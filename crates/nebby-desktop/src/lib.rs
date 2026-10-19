@@ -69,7 +69,7 @@ impl Desktop {
         }
         if std::env::var("NEBBY_PORTABLE").as_deref()==Ok("1"){
             c.workspace=default_workspace();
-            c.save_root=self.root.join("profiles/alola/saves").to_string_lossy().into_owned();
+            c.relocate_default_save_root(self.root.join("profiles/alola/saves").to_string_lossy().into_owned());
         }
         Ok(c)
     }
