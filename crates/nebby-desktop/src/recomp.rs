@@ -133,11 +133,16 @@ fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
     if !status.success(){return Err(format!("{} failed ({status}); view build log",program.display()));}
     Ok(())
 }
+fn sdk_build_directory(path:PathBuf,windows:bool)->PathBuf{
+    // A shared checkout may contain a Linux CMake cache. Keep its compiler,
+    // generator, and ELF objects out of native Windows builds (and vice versa).
+    if windows{path.join("windows-gnu")}else{path}
+}
 fn build_renderer_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), String> {
     let source = workspace.join("static-recomp-work/native-renderer/runtime-project");
     if !source.join("CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native renderer SDK");
-    let build = std::env::var_os("NEBBY_RENDERER_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join(if title.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build"}else{"static-recomp-work/native-renderer/build-sdk"}));
+    let build = std::env::var_os("NEBBY_RENDERER_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||sdk_build_directory(workspace.join(if title.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build"}else{"static-recomp-work/native-renderer/build-sdk"}),cfg!(windows)));
     run(Path::new("cmake"), &[
         "-S".into(), source.to_string_lossy().into_owned(),
         "-B".into(), build.to_string_lossy().into_owned(),
@@ -168,7 +173,7 @@ fn build_service_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), St
     if !workspace.join("static-recomp-work/native-renderer/runtime-project/CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native CTR service SDK");
     let source = workspace.join("static-recomp-work/nativeization/stage1-gsp");
-    let build = std::env::var_os("NEBBY_SERVICE_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/services-build")}else{source.join("build-sdk")});
+    let build = std::env::var_os("NEBBY_SERVICE_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||sdk_build_directory(if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/services-build")}else{source.join("build-sdk")},cfg!(windows)));
     let headers = workspace.join("static-recomp-work/native-renderer/deps/usr/include");
     let rpath=if title.id=="000400000011C500"{"$ORIGIN/../../../../lib"}else{"$ORIGIN/../../../../../lib"};
     let mut args = vec!["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(),format!("-DCMAKE_BUILD_RPATH={rpath}")];
@@ -191,7 +196,7 @@ fn build_filesystem_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(),
     if !workspace.join("static-recomp-work/native-renderer/runtime-project/CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native filesystem SDK");
     let source = workspace.join("static-recomp-work/native-filesystem");
-    let build = if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/filesystem-build")}else{source.join("build-sdk")};
+    let build = sdk_build_directory(if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/filesystem-build")}else{source.join("build-sdk")},cfg!(windows));
     run(Path::new("cmake"), &["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../lib".into(), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()], workspace)?;
     run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_filesystem".into(), "--parallel".into(), "2".into()], workspace)?;
     let compiled = build.join(nebby_core::shared_library_filename("ctr_native_filesystem"));
@@ -379,6 +384,13 @@ mod tests {
         for suffix in ["remove-zakuro/runtime/Cargo.toml","remove-zakuro/runtime/src/lib.rs","3dsrecomp/abi/src/lib.rs","alpha-sapphire/native/build.rs"]{
             assert!(files.iter().any(|p|p.ends_with(std::path::Path::new(suffix))),"missing {suffix}");
         }
+    }
+    #[test]
+    fn windows_sdk_cache_never_reuses_linux_build_directory(){
+        let root=std::path::PathBuf::from("workspace").join("renderer-build");
+        assert_eq!(super::sdk_build_directory(root.clone(),false),root);
+        assert_eq!(super::sdk_build_directory(root.clone(),true),root.join("windows-gnu"));
+        assert_ne!(super::sdk_build_directory(root.clone(),true),super::sdk_build_directory(root,false));
     }
     #[test]
     fn recomp_cache_requires_matching_identity_and_unmodified_archive(){

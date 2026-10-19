@@ -19,6 +19,11 @@
   lifecycle probePASS. Linux launcher25+28PASS/3ignored and lifecycle1PASS.
 - This is diagnostic O0 game C/debug Rust on Wine/software Vulkan,not a
   production performance claim or physical Windows certification.
+- Newly Windows-written save reloads into the same Pokémon Center/direction.
+- Launcher now isolates Windows CMake caches under windows-gnu rather than
+  trying to reuse Linux compilers/generators/ELF objects in a shared checkout.
+  Focused desktop tests:Linux29PASS/3ignored;Windows28PASS/3ignored/1filtered
+  (Cargo graph test requires native Windows Cargo,not installed in Wine).
 - Evidence:data/windows-port/evidence/moon-windows-field.png and
   moon-windows-field-menu.png;private run log /tmp/nebby-windows-moon-existing2.log.
 - Alpha Windows archive build continues separately. No pushes.
