@@ -32,7 +32,9 @@ public:
         // Do not let SDL emulate its software window surface using GL on the
         // same weak driver/device used by the primary Vulkan swapchain.
         SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
-        window=SDL_CreateWindow("Pokémon Moon — Touch Screen",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,640,480,SDL_WINDOW_RESIZABLE);
+        const char* title=std::getenv("POKEMON3DS_WINDOW_TITLE");
+        const std::string touchTitle=std::string(title&&*title?title:"Pokémon Moon")+" — Touch Screen";
+        window=SDL_CreateWindow(touchTitle.c_str(),SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,640,480,SDL_WINDOW_RESIZABLE);
         if(!window)throw std::runtime_error(SDL_GetError());
         renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
         if(!renderer)throw std::runtime_error(SDL_GetError());

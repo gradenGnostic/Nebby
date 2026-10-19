@@ -117,7 +117,7 @@ pub trait Builder {
     fn build(&self, plan: &CommandPlan) -> Result<Self::Handle, String>;
 }
 pub fn join(root: &str, relative: &str) -> String {
-    if relative.starts_with('/') {return relative.into();}
+    if relative.starts_with('/')||std::path::Path::new(relative).is_absolute() {return relative.into();}
     format!(
         "{}/{}",
         root.trim_end_matches('/'),
@@ -125,19 +125,29 @@ pub fn join(root: &str, relative: &str) -> String {
     )
 }
 pub fn native_renderer_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/alpha_shared_pica.dll"}else{"static-recomp-work/native-renderer/build-probe/moon_triaevum_frontend_native.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/libalpha_shared_pica.so"}
     else{"static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"}
 }
 pub fn native_service_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/ctr_native_gsp.dll"}else{"static-recomp-work/nativeization/stage1-gsp/build/ctr_native_gsp.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/libctr_native_gsp.so"}
     else{"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so"}
 }
 pub fn native_filesystem_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/ctr_native_filesystem.dll"}else{"static-recomp-work/native-filesystem/build-bridge/ctr_native_filesystem.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/libctr_native_filesystem.so"}
     else{"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"}
 }
 pub fn runtime_executable(c:&Config,t:&Title)->String{
-    join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable))
+    let path=join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable));
+    executable_path(&path)
+}
+pub fn executable_path(path:&str)->String{
+    if cfg!(windows)&&!path.to_ascii_lowercase().ends_with(".exe"){format!("{path}.exe")}else{path.into()}
+}
+pub fn shared_library_filename(stem:&str)->String{
+    if cfg!(windows){format!("{stem}.dll")}else{format!("lib{stem}.so")}
 }
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
     if c.version != 1 {
@@ -243,10 +253,9 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     if modern {
         let key=modern_camera::profile_key(&t.id,&c.profile);
         let settings=c.modern_camera.get(&key).cloned().unwrap_or_else(||modern_camera::Settings::for_title(&t.id));
-        if t.id=="000400000011C500"&&(settings.collision||settings.camera_relative){return Err("Alpha Sapphire camera collision and camera-relative movement are not yet supported; disable those options.".into());}
         env.extend(settings.environment()?);
         if t.id=="000400000011C500"{
-            for key in ["NEBBY_MODERN_CAMERA_FOV","NEBBY_MODERN_CAMERA_COLLISION","NEBBY_MODERN_CAMERA_RELATIVE"]{env.remove(key);}
+            env.remove("NEBBY_MODERN_CAMERA_FOV");
         }
         if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
             let mut bindings=default_keybinds();
@@ -326,6 +335,20 @@ mod tests {
         }
     }
     #[test]
+    fn alpha_single_screen_routes_native_battle_layouts_without_moon_hooks(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/alpha-single-screen/mod.json")).unwrap();
+        let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        c.mods.insert(m.id.clone(),true);
+        let plan=launch_plan(&c,&t,&[m.clone()]).unwrap();
+        assert_eq!(plan.environment["NEBBY_ALPHA_BATTLE_UI"],"1");
+        assert_eq!(plan.environment["NEBBY_MOD_SINGLE_SCREEN"],"1");
+        assert!(!plan.environment.contains_key("NEBBY_BATTLE_HUD"));
+        c.mods.insert(m.id.clone(),false);
+        let plan=launch_plan(&c,&t,&[m]).unwrap();
+        assert!(plan.unset_environment.iter().any(|v|v=="NEBBY_ALPHA_BATTLE_UI"));
+    }
+    #[test]
     fn single_screen_enables_native_battle_art_and_clears_flags_when_disabled(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
         let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/single-screen/mod.json")).unwrap();
@@ -370,13 +393,15 @@ mod tests {
         assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
     }
     #[test]
-    fn alpha_camera_uses_own_defaults_and_rejects_unported_options(){
+    fn alpha_camera_uses_own_defaults_and_ground_guard(){
         let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
         let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/modern-camera/mod.json")).unwrap();
         let mut config=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
         config.mods.insert(m.id.clone(),true);
         let plan=launch_plan(&config,&t,&[m.clone()]).unwrap();
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_DISTANCE"],"180");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_RELATIVE"],"1");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_COLLISION"],"1");
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
         assert!(!plan.environment.contains_key("NEBBY_MODERN_CAMERA_FOV"));
         assert!(plan.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));
@@ -384,7 +409,7 @@ mod tests {
         assert!(launch_plan(&config,&wrong,&[m.clone()]).is_err());
         let mut settings=modern_camera::Settings::for_title(&t.id);settings.collision=true;
         config.modern_camera.insert(modern_camera::profile_key(&t.id,&config.profile),settings);
-        assert!(launch_plan(&config,&t,&[m]).unwrap_err().contains("not yet supported"));
+        assert_eq!(launch_plan(&config,&t,&[m]).unwrap().environment["NEBBY_MODERN_CAMERA_COLLISION"],"1");
     }
     #[test]
     fn persistence_roundtrip() {

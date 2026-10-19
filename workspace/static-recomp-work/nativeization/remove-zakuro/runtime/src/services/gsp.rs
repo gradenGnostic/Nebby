@@ -1,6 +1,7 @@
 //! Native CTR GSP service owner, independent of any application/process shell.
 use super::router::ServiceMemory;
-use std::ffi::{c_void,c_char,CString};
+use std::ffi::{c_void,CString};
+use crate::platform::dynamic::{dlopen,dlsym,dlclose};
 pub trait GspHost:ServiceMemory {
     /// Synchronous PICA/display/memory work from the production GSP frontend.
     fn gpu_action(&mut self,operation:u32,argument:u32,words:&[u32])->bool;
@@ -9,8 +10,6 @@ type Read=unsafe extern "C" fn(*mut c_void,u32,*mut u8,usize)->bool;
 type Write=unsafe extern "C" fn(*mut c_void,u32,*const u8,usize)->bool;
 type Action=unsafe extern "C" fn(*mut c_void,u32,u32,*const u32,usize)->bool;
 type Dispatch=unsafe extern "C" fn(*mut c_void,*mut u32,usize,u32,u32,*mut c_void,Read,Write,Action,*mut u32)->i32;
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(p:*const c_char,f:i32)->*mut c_void;fn dlsym(h:*mut c_void,p:*const c_char)->*mut c_void;fn dlclose(h:*mut c_void)->i32;}
 unsafe extern "C" fn read<H:GspHost>(owner:*mut c_void,address:u32,out:*mut u8,size:usize)->bool {
     let host=unsafe{&mut *owner.cast::<H>()};
     if !host.check_span(address,size,false){return false;}

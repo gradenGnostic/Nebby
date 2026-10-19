@@ -1,7 +1,6 @@
 //! Production SDL/PICA host window lifecycle; no emulator shell dependency.
 use std::{ffi::{c_char,c_void,CString},path::Path};
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(path:*const c_char,flags:i32)->*mut c_void;fn dlsym(handle:*mut c_void,name:*const c_char)->*mut c_void;fn dlclose(handle:*mut c_void)->i32;}
+use super::dynamic::{dlopen,dlsym,dlclose,library_path};
 pub struct HostWindow {
     library:*mut c_void,running:unsafe extern "C" fn()->u32,
     shutdown:unsafe extern "C" fn()->u32,closed:bool,
@@ -57,7 +56,7 @@ impl HostWindow {
         unsafe{router.set_error_presenter(self.library,present_error)}
     }
     pub fn open(path:&Path)->Result<Self,String> {
-        let path=CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_|"invalid host renderer path")?;
+        let path=library_path(path)?;
         let library=unsafe{dlopen(path.as_ptr(),2)};
         if library.is_null(){return Err("native renderer library unavailable".into());}
         let running=unsafe{dlsym(library,c"pokemon3ds_host_window_running".as_ptr())};

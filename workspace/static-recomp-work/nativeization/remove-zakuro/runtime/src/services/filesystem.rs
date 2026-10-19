@@ -25,12 +25,7 @@ pub struct FsAbi {
     pub rename: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32,
     pub list: unsafe extern "C" fn(*mut c_void, *const c_char, EntryCallback, *mut c_void) -> i32,
 }
-#[link(name = "dl")]
-unsafe extern "C" {
-    fn dlopen(path: *const c_char, flags: i32) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlclose(handle: *mut c_void) -> i32;
-}
+use crate::platform::dynamic::{dlopen,dlsym,dlclose};
 pub struct FsRuntime {
     library: *mut c_void,
     abi: FsAbi,

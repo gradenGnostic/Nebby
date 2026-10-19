@@ -29,7 +29,11 @@ struct NativeMemory {
     }
     ~NativeMemory(){std::fprintf(stderr,"NATIVE_MEMORY_COUNTERS zakuro_memory_calls=0 native_memory_calls=%llu mappings=%zu\n",(unsigned long long)calls,mappings.size());}
 };
+#ifdef _WIN32
+#define API extern "C" __declspec(dllexport)
+#else
 #define API extern "C" __attribute__((visibility("default")))
+#endif
 API void* ctr_native_memory_create(uint32_t total,uint32_t application) noexcept {try{return new NativeMemory(total,application);}catch(...){return nullptr;}}
 API void ctr_native_memory_destroy(void* p) noexcept {delete static_cast<NativeMemory*>(p);}
 API uint8_t* ctr_native_memory_physical(void* p,uint32_t address,uint32_t size) noexcept {

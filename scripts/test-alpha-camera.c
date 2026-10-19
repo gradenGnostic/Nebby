@@ -37,6 +37,17 @@ int main(void){
     assert(alpha_camera_apply(&c)&&fabsf(submitted_eye.x)>1);
     assert(!memcmp(memory[11],&eye,12));assert(!memcmp(memory[11]+16,&up,12));assert(!memcmp(memory[11]+32,&target,12));
     assert(calls==2);
+    /* Camera-relative axes preserve magnitude; no diagonal clamping. */
+    movement_yaw=1.57079632679f;
+    float x=0,y=1;alpha_camera_movement(pages,&x,&y);
+    assert(fabsf(x+1)<1e-6f&&fabsf(y)<1e-6f);
+    x=.3f;y=.4f;alpha_camera_movement(pages,&x,&y);
+    assert(fabsf(hypotf(x,y)-.5f)<1e-6f);
+    setenv("NEBBY_MODERN_CAMERA_RELATIVE","0",1);
+    x=0;y=1;alpha_camera_movement(pages,&x,&y);assert(x==0&&y==1);
+    setenv("NEBBY_MODERN_CAMERA_RELATIVE","1",1);
+    put(&c,0x4008,0x1234);x=0;y=1;
+    alpha_camera_movement(pages,&x,&y);assert(x==0&&y==1);fixture(&c);
     for(unsigned test=0;test<6;test++){
         fixture(&c);entry(&c);
         switch(test){
@@ -73,5 +84,10 @@ int main(void){
     modern_camera_host_stick(0,0,0,3.066);modern_camera_host_recenter(1);entry(&c);
     assert(alpha_camera_apply(&c)&&fabsf(config.yaw)<1e-6f);
     modern_camera_host_stick(0,0,0,4);assert(!modern_camera_capture_requested());
+    x=0;y=1;alpha_camera_movement(pages,&x,&y);assert(x==0&&y==1);
+    fixture(&c);entry(&c);config.pitch=-1.2f;
+    setenv("NEBBY_MODERN_CAMERA_COLLISION","1",1);
+    assert(alpha_camera_apply(&c));assert(submitted_eye.y>=32);
+    unsetenv("NEBBY_MODERN_CAMERA_COLLISION");
     puts("Alpha camera ownership, orbit, ABI and input restoration: PASS");
 }

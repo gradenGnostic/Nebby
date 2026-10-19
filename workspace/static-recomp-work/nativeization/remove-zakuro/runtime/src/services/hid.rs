@@ -1,13 +1,8 @@
 //! Native CTR HID producer; no process-shell or emulator types.
-use std::ffi::{c_char,c_void,CString};
+use std::ffi::{c_void,CString};
+use crate::platform::dynamic::{dlopen,dlsym,dlclose};
 type Dispatch=unsafe extern "C" fn(*mut c_void,*mut u32,usize)->i32;
 type Sample=unsafe extern "C" fn(*mut c_void,u32,i16,i16,u16,u16,u32,u64,*mut u8,usize,*mut u32)->i32;
-#[link(name="dl")]
-unsafe extern "C" {
-    fn dlopen(path:*const c_char,flags:i32)->*mut c_void;
-    fn dlsym(handle:*mut c_void,name:*const c_char)->*mut c_void;
-    fn dlclose(handle:*mut c_void)->i32;
-}
 /// Owns the production title-neutral CTR HID implementation.
 pub struct HidProducer {
     library:*mut c_void,context:*mut c_void,dispatch:Dispatch,sample:Sample,

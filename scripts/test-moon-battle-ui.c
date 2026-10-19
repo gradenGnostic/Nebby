@@ -21,6 +21,10 @@ static void put(uint32_t a,uint32_t v){
     memcpy(pages[a>>12]+(a&4095),&v,4);
 }
 static void putfloat(uint32_t a,float value){uint32_t bits;memcpy(&bits,&value,4);put(a,bits);}
+static void putname(uint32_t a,const char*name){
+    char text[28]={0};strncpy(text,name,sizeof text-1);
+    for(unsigned k=0;k<7;k++){uint32_t bits;memcpy(&bits,text+4*k,4);put(a+0x80+4*k,bits);}
+}
 int main(void){
     Context c={0};c.read_pages=pages;c.write_pages=pages;
     moon_battle_observer(observer);moon_battle_module(0x700000,0x200000);
@@ -39,8 +43,7 @@ int main(void){
     c.r[0]=0x103000;c.r[1]=0x105000;c.r[2]=2;c.r[3]=0;c.r[15]=0x3113f4;
     saved=c;moon_battle_queue(&c);assert(!memcmp(&saved,&c,sizeof(c)));
     assert(page_snapshot==1);
-    assert(touch_count==1);
-    assert(touch_snapshot==(1u|(160u<<8)|(120u<<17)|(1u<<25)));
+    assert(touch_count==0); // Hidden bounding panes do not own valid world transforms.
     put(0x673c28,0x106000);put(0x673c30,0x107000);
     put(0x108000+0x88,0x109000);put(0x109000,0x61a254);
     c.r[0]=0x105000;c.r[1]=0x108000;c.r[2]=0x107000;c.r[15]=0x30a210;
@@ -56,6 +59,15 @@ int main(void){
     for(unsigned k=0;k<7;k++)put(0x11e080+k*4,0);
     for(unsigned k=0;k<12;k++)putfloat(0x11e048+k*4,k==0||k==5||k==10?1.f:0.f);
     uint32_t saved_matrix[12],value;
+    put(0x11f000,0x616108);put(0x11f00c,0x11d000);
+    putfloat(0x11f03c,84);putfloat(0x11f040,80);
+    for(unsigned k=0;k<12;k++)putfloat(0x11f048+k*4,k==0||k==5||k==10?1.f:0.f);
+    putfloat(0x11f054,30);putfloat(0x11f064,20);
+    const char thick[28]="BG_Thick";
+    for(unsigned k=0;k<7;k++){uint32_t bits;memcpy(&bits,thick+k*4,4);put(0x11f080+k*4,bits);}
+    assert(moon_battle_pane_begin(&c,0x11f000,saved_matrix)==0);
+    assert(touch_count==1);
+    assert(touch_snapshot==(1u|(190u<<8)|(100u<<17)|(1u<<25)));
     saved=c;assert(moon_battle_pane_begin(&c,0x11e000,saved_matrix)==0);
     assert(!memcmp(&saved,&c,sizeof c));
     memcpy(&value,pages[0x11e048>>12]+(0x11e048&4095),4);assert(value==0x3f800000);
@@ -106,6 +118,30 @@ int main(void){
     float fallback[16]={0,2.f/240,0,0,-2.f/320,0,0,0,0,0,1,0,0,0,0,1};
     assert(!moon_battle_projection(&c,0x101000,fallback));
     policy=1;assert(moon_battle_projection(&c,0x101000,fallback));
+    put(0x357644,0x672044);put(0x672044,0x130000);put(0x130000,0x131000);
+    put(0x131000,0x804ff8);put(0x131060,0x132000);
+    put(0x132014,0x133000);put(0x132018,1);put(0x133000,0x134000);put(0x134004,0x135000);
+    float message[16]={0,2.f/240,0,0,-2.f/400,0,0,0,0,0,1,0,0,0,0,1};
+    float hp[16];memcpy(hp,message,sizeof hp);policy=5;
+    assert(!moon_battle_projection(&c,0x135000,message)); // Shared HP camera is never resized.
+    assert(message[1]==2.f/240&&message[4]==-2.f/400);
+    put(0x136000,0x615fc8);putname(0x136000,"Plt_Msg");
+    put(0x137000,0x6160ac);put(0x13700c,0x136000);putname(0x137000,"Window_00");
+    for(unsigned k=0;k<12;k++)putfloat(0x137048+4*k,k==0||k==5||k==10?1.f:0.f);
+    saved=c;assert(moon_battle_pane_begin(&c,0x137000,saved_matrix)==1);
+    assert(!memcmp(&saved,&c,sizeof c));
+    float moved;memcpy(&moved,pages[0x137048>>12]+(0x137048&4095),4);assert(fabsf(moved-.78f)<1e-6f);
+    memcpy(&moved,pages[0x137054>>12]+(0x137054&4095),4);assert(fabsf(moved+44.f)<1e-4f);
+    moon_battle_pane_end(&c,0x137000,saved_matrix);
+    memcpy(&value,pages[0x137048>>12]+(0x137048&4095),4);assert(value==0x3f800000);
+    put(0x13700c,0);assert(!moon_battle_pane_begin(&c,0x137000,saved_matrix)); // Same window name, HP subtree.
+    put(0x13700c,0x136000);put(0x136000,0x615f5c);
+    assert(!moon_battle_pane_begin(&c,0x137000,saved_matrix)); // Must be the verified Parts class.
+    put(0x136000,0x615fc8);
+    assert(!moon_battle_projection(&c,0xdeadbeef,hp));assert(hp[4]==-2.f/400);
+    assert(!moon_battle_pane_begin(&c,0x137000,saved_matrix)); // Wrong owner/core.
+    policy=1;assert(!moon_battle_projection(&c,0x135000,hp));
+    assert(!moon_battle_pane_begin(&c,0x137000,saved_matrix)); // Original-art fallback.
     setenv("NEBBY_BATTLE_HUD","0",1);
     float single_only[16]={0,2.f/240,0,0,-2.f/320,0,0,0,0,0,1,0,0,0,0,1};
     assert(moon_battle_projection(&c,0x101000,single_only));

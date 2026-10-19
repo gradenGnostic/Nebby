@@ -196,6 +196,7 @@ fn checked_span(
     while cursor < end {
         let info = s.memory.query(cursor);
         if info.permission & if writable { 2 } else { 1 } == 0 {
+            log::warn!("NATIVE_FS_SPAN_REJECT ptr={ptr:08x} size={size:08x} writable={writable} cursor={cursor:08x} region={:08x}+{:08x} permission={} state={} page_backing={}",info.base,info.size,info.permission,info.state,s.memory.check_span(ptr,size as usize,writable));
             return Err(errors::FS_INVALID_PATH);
         }
         let limit = info

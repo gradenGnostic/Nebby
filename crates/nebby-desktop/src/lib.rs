@@ -27,8 +27,9 @@ pub fn managed_tool(name:&str,development:&Path)->PathBuf {
     let override_name=if name=="zakuro"{"NEBBY_ZAKURO"}else{"NEBBY_3DSRECOMP"};
     if let Some(path)=std::env::var_os(override_name){return path.into();}
     let root=app_root();
-    let bundled=if name=="zakuro"{root.join("runtimes/zakuro/zakuro")}else{root.join("tools/3dsrecomp/3dsrecomp")};
-    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(name)}
+    let binary=nebby_core::executable_path(name);
+    let bundled=if name=="zakuro"{root.join("runtimes/zakuro").join(&binary)}else{root.join("tools/3dsrecomp").join(&binary)};
+    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(binary)}
 }
 pub fn log_tail(path:&Path)->String {
     use std::io::{Read,Seek,SeekFrom};
@@ -154,8 +155,9 @@ impl Desktop {
         let libraries=app_root().join("lib");
         if libraries.is_dir(){
             let mut paths=vec![libraries];
-            if let Some(existing)=std::env::var_os("LD_LIBRARY_PATH"){paths.extend(std::env::split_paths(&existing));}
-            if let Ok(value)=std::env::join_paths(paths){command.env("LD_LIBRARY_PATH",value);}
+            let library_path=if cfg!(windows){"PATH"}else{"LD_LIBRARY_PATH"};
+            if let Some(existing)=std::env::var_os(library_path){paths.extend(std::env::split_paths(&existing));}
+            if let Ok(value)=std::env::join_paths(paths){command.env(library_path,value);}
         }
         command.spawn()
             .map_err(|e| e.to_string())
@@ -198,7 +200,9 @@ impl Desktop {
     }
     pub fn open_folder(&self, path: &Path) -> Result<(), String> {
         fs::create_dir_all(path).map_err(|e| e.to_string())?;
-        Command::new(if cfg!(target_os = "macos") {
+        Command::new(if cfg!(windows) {
+            "explorer.exe"
+        } else if cfg!(target_os = "macos") {
             "open"
         } else {
             "xdg-open"
@@ -311,7 +315,8 @@ mod tests {
         let workspace=root.join("sdk");
         let config=Config::new(&title,workspace.to_string_lossy().into_owned(),root.join("saves").to_string_lossy().into_owned());
         let file=|relative:&str|{let p=workspace.join(relative);fs::create_dir_all(p.parent().unwrap()).unwrap();fs::write(p,b"fixture only").unwrap();};
-        for relative in [&*title.input,&*title.executable,nebby_core::native_renderer_library(&moon),nebby_core::native_service_library(&moon),"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"]{file(relative);}
+        let executable=nebby_core::executable_path(&title.executable);
+        for relative in [&*title.input,executable.as_str(),nebby_core::native_renderer_library(&moon),nebby_core::native_service_library(&moon),nebby_core::native_filesystem_library(&moon)]{file(relative);}
         assert_eq!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::NeedsBuild);
         assert!(!desktop.existing_build_available(&config,&title));
         assert!(desktop.verify(&config,&title).iter().any(|(name,ready)|name=="Renderer library"&&!ready));

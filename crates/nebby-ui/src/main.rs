@@ -2,6 +2,7 @@ use eframe::egui::{self, Color32, RichText};
 use nebby_core::*;
 use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
+mod build_progress;
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
 fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool,art:Option<&egui::TextureHandle>)->bool{
@@ -65,6 +66,7 @@ struct Nebby {
     artwork: std::collections::BTreeMap<String,egui::TextureHandle>,
     status: String,
     job: Option<(Child, String)>,
+    build_progress: Option<build_progress::BuildProgress>,
     dirty: bool,
     library: nebby_core::library::Library,
     selected: String,
@@ -78,6 +80,9 @@ struct Nebby {
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
+        // The launcher uses dark custom panels; Windows' default light theme
+        // must not replace their foreground/widget contrast after startup.
+        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         let mut v = egui::Visuals::dark();
         v.panel_fill = Color32::from_rgb(18, 18, 36);
         v.window_fill = Color32::from_rgb(31, 27, 51);
@@ -146,6 +151,7 @@ impl Nebby {
             artwork,
             status: String::new(),
             job: None,
+            build_progress: None,
             dirty: false,
             library,
             selected,
@@ -190,6 +196,7 @@ impl Nebby {
         if self.job.is_some() {
             return;
         }
+        let progress=build.then(||build_progress::BuildProgress::new(&self.desktop.root.join("logs/build.log")));
         let result = if build {
             let plan=CommandPlan{
                 executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),
@@ -209,6 +216,7 @@ impl Nebby {
                     self.desktop.root.join("logs").display()
                 );
                 self.job = Some((child, name));
+                self.build_progress=progress;
             }
             Err(e) => self.status = e,
         }
@@ -236,15 +244,19 @@ impl eframe::App for Nebby {
                 Ok(Some(s)) => {
                     self.status = if s.success(){format!("{name} finished")}else{format!("{name} failed ({s}) · View log")};
                     self.job = None;
+                    self.build_progress=None;
                 }
                 Err(e) => {
                     self.status = e.to_string();
                     self.job = None;
+                    self.build_progress=None;
                 }
                 _ => {
                     if name=="Build"{
-                        let text=log_tail(&self.desktop.root.join("logs/build.log"));
-                        if let Some(stage)=text.lines().rev().find_map(|line|line.strip_prefix("STAGE ")){self.status=format!("Build · {stage}");}
+                        if let Some(progress)=&mut self.build_progress {
+                            progress.update(&self.desktop.root.join("logs/build.log"));
+                            self.status=format!("Build · {}",progress.label);
+                        }
                     }
                 }
             }
@@ -407,6 +419,10 @@ impl eframe::App for Nebby {
                             }
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Play").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
+                            if let Some(progress)=&self.build_progress {
+                                ui.add(egui::ProgressBar::new(progress.fraction()).animate(true).text(format!("{} · estimated {:.0}%",progress.label,progress.fraction()*100.)));
+                                ui.small(progress.timing()).on_hover_text("Approximate ETA from elapsed time, build stages and compiler progress. Cache hits and linking can change it.");
+                            }
                             if ui.add_enabled(self.job.is_none(),egui::Button::new("Choose existing build…")).clicked(){
                                 if let Some(path)=rfd::FileDialog::new().pick_file(){
                                     self.config.runtime_executables.insert(self.config.title.clone(),path.to_string_lossy().into_owned());
@@ -483,11 +499,9 @@ impl eframe::App for Nebby {
                                         }
                                         changed|=ui.checkbox(&mut settings.invert_x,"Invert X").changed();
                                         changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
-                                        ui.add_enabled_ui(!alpha,|ui|{
-                                            changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
-                                            changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
-                                        });
-                                        if alpha{ui.label("Alpha: retail FOV; collision and camera-relative movement pending. Recenter restores the retail viewing direction.");}
+                                        changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
+                                        changed|=ui.checkbox(&mut settings.collision,if alpha{"Ground clipping guard"}else{"Camera collision"}).changed();
+                                        if alpha{ui.label("Alpha: retail FOV. Ground guard uses the player's local height; walls and uneven terrain are not covered. Recenter restores the retail viewing direction.");}
                                         egui::ComboBox::from_id_salt("modern-camera-recenter").selected_text(format!("Recenter: {} / R3",settings.recenter_key)).show_ui(ui,|ui|{
                                             for key in ["R","T","F","Space","F7","F8"] {changed|=ui.selectable_value(&mut settings.recenter_key,key.into(),key).changed();}
                                         });

@@ -10,7 +10,12 @@
 #include "oot3d_ctr_apt_service.h"
 #include "ctr_y2r_session.h"
 #include "ctr_offline_sessions.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#else
 #include <sys/random.h>
+#endif
 #include <cerrno>
 #include <deque>
 #include <cstring>
@@ -73,7 +78,11 @@ struct Runtime {
     uint32_t eventHandle{};
     Runtime(){event->Kind=CtrKernelObjectKind::Event;router.OpenKernelObject(event,eventHandle);}
 };
+#ifdef _WIN32
+#define API extern "C" __declspec(dllexport)
+#else
 #define API extern "C" __attribute__((visibility("default")))
+#endif
 API void* ctr_native_gsp_create() noexcept {try{return new Runtime;}catch(...){return nullptr;}}
 API void ctr_native_gsp_destroy(void* p) noexcept {delete static_cast<Runtime*>(p);}
 API bool ctr_native_gsp_has_gpu_right(void* p) noexcept {
@@ -113,12 +122,18 @@ struct ServicesRuntime {
         if(!router.RegisterPort("y2r:u",y2r) || router.OpenSession("y2r:u",y2r,y2rHandle)<0)throw std::runtime_error("native Y2R service registration");
         friends=std::make_shared<CtrFriendsSession>(memory);
         ssl=std::make_shared<CtrSslSession>(memory,[](std::span<std::byte> bytes){
-            // Linux host entropy adapter; the CTR service itself is portable.
+            // Native host entropy; preserve the CTR local-RNG semantics.
+#ifdef _WIN32
+            if(bytes.size()>std::numeric_limits<ULONG>::max())return false;
+            return BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(bytes.data()),
+                static_cast<ULONG>(bytes.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)>=0;
+#else
             while(!bytes.empty()){
                 const auto n=::getrandom(bytes.data(),bytes.size(),0);
                 if(n<0&&errno==EINTR)continue;
                 if(n<=0)return false;bytes=bytes.subspan(n);
             }return true;
+#endif
         });
         uds=std::make_shared<CtrOfflineUdsSession>();
         if(!router.RegisterPort("frd:u",friends)||router.OpenSession("frd:u",friends,friendsHandle)<0||

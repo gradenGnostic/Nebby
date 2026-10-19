@@ -1,5 +1,6 @@
 //! Native CTR address-space owner. No reference runtime or emulator types.
-use std::ffi::{c_char,c_void,CString};
+use std::ffi::{c_void,CString};
+use crate::platform::dynamic::{dlopen,dlsym,dlclose};
 #[repr(C)]
 #[derive(Default,Debug,Clone,Copy,PartialEq,Eq)]
 pub struct Mapping {pub base:u32,pub size:u32,pub physical:u32,pub permission:u32,pub state:u32}
@@ -10,8 +11,6 @@ type Range=unsafe extern "C" fn(*mut c_void,u32,u32)->bool;
 type Map=unsafe extern "C" fn(*mut c_void,u32,u32,u32,u32,u32)->bool;
 type Query=unsafe extern "C" fn(*mut c_void,u32,*mut Mapping)->bool;
 type Snapshot=unsafe extern "C" fn(*mut c_void,*mut Mapping,u32)->u32;
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(p:*const c_char,f:i32)->*mut c_void;fn dlsym(h:*mut c_void,p:*const c_char)->*mut c_void;fn dlclose(h:*mut c_void)->i32;}
 pub struct AddressSpaceOwner {
     library:*mut c_void,context:*mut c_void,physical:Physical,region:Region,
     allocate:Allocate,free:Range,map:Map,unmap:Range,query:Query,snapshot:Snapshot,

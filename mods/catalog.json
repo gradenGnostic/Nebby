@@ -1,5 +1,5 @@
 [
- {"id":"runtime-trace","name":"Runtime Trace","description":"Verbose service diagnostics in Nebby's launch log","titles":["0004000000175E00"],"platforms":["desktop"],"available":true,"environment":{"RUST_LOG":"info,zakuro_core::services=debug"}},
+ {"id":"runtime-trace","name":"Runtime Trace","description":"Native service diagnostics in Nebby's launch log","titles":["0004000000175E00","000400000011C500"],"platforms":["desktop"],"available":true,"environment":{"RUST_LOG":"info","POKEMON3DS_TRACE_IPC":"1"}},
  {"id":"single-screen","name":"Single Screen","description":"Unified handheld layout • planned","titles":["0004000000175E00"],"platforms":["desktop","android"],"available":false},
  {"id":"widescreen","name":"Widescreen","description":"Expanded camera viewport • planned","titles":["0004000000175E00"],"platforms":["desktop","android"],"available":false},
  {"id":"60-fps","name":"60 FPS","description":"Title-aware timing patch • planned","titles":["0004000000175E00"],"platforms":["desktop"],"available":false},

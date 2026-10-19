@@ -9,6 +9,7 @@
 #include "fast/oot3d/graphics_settings_runtime.h"
 #include "moon_single_screen.h"
 #include "moon_battle_root_draw.h"
+#include "moon_battle_command_cards.h"
 #include "moon_battle_adapter.h"
 #include "moon_detached_screens.h"
 #include "ship/Context.h"
@@ -24,8 +25,44 @@
 #include <cstdio>
 #include <filesystem>
 #include <unordered_set>
+#include <chrono>
+#include <array>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+#include <fstream>
 
 namespace {
+std::filesystem::path RendererModulePath(const void* address){
+#ifdef _WIN32
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(address),&module))return {};
+    std::vector<wchar_t> name(32768);
+    const DWORD length=GetModuleFileNameW(module,name.data(),static_cast<DWORD>(name.size()));
+    if(!length||length>=name.size())return {};
+    return std::filesystem::path(std::wstring(name.data(),length));
+#else
+    Dl_info info{};
+    return dladdr(address,&info)&&info.dli_fname?std::filesystem::path(info.dli_fname):std::filesystem::path{};
+#endif
+}
+struct PerfSpan {
+    using Clock=std::chrono::steady_clock;
+    static inline const bool enabled=std::getenv("NEBBY_PROFILE_RUNTIME")!=nullptr;
+    static inline std::array<double,4> milliseconds{};
+    static inline auto since=Clock::now();
+    unsigned phase;Clock::time_point start;
+    explicit PerfSpan(unsigned p):phase(p),start(enabled?Clock::now():Clock::time_point{}){}
+    ~PerfSpan(){if(!enabled)return;auto now=Clock::now();milliseconds[phase]+=std::chrono::duration<double,std::milli>(now-start).count();
+        if(now-since>std::chrono::seconds(2)){
+            std::fprintf(stderr,"MOON_GPU_PERF resolve_ms=%.1f plan_ms=%.1f submit_ms=%.1f transfer_ms=%.1f\n",milliseconds[0],milliseconds[1],milliseconds[2],milliseconds[3]);
+            milliseconds={};since=now;
+        }
+    }
+};
 struct MoonSink final : Oot3dNativeGame::Oot3dPicaPacketSink {
     bool ReadCommandList(uint32_t address, uint32_t size, std::vector<uint32_t>& words) override;
     uint64_t draws = 0;
@@ -84,15 +121,15 @@ struct MoonRuntime {
     std::vector<Fast::Renderer3ds::PicaMemoryFillView> pendingFills;
     std::unordered_set<uint64_t> dumpedPrograms;
     ImGuiContext* battleOverlayContext = nullptr;
+    ImFont* battleFont=nullptr;
+    std::vector<char> battleFontBytes;
     MoonBattleRoot::CommandMap battleCommandMap;
     int battleSelected = -1;
     bool battleRootActive = false;
     BattleHUD::MoonPageObservation battlePage;
 
     void DrawBattleRoot() {
-        // Native battle mode presents the game's original PICA buttons/text.
-        // The older experimental host-widget path is not used there.
-        if(MoonSingleScreen::NativeBattlePass)return;
+        if(!MoonSingleScreen::NativeBattlePass||!MoonSingleScreen::CompactCommandsReady())return;
         if (!battleRootActive || !battleCommandMap.Verified() ||
             (!MoonSingleScreen::NativeBattlePass&&!MoonSingleScreen::Enabled()) || MoonSingleScreen::DebugDual ||
             MoonSingleScreen::ManualPanel) return;
@@ -102,6 +139,30 @@ struct MoonRuntime {
             ImGui::SetCurrentContext(battleOverlayContext);
             ImGui::GetIO().IniFilename = nullptr;
             ImGui::GetIO().LogFilename = nullptr;
+            // Bundle-owned font, found relative to this renderer library;
+            // no developer home paths or game assets are required.
+            const auto library=RendererModulePath(this);
+            if(!library.empty()){
+                for(auto folder=library.parent_path();!folder.empty();){
+                    const auto font=folder/"assets/fonts/DejaVuSans-Bold.ttf";
+                    if(std::filesystem::is_regular_file(font)){
+                        // std::ifstream(path) handles Windows Unicode names;
+                        // ImGui's narrow fopen path does not. Retain backing
+                        // until the renderer's ImGui context is destroyed.
+                        std::ifstream file(font,std::ios::binary|std::ios::ate);
+                        const auto size=file.tellg();
+                        if(size>0&&size<(16<<20)){
+                            battleFontBytes.resize(static_cast<size_t>(size));file.seekg(0);
+                            file.read(battleFontBytes.data(),static_cast<std::streamsize>(size));
+                            if(file){ImFontConfig config;config.FontDataOwnedByAtlas=false;
+                                battleFont=ImGui::GetIO().Fonts->AddFontFromMemoryTTF(battleFontBytes.data(),int(size),32.f,&config);}
+                        }
+                        break;
+                    }
+                    const auto parent=folder.parent_path();if(parent==folder)break;folder=parent;
+                }
+            }
+            if(!battleFont){ImFontConfig config;config.SizePixels=28.f;battleFont=ImGui::GetIO().Fonts->AddFontDefault(&config);}
         }
         ImGui::SetCurrentContext(battleOverlayContext);
         if (!nativeBackend->InitImGuiBackend()) {
@@ -114,10 +175,17 @@ struct MoonRuntime {
         io.DeltaTime = 1.f / 60.f;
         nativeBackend->NewImGuiFrame();
         ImGui::NewFrame();
-        const auto hover = MoonBattleRoot::Hit(io.DisplaySize.x,io.DisplaySize.y,
-                    float(MoonSingleScreen::MouseX.load()),float(MoonSingleScreen::MouseY.load()));
-        MoonBattleRoot::Draw(*ImGui::GetForegroundDrawList(),io.DisplaySize.x,
-                            io.DisplaySize.y,battleCommandMap,battleSelected,hover);
+        const auto top=Fast::Renderer3ds::FitScreenSurface(uint32_t(io.DisplaySize.x),uint32_t(io.DisplaySize.y),400,240,{});
+        const int hover=battle_command_hit((MoonSingleScreen::MouseX-top.X)/top.Width,(MoonSingleScreen::MouseY-top.Y)/top.Height);
+        std::array<std::string,4> labels;
+        switch(MoonSingleScreen::BattleUiLanguage()){
+            case 5:labels={"Kampf","Pokémon","Beutel","Flucht"};break;
+            case 3:labels={"Attaque","Pokémon","Sac","Fuite"};break;
+            case 4:labels={"Lotta","Pokémon","Borsa","Fuga"};break;
+            case 7:labels={"Luchar","Pokémon","Bolsa","Huir"};break;
+            default:labels={"Fight","Pokémon","Bag","Run"};break;
+        }
+        MoonCommandCards::Draw(*ImGui::GetForegroundDrawList(),battleFont,top.X,top.Y,top.Width,top.Height,labels,battleSelected,hover);
         ImGui::Render();
         nativeBackend->RenderImGuiDrawData(ImGui::GetDrawData());
         ImGui::SetCurrentContext(previous);
@@ -194,11 +262,13 @@ struct MoonRuntime {
 MoonRuntime runtime;
 std::mutex mutex;
 extern "C" uint32_t moon_native_battle_enabled() noexcept {
-    return !MoonSingleScreen::Detached()&&
-        !(MoonSingleScreen::Enabled()&&(MoonSingleScreen::DebugDual||MoonSingleScreen::ManualPanel));
+    if(MoonSingleScreen::Detached()||
+        (MoonSingleScreen::Enabled()&&(MoonSingleScreen::DebugDual||MoonSingleScreen::ManualPanel)))return 0;
+    return 1u|(MoonSingleScreen::CompactCommandsReady()?2u:0u)|(MoonSingleScreen::CompactCommands()?4u:0u);
 }
 extern "C" void moon_native_battle_route(uint32_t active) noexcept {
     MoonSingleScreen::NativeBattlePass=active!=0&&moon_native_battle_enabled();
+    if(!active)for(auto&touch:MoonSingleScreen::NativeCommandTouches)touch=0;
 }
 extern "C" float moon_triaevum_wanted_scene_aspect() noexcept {
     return MoonSingleScreen::WantedSceneAspect();
@@ -211,7 +281,16 @@ extern "C" void moon_triaevum_observe_scene_projection(float aspect) noexcept {
         std::abs(aspect-5.f/3.f)<1.e-5f?0.f:aspect;}catch(...){}
 }
 extern "C" uint32_t pokemon3ds_host_window_running() noexcept {
-    return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
+    try {
+        std::lock_guard guard(mutex);
+        // Guest menus can wait for input without submitting another GPU frame.
+        // Keep platform events independent of draw/transfer activity; otherwise
+        // key presses and quit remain queued forever on an unchanged screen.
+        if(runtime.nativeWindow)runtime.nativeWindow->HandleEvents();
+        return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
+    } catch (...) {
+        std::fprintf(stderr,"NATIVE_HOST_EVENT_PUMP_FAILED\n");return 0;
+    }
 }
 // Applets preserve real GPU-resident targets/textures, not a reference frame.
 static void FinishFrameForVramSnapshot() {
@@ -329,6 +408,7 @@ extern "C" void moon_battle_touch_observed(uint32_t packed) noexcept {
     runtime.battlePage.ObserveTouch(packed);
     static uint16_t seen[5]={};
     const unsigned role=packed&15,id=(packed>>4)&15;
+    if(role==1&&id<4)MoonSingleScreen::NativeCommandTouches[id]=packed;
     if(role>=1&&role<=5&&(packed&(1u<<25))&&!(seen[role-1]&(1u<<id))){
         seen[role-1]|=uint16_t(1u<<id);
         std::fprintf(stderr,"MOON_BATTLE_NATIVE_TOUCH role=%u id=%u x=%u y=%u\n",
@@ -393,14 +473,16 @@ extern "C" uint64_t moon_triaevum_submit_pica(
         command.Parameters[1] = size;
         std::string error;
         Oot3dSourceRuntime::CtrGspCommand ctrCommand{command.Control, command.Parameters};
-        if (!runtime.ctrBackend.SubmitCommand(ctrCommand, words))
-            return UINT64_MAX;
+        {PerfSpan sample(0);
+            if (!runtime.ctrBackend.SubmitCommand(ctrCommand, words)) return UINT64_MAX;
+        }
         auto resolved = runtime.queue.TakePendingDraws();
         runtime.resolvedDraws += resolved.size();
         for (const auto& submission : resolved) {
             Oot3dNativeGame::Oot3dPicaVulkanDrawPlan plan;
-            if (!Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
-                    submission, plan, &error, &runtime.shaderCache)) {
+            const bool planned=[&](){PerfSpan sample(1);return Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
+                    submission, plan, &error, &runtime.shaderCache);}();
+            if (!planned) {
                 ++runtime.rejectedPlans;
                 continue;
             }
@@ -518,7 +600,8 @@ extern "C" uint64_t moon_triaevum_submit_pica(
                     }
                     runtime.pendingFills.clear();
                 }
-                if (Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(*runtime.nativeBackend, plan, &submitError)) {
+                const bool submitted=[&](){PerfSpan sample(2);return Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(*runtime.nativeBackend, plan, &submitError);}();
+                if (submitted) {
                     ++runtime.submitSuccess;
                     if (runtime.submitSuccess == 1) std::fprintf(stderr, "FIRST_TRIAEVUM_DRAW_SUBMITTED\n");
                 } else {
@@ -563,6 +646,7 @@ extern "C" uint64_t moon_triaevum_textures() noexcept { return runtime.textures;
 extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, uint32_t inputSize, uint32_t outputSize, uint32_t flags, void* memoryContext, GuestRead guestRead) noexcept {
     try {
         std::lock_guard guard(mutex);
+        PerfSpan transferSample(3);
         GuestMemoryScope memoryScope(memoryContext, guestRead);
         if (!runtime.backendReady || !runtime.frameStarted) return false;
         Fast::Renderer3ds::PicaDisplayTransferView transfer{};
@@ -637,7 +721,9 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
                 }
             }
             accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(top,&error);
-            if(accepted&&!MoonSingleScreen::Detached()&&!MoonSingleScreen::NativeBattlePass) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
+            // The guest's bottom transfer was already recorded above. Calling
+            // it again with Present=false repeats the GPU copy, not a no-op.
+            if(accepted&&bottom.Present) accepted=runtime.nativeBackend->SubmitPicaDisplayTransfer(bottom,&error);
             runtime.pendingTopScanout.reset();runtime.pendingBottomScanout.reset();
             runtime.framePresented=accepted;
             transfer.Present=false; // Already composited, in stable top/bottom order.
@@ -668,6 +754,11 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         runtime.nativeBackend->FinishRender();
         if(MoonSingleScreen::Detached())runtime.detachedScreens.Update(*runtime.nativeBackend,runtime.detachedBottomAddress,runtime.detachedBottomFlags);
         if (runtime.framePresented) ++runtime.framesPresented;
+        if(PerfSpan::enabled){
+            static auto since=PerfSpan::Clock::now();static uint64_t frames=0;
+            const auto now=PerfSpan::Clock::now();const double seconds=std::chrono::duration<double>(now-since).count();
+            if(seconds>=2.){std::fprintf(stderr,"MOON_PRESENT_PERF fps=%.2f\n",(runtime.framesPresented-frames)/seconds);frames=runtime.framesPresented;since=now;}
+        }
         runtime.framePresented = false;
         runtime.sceneProjectionAspect=0.f;
         if (runtime.transferCount == 1 || runtime.transferCount % 600 == 0)

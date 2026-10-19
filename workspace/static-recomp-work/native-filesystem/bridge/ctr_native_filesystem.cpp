@@ -4,15 +4,20 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <string_view>
 
 using namespace triaevum::module;
+static std::filesystem::path utf8_path(const char* value){
+  const std::string_view bytes(value);
+  return std::filesystem::path(std::u8string(bytes.begin(),bytes.end()));
+}
 extern "C" {
 void *ctr_native_fs_create(const char *saveRoot, const char *contentImage) {
   try {
     if (!saveRoot) return nullptr;
     RootedFilesystemConfigV1 config;
-    config.saveRoot = saveRoot;
-    if (contentImage && *contentImage) config.contentFiles.emplace("image", contentImage);
+    config.saveRoot = utf8_path(saveRoot);
+    if (contentImage && *contentImage) config.contentFiles.emplace("image", utf8_path(contentImage));
     std::string error;
     auto backend = RootedFilesystemBackendV1::Create(std::move(config), &error);
     if (!backend) std::fprintf(stderr, "NATIVE_FS_INIT_ERROR %s\n", error.c_str());

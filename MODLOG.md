@@ -1,5 +1,69 @@
 # Battle HUD engineering journal
 
+2026-10-19 Linux publication gate:
+- Linux release builds pass:Nebby UI,Moon native runtime,Alpha native runtime,
+  and production shared PICA renderer. No game-code regeneration.
+- Launcher tests22 core +25 desktop pass;runtime66 pass/4ignored.
+  Actual Linux production-renderer loading/export integration test also passes.
+- Alpha manual/automatic screen policy,camera ABI,and synthetic battle layout
+  tests pass. Synthetic battle checks are not in-game battle verification.
+- Renderer rebuilt with bundle-relative $ORIGIN/../../../../lib RUNPATH.
+- Source publication lint:3772 files,zero failures,five symbol-name warnings
+  in attributed TriAevum donor source. No dumps,keys,or generated game archives
+  added. Windows renderer remains incomplete and is not advertised as working.
+- GitHub update must preserve existing public history and exclude private
+  development ancestry. Nemo source publication decision remains outstanding.
+
+2026-10-19 Windows GNU-target gate:
+- Both real Moon and Alpha bootstrap/mod adapters pass Windows GNU cargo check
+  using existing generated headers;no game archives regenerated or overwritten.
+- Managed Windows builds explicitly select x86_64-pc-windows-gnu even when
+  rustup defaults to MSVC,and stage the resulting EXE at the title manifest path.
+- Desktop regression:Linux25 pass/3ignored,Windows Wine25 pass/3ignored.
+- Isolated renderer-only SDK avoids CRT-header mixing with the separate
+  Windows-native GCC SDK. Renderer full cross-build still running.
+
+2026-10-19 Windows tooling/runtime checkpoint:
+- Native Windows 3dsrecomp.exe analyzes the user's unchanged Moon CXI under
+  Wine:115 modules,76567 functions,93.3% decoded coverage.
+- SHA256-verified MSYS2 SDK now optionally includes Windows-native GCC,CMake,
+  Ninja and pkgconf;licenses retained. Native Windows GCC compiled the real
+  recomp ABI header and the Windows Rust ABI layout comparison passed.
+- Isolated COFF archive CMake target consumes existing generated sources while
+  leaving Linux objects and archives untouched;configured,not yet built.
+- Bootstrap console identity uses BCrypt entropy on Windows,OS entropy on Unix.
+- Windows child DLL discovery uses PATH;Linux retains LD_LIBRARY_PATH.
+  Windows desktop tests25 pass/3ignored under Wine;Linux25 pass/3ignored.
+- Production renderer export-loading test is explicitly ignored until supplied
+  a built renderer library;it is not rendering evidence.
+- Renderer cross-build remains in progress. No Windows game-frame success
+  claimed;physical Windows verification remains outstanding. No pushes.
+
+2026-10-18 performance checkpoint:
+- Profiled the same loaded Hala field save at 1000x720 / 1x / Single Screen,
+  native input/renderer/audio unchanged. Only one Moon instance at a time.
+- Found absolute startup-clock pacing accumulated unlimited catch-up debt after
+  shader/host stalls. HostPacer now rebases after >one vblank of lateness without
+  skipping guest simulation ticks or changing the guest clock frequency.
+- Replaced per-byte modulo/temporary-vector GX framebuffer fills with checked
+  direct native backing fills, specialized for 16/24/32-bit patterns; preserves
+  partial-word tails and mapped-memory fallback semantics.
+- Removed redundant bottom GPU copy when that surface is not being presented;
+  the original guest transfer still executes, including hidden bottom scanout.
+- Added opt-in NEBBY_PROFILE_RUNTIME=1 CPU/GPU phase and actual presentation FPS
+  diagnostics. Off by default; vblank throughput is not mislabeled as game FPS.
+- Same steady field: before ~25-26 host vblanks/s, after ~32-36 (~25-35% higher).
+  Final measured presentation ~16-18 FPS on this Haswell machine. No resolution,
+  workload, synchronization or rendering fidelity reductions. RTX2060 not tested.
+- Controlled two-second host pause recovered without a fast-forward burst.
+- Runtime unit tests: 62 pass, 2 integration tests ignored; native battle routing
+  and four scene/HUD projection suites pass. Loaded field, moved, opened/closed
+  menu; save untouched. Performance is improved, not universally stall-free:
+  transfer/presentation work and cold shader/pipeline creation remain costs.
+- Evidence: data/battle-hud/separation-native/performance-{gpu,optimized,final}.log
+  and performance-final-{field,menu}.png. Native linked game archive reused;
+  no retail code regeneration. Local host executable rebuilt; no pushes.
+
 2026-10-18: Replaced legacy always-on Single Screen scanout overlay after the
 user correctly reported a field regression missed by battle-only verification.
 Native title bootstrap now owns semantic UI context (verified UIViewManager
@@ -99,3 +163,140 @@ confirm, missing metadata preserves original input ownership. Snapshot transitio
 clears prior cancel metadata. Focused navigation/adapter/cancel/ImGui tests pass.
 Portable focused suite: bash scripts/test-battle-hud-offline.sh; SANITIZE=1 adds
 address/undefined-behavior checking. No title support enabled or live data invented.
+
+2026-10-19: Clean command cards follow the supplied reference layout. All four
+cards drive real native commands (moves/PP, party, items, trainer flee refusal),
+using the command Parts' drawn BG_Thick centers, not stale hidden Bound matrices.
+Native selection drives the arrow; no fake battle state or screenshot buttons.
+Battle HUD +0x104ff8 shares its G2D core between HP and messages. Verified
+Plt_Msg Parts ancestry isolates only message artwork/text; per-draw matrices
+are restored. Focused C and C++ routing/layout tests and projection suites pass.
+Own vector art; licensed DejaVu font packaged; read-only profile locale format
+references and detailed ownership/evidence are recorded in BATTLE_HUD_STATE.md.
+Unrelated staged Alpha/detached-screen changes preserved. No pushes.
+
+2026-10-19: Alpha performance/native audit. Same saved truck scene, original
+dual screens, 1280x720 window, 1x rendering, llvmpipe2 threads, same service/FS/
+renderer binaries: rendered FPS14.82 ->20.55 (10 steady two-second samples,
+~39% faster). Measured MOON_PRESENT_PERF, NOT guest vblank counts. The former
+pacer discarded all debt after slow GPU frames, then unnecessarily slept on
+the cheap alternate vblank. Keep at most16.667ms debt instead: no skipped ticks
+or unbounded post-stall fast-forward; six timing tests pass. No lower resolution
+or removed rendering/audio. Physical Intel remains unverified after old hangs.
+Also pump native SDL events independently of GPU submissions: idle windows
+now quit normally. Loaded saved field, moved player, quit; save SHA unchanged.
+Alpha's isolated service cache contained an old memory object (16:42 vs17:16
+source). Rebuilding that target eliminated a real post-applet heap-tail query/
+AOT-page-table disagreement and restored loading. Moon services untouched.
+Added production memory overlay/snapshot-tail regression and error-only FS
+span diagnostics.63 unit tests +3 actual native-memory tests pass; shared
+command-layout and four scene/HUD projection suites also pass.
+Audit:182274 AOT entries/145 modules; no Zakuro runtime libraries/crates/symbols.
+Final smoke:3317267 portable ARM fallback entries,0 generated-instruction
+fallbacks,0 missing SVCs. Alpha controls still use native-owned CTR HID, not
+Moon's direct input wrapper. Native services/kernel/memory/FS/GSP/DSP/platform
+remain independent of Zakuro; offline/unsupported-service limits and audio
+underruns remain. No battles/later-scenes/hardware-GPU blanket claim.
+Evidence and exact commands: data/alpha-optimization/STATE.md,
+optimized-{field,walk}.png, optimized-pacing.log, refreshed-services.log,
+native-link-audit.log. Unrelated staged changes preserved. No pushes.
+
+## 2026-10-19 — Alpha camera-relative movement
+
+Alpha's orbit changed the view without changing the retail movement basis.
+Added an Alpha-only host Circle Pad bridge, rotating by rendered/smoothed
+camera yaw minus retail yaw. It borrows current checked native page tables,
+requires verified free-field ownership and fresh camera state, and leaves
+buttons/D-pad/touch/menu/script input untouched. No Moon adapter changes.
+Nebby now enables Alpha's camera-relative setting (default on), passes its
+environment option, and continues rejecting unsupported Alpha collision.
+
+Focused camera ABI/math tests cover rotation, magnitude, opt-out, stale
+camera and modal gating. Live isolated moving-truck save: forward at retail
+yaw moved position153,2,81 to153,2,63; after a1.25-radian orbit, forward
+moved toward negativeX to142.714,2,63. Menu opened/closed, recenter and quit
+worked. No story advancement or save writes. Software Vulkan used because
+Alpha previously hung this host's Intel driver. Evidence:
+data/alpha-optimization/camera-relative.log and
+camera-relative-{walk,menu,recenter}.png. Existing AOT archive reused.
+
+## 2026-10-19 — Alpha single-screen native-layout experimental port
+
+User explicitly requested compilation checks only, no battle/game launch.
+Added Alpha-only button-layout ownership capture at33b840 and draw entry
+14d78c (inside14d060), projection copy15eb30/caller14d804. Exact native
+display argument is r1 at14d78c, NOT r2 at the outer14d060 entry.
+Registered battle-owned layouts redirect display1 to0; their checked320x240
+orthographic camera supplies a relocated draw-copy. Retail input/pane trees
+are untouched. Reuses the existing native pass/scanout and inverse-touch
+canvas using a separate page7, with no guessed Moon command IDs or cards.
+Unknown layouts stay on the original bottom target; F10 offers the full
+touch panel and F9 restores dual screens. Collision with detached mode is
+rejected. Nebby exposes the opt-in Alpha Single Screen / Battle UI mod.
+
+Release AOT relink, renderer build, synthetic ownership/projection/opt-out,
+inverse-touch and launcher tests are the gate. No runtime/visual claims:
+Alpha-specific background suppression, page coverage (moves/PP, party,
+prompts), actual target ordering and interaction still need user testing.
+This is an experimental first layout port, not a verified complete Moon UI
+replica. Original native artwork is retained rather than fabricated cards.
+
+## 2026-10-19 — Camera collision safety, Moon and Alpha
+
+Moon: bounded five-ray center/edge clearance against the actual native static
+collision scenes. Query boom starts40 units above retail foot-level focus,
+without changing the look-at target. Removed forced45/90/180-degree orbit
+escapes; contraction is immediate and existing follow smoothing controls
+recovery. Unknown geometry fails closed. If collision leaves less than100
+units of third-person clearance, keep the retail view and accept orbit input
+instead of placing the camera inside the player. These probes approximate
+volume coverage; they are not an exact swept sphere.
+
+Alpha: added an explicitly LIMITED local reference-height guard. Verified
+player model Y supplies the reference plane; pitch is limited before follow
+to maintain32 units of clearance, and the smoothed pose is clamped afterward.
+No fabricated geometry, no Moon addresses. Nebby calls this Ground clipping
+guard, not full wall collision. Actual wall/uneven-terrain queries remain
+unmapped and unsupported. Runtime truck test, mouseY+1000: pitch request-1.2
+is limited; guard reports referenceY2, eyeY97.5373 during smoothing, and the
+camera remains above the reference plane. No battles or save modifications.
+
+Research-only: CTRMap-F5 GfColl.java documents walkable-height triangle data,
+NOT an all-wall scene mesh. Sango camera-scroll rectangles likewise are not
+wall collision. No donor implementation copied or false wall support enabled.
+Links: github.com/hdent1232/CTRMap-F5 (formats/gfcollision/GfColl.java),
+github.com/David-Darras/sango-plugin (overworld/native/camera_scroll_area.h).
+Private DllField RTTI analysis found MapFileSimple vtable+107398 and methods
+1e8cc/1ed00; these are investigation findings, not collision hook addresses.
+
+Tests: core ground-limit/volume/unknown-query cases and Alpha ABI fixture
+pass;22 launcher tests pass. Both native release executables and Nebby UI
+build. Alpha save hashes unchanged. Evidence/logs/private research under
+data/modern-camera-collision/ and data/alpha-optimization/collision-probe.log.
+No pushes. Unrelated staged work preserved.
+
+## 2026-10-19 — Windows portability checkpoint (goal still active)
+
+Centralized8 native-library loaders: Unix dlopen retained; Windows uses
+LoadLibraryExW/GetProcAddress/FreeLibrary with wide paths and dependent SDL
+symbol lookup. Added Windows DLL/executable discovery and Explorer integration,
+Ninja/GNU build selection, PE exports, BCrypt entropy, and the existing donor's
+real Win64 source-stack assembly. No Linux executable or game archive replaced.
+Filesystem bridge handles UTF-8 paths; Windows file flushing uses actual
+FlushFileBuffers and rejects reparse handles rather than stubbing success.
+
+Native Windows Nebby.exe built and visibly launched under an isolated Wine
+prefix/app root. Fixed light-OS-theme contrast; screenshot inspected at
+data/windows-port/evidence/nebby-windows-dark.png.65 Windows runtime tests
+plus3 real Windows memory-DLL tests pass under Wine. Windows filesystem
+persistence/write/reopen/resize/remove/traversal test passes;2 unsupported
+Wine symlink-creation checks explicitly SKIP. Real Windows NTFS behavior and
+directory/reparse coverage remain to verify. Linux runtime65/launcher47 tests
+pass; Linux filesystem persistence/symlink test passes. Source service objects
+also compile for Linux without relinking the working service library.
+
+Not full Windows gameplay support yet: Windows TriAevum/NRI/Vulkan renderer,
+PE game archives/executables, portable compiler/tool packaging and real
+import/build/play gates remain. Exact commands/artifacts/remainder recorded in
+ignored data/windows-port/STATE.md. No game ROM/generated game code published,
+no pushes. Existing unrelated staged work remains untouched.

@@ -18,6 +18,8 @@ static int active,recenter;
 static McFollow follow;
 static McFollowConfig config;
 static float native_yaw,mouse_speed,stick_speed;
+static float movement_yaw;
+static int player_focus(Context*,McVec3*,McVec3*);
 static int invert_x,invert_y;
 int alpha_camera_apply(Context*);
 static void before_inverse(Context*);
@@ -67,6 +69,28 @@ static int free_field(Context*c){
         (!current||(word(c,current,0x10,&event_state)&&event_state==2))&&
         word(c,events,8,&pending)&&!pending&&word(c,manager,0x48,&map)&&
         word(c,map,0xf8,&next)&&next==0xffff;
+}
+/* Translate host Circle Pad into the retail camera's basis, only while the
+ * checked field owner accepts movement. Menus/scripts keep unmodified input.
+ * Borrow page tables for this call only; never retain host/guest pointers. */
+void alpha_camera_movement(uint8_t **pages,float *x,float *y){
+    const char *relative=getenv("NEBBY_MODERN_CAMERA_RELATIVE");
+    Context c={0};c.read_pages=pages;
+    if(!modern_camera_enabled()||(relative&&!strcmp(relative,"0"))||
+       !modern_camera_capture_requested()||!free_field(&c)||
+       !isfinite(*x)||!isfinite(*y))return;
+    const float cs=cosf(movement_yaw),sn=sinf(movement_yaw),old_x=*x,old_y=*y;
+    *x=cs*old_x-sn*old_y;*y=sn*old_x+cs*old_y;
+    if(option("NEBBY_ALPHA_CAMERA_DIAGNOSTIC")){
+        static double last=-1;
+        if(seconds-last>=.25){
+            McVec3 position,facing;
+            if(player_focus(&c,&position,&facing)){
+                fprintf(stderr,"ALPHA_CAMERA_MOVEMENT input=%g,%g retail=%g,%g delta=%g native=%g position=%g,%g,%g\n",old_x,old_y,*x,*y,movement_yaw,native_yaw,position.x,position.y,position.z);
+                last=seconds;
+            }
+        }
+    }
 }
 static int player_focus(Context*c,McVec3*position,McVec3*facing){
     uint32_t data,models,back,slots,count;
@@ -208,7 +232,28 @@ int alpha_camera_apply(Context*c){
     if((mouse_x||mouse_y||fabsf(stick_x)>.15f||fabsf(stick_y)>.15f)&&input_reports++<8)
         fprintf(stderr,"ALPHA_MODERN_CAMERA_INPUT mouse=%g,%g stick=%g,%g yaw=%g->%g pitch=%g\n",mouse_x,mouse_y,stick_x,stick_y,old_yaw,config.yaw,config.pitch);
     mouse_x=mouse_y=0;
+    const int ground_guard=option("NEBBY_MODERN_CAMERA_COLLISION");
+    /* Use the verified player model, not a guessed offset from camera focus.
+     * This is deliberately a local player-height plane, NOT fabricated wall
+     * collision. Alpha's real scene-mesh ray query is not mapped yet. */
+    McVec3 player,facing;float ground_y=0;
+    if(ground_guard){
+        if(!player_focus(c,&player,&facing)){active=0;mc_follow_reset(&follow);return 0;}
+        ground_y=player.y;
+    }
+    const int limited=ground_guard?mc_limit_ground_pitch(&config,(McVec3){target[0],target[1],target[2]},ground_y,32):0;
+    if(limited<0){
+        active=0;mc_follow_reset(&follow);return 0;
+    }
     McPose pose;if(!mc_follow_step(&follow,&config,(McVec3){target[0],target[1],target[2]},dt,&pose))return 0;
+    if(ground_guard){
+        pose.position.y=fmaxf(pose.position.y,ground_y+32);
+        follow.pose=pose;
+        static unsigned reports;
+        if(limited&&reports++<4)fprintf(stderr,"ALPHA_GROUND_GUARD eye_y=%g reference_y=%g clearance=32 wall_queries=0\n",pose.position.y,ground_y);
+    }
+    /* Use the rendered (smoothed) pose, not the requested orbit angle. */
+    movement_yaw=atan2f(pose.position.x-pose.target.x,pose.position.z-pose.target.z)-native_yaw;
     const uint32_t ep=c->r[1],upp=c->r[2],tp=c->r[3];
     write_span(c,ep,&pose.position,12);write_span(c,upp,&pose.up,12);write_span(c,tp,&pose.target,12);
     __real_f_001483A4(c);
