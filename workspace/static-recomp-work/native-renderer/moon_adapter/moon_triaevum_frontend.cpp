@@ -250,7 +250,16 @@ extern "C" void moon_triaevum_observe_scene_projection(float aspect) noexcept {
         std::abs(aspect-5.f/3.f)<1.e-5f?0.f:aspect;}catch(...){}
 }
 extern "C" uint32_t pokemon3ds_host_window_running() noexcept {
-    return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
+    try {
+        std::lock_guard guard(mutex);
+        // Guest menus can wait for input without submitting another GPU frame.
+        // Keep platform events independent of draw/transfer activity; otherwise
+        // key presses and quit remain queued forever on an unchanged screen.
+        if(runtime.nativeWindow)runtime.nativeWindow->HandleEvents();
+        return !runtime.nativeWindow || runtime.nativeWindow->IsRunning();
+    } catch (...) {
+        std::fprintf(stderr,"NATIVE_HOST_EVENT_PUMP_FAILED\n");return 0;
+    }
 }
 // Applets preserve real GPU-resident targets/textures, not a reference frame.
 static void FinishFrameForVramSnapshot() {

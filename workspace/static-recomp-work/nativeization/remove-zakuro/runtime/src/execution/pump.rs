@@ -32,8 +32,12 @@ pub struct HostPacer { offset: std::time::Duration, pub rebases: u64 }
 impl HostPacer {
     pub fn delay(&mut self,guest:std::time::Duration,host:std::time::Duration)->std::time::Duration {
         let deadline=guest.saturating_add(self.offset);
-        if host.saturating_sub(deadline)>std::time::Duration::from_micros(16_667) {
-            self.offset=host.saturating_sub(guest);
+        let max_debt=std::time::Duration::from_micros(16_667);
+        if host.saturating_sub(deadline)>max_debt {
+            // Retain one bounded tick of slack. Resetting debt all the way to
+            // zero makes a cheap non-rendering vblank sleep after every slow
+            // rendered frame, penalizing 30 Hz games on a 60 Hz guest clock.
+            self.offset=host.saturating_sub(guest).saturating_sub(max_debt);
             self.rebases+=1;
             std::time::Duration::ZERO
         } else {deadline.saturating_sub(host)}
@@ -58,9 +62,18 @@ impl ProcessTiming{
         assert_eq!(pace.delay(D::from_millis(16),D::from_millis(6)),D::from_millis(10));
         assert_eq!(pace.delay(D::from_millis(32),D::from_secs(5)),D::ZERO);
         assert_eq!(pace.rebases,1);
-        assert_eq!(pace.delay(D::from_millis(48),D::from_millis(5001)),D::from_millis(15));
+        assert_eq!(pace.delay(D::from_millis(48),D::from_millis(5001)),D::ZERO);
+        assert_eq!(pace.delay(D::from_millis(64),D::from_millis(5002)),D::from_micros(13_333));
         // Repeated slow frames remain slow, never accumulate a later speed burst.
         for i in 1..100 {let guest=D::from_millis(48+i*16);let host=D::from_millis(5001+i*40);assert_eq!(pace.delay(guest,host),D::ZERO);}
+    }
+    #[test]fn slow_render_then_cheap_vblank_does_not_add_another_frame_sleep(){
+        use std::time::Duration as D;
+        let mut pace=HostPacer::default();
+        for pair in 0..100u64{
+            assert_eq!(pace.delay(D::from_millis(pair*32+16),D::from_millis(pair*50+50)),D::ZERO);
+            assert_eq!(pace.delay(D::from_millis(pair*32+32),D::from_millis(pair*50+52)),D::ZERO);
+        }
     }
     #[test]fn host_pacing_keeps_normal_speed_and_small_jitter(){
         use std::time::Duration as D;

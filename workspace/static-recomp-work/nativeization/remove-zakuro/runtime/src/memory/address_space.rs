@@ -27,6 +27,26 @@ fn fill_pattern(output:&mut[u8],value:u32,width:usize){
     use crate::process::svc::AllocationMemory;
     #[test]
     #[ignore="requires native address-space shared library"]
+    fn native_overlay_tail_survives_snapshot_rebuild(){
+        let library=std::env::var("NATIVE_MEMORY_TEST_LIB").unwrap();
+        let owner=AddressSpaceOwner::open(&library,0x8000000,0x4000000).unwrap();
+        let mut memory=AddressSpace::new(owner);
+        let backing=memory.allocate(1,0x1000000).unwrap();
+        memory.map(Mapping{base:0x8000000,physical:backing,size:0x1000000,permission:3,state:5}).unwrap();
+        memory.map(Mapping{base:0x8960000,physical:backing+0x960000,size:0x10000,permission:1,state:5}).unwrap();
+        // A disjoint shared-memory unmap rebuilds AOT pages and metadata from
+        // the C++ owner, as the offline applet return does in real Alpha.
+        let shared=memory.allocate(2,4096).unwrap();
+        memory.map(Mapping{base:0x10004000,physical:shared,size:4096,permission:3,state:6}).unwrap();
+        memory.unmap(0x10004000,4096).unwrap();
+        let address=0x8d1e418;
+        assert!(memory.check_span(address,24,true));
+        assert_eq!(memory.query(address).permission,3,"query must agree with live AOT heap-tail backing");
+        assert_eq!(memory.query(0x8960000).permission,1);
+        assert!(memory.write_bytes(address,b"heap tail"));
+    }
+    #[test]
+    #[ignore="requires native address-space shared library"]
     fn native_alias_roundtrip(){
         let library=std::env::var("NATIVE_MEMORY_TEST_LIB").unwrap();
         let owner=AddressSpaceOwner::open(&library,0x8000000,0x4000000).unwrap();
@@ -43,11 +63,13 @@ fn fill_pattern(output:&mut[u8],value:u32,width:usize){
         assert!(memory.write_bytes(0x9000000,b"other"));
         assert!(memory.unmap_alias(0x9000000,0x8000000,4096).is_err());
         memory.unmap_alias(0x9000000,0x8001000,4096).unwrap();
+        assert_eq!(memory.query(0x8002000).permission,3,"heap tail metadata must survive alias restoration");
         assert!(memory.read_bytes(0x8001000,&mut data));assert_eq!(&data,b"other");
         assert!(!memory.read_bytes(0x9000000,&mut data));
         assert!(memory.write_bytes(0x8000000,b"prefix"));
         assert_eq!(memory.query(0x8001000).state,5);
         memory.protect_pages(0x8001000,4096,1).unwrap();
+        assert_eq!(memory.query(0x8002000).permission,3,"heap tail metadata must survive subrange protection");
         assert!(memory.read_bytes(0x8001000,&mut data));
         assert!(!memory.write_bytes(0x8001000,b"write"));
         assert!(memory.write_bytes(0x8000000,b"prefix"));

@@ -135,3 +135,29 @@ are restored. Focused C and C++ routing/layout tests and projection suites pass.
 Own vector art; licensed DejaVu font packaged; read-only profile locale format
 references and detailed ownership/evidence are recorded in BATTLE_HUD_STATE.md.
 Unrelated staged Alpha/detached-screen changes preserved. No pushes.
+
+2026-10-19: Alpha performance/native audit. Same saved truck scene, original
+dual screens, 1280x720 window, 1x rendering, llvmpipe2 threads, same service/FS/
+renderer binaries: rendered FPS14.82 ->20.55 (10 steady two-second samples,
+~39% faster). Measured MOON_PRESENT_PERF, NOT guest vblank counts. The former
+pacer discarded all debt after slow GPU frames, then unnecessarily slept on
+the cheap alternate vblank. Keep at most16.667ms debt instead: no skipped ticks
+or unbounded post-stall fast-forward; six timing tests pass. No lower resolution
+or removed rendering/audio. Physical Intel remains unverified after old hangs.
+Also pump native SDL events independently of GPU submissions: idle windows
+now quit normally. Loaded saved field, moved player, quit; save SHA unchanged.
+Alpha's isolated service cache contained an old memory object (16:42 vs17:16
+source). Rebuilding that target eliminated a real post-applet heap-tail query/
+AOT-page-table disagreement and restored loading. Moon services untouched.
+Added production memory overlay/snapshot-tail regression and error-only FS
+span diagnostics.63 unit tests +3 actual native-memory tests pass; shared
+command-layout and four scene/HUD projection suites also pass.
+Audit:182274 AOT entries/145 modules; no Zakuro runtime libraries/crates/symbols.
+Final smoke:3317267 portable ARM fallback entries,0 generated-instruction
+fallbacks,0 missing SVCs. Alpha controls still use native-owned CTR HID, not
+Moon's direct input wrapper. Native services/kernel/memory/FS/GSP/DSP/platform
+remain independent of Zakuro; offline/unsupported-service limits and audio
+underruns remain. No battles/later-scenes/hardware-GPU blanket claim.
+Evidence and exact commands: data/alpha-optimization/STATE.md,
+optimized-{field,walk}.png, optimized-pacing.log, refreshed-services.log,
+native-link-audit.log. Unrelated staged changes preserved. No pushes.

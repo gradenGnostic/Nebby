@@ -118,7 +118,7 @@ Current Pokémon Moon work includes:
 - Resolution configuration and Nebby launcher integration
 - Mod infrastructure
 
-Alpha Sapphire uses the shared native runtime with its own title profile and isolated renderer/service builds. Import the compatible EUR Rev2 dump, choose Build / Update Recomp, then Play. Moon's renderer and existing saves are not replaced. The tested checkpoint reaches the moving-truck interior, permits movement and saves/reloads successfully; battles and later areas remain unverified. Some ARM interpreter fallback and audio underruns remain. Offline startup may show a native “Communication failed” dialog; acknowledge it to continue. Other titles may be experimented with through Zakuro before they receive native implementations.
+Alpha Sapphire uses the shared native runtime with its own title profile and isolated renderer/service builds. Import the compatible EUR Rev2 dump, choose Build / Update Recomp, then Play. Moon's renderer and existing saves are not replaced. The tested checkpoint reaches the moving-truck interior, permits movement and saves/reloads successfully; battles and later areas remain unverified. Unrecompiled ARM paths use the independent portable interpreter. Controls use native CTR HID/shared memory, not Moon's direct game-side input wrapper; neither path requires Zakuro. Audio underruns remain. Offline startup may show a native “Communication failed” dialog; acknowledge it to continue. Other titles may be experimented with through Zakuro before they receive native implementations.
 
 ## Requirements
 
