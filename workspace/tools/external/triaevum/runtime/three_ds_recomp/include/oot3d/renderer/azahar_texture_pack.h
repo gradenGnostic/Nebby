@@ -111,6 +111,9 @@ class AzaharTexturePackRuntime final {
     // Intended for deterministic tests and orderly shutdown, not frame code.
     void WaitForPendingDumps();
     void WaitForPendingLoads();
+    // Owner calls before unloading a renderer DLL, outside the Windows loader
+    // lock. Serialized with renderer use; Configure can start it again.
+    void Shutdown();
 
   private:
     class Impl;

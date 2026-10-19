@@ -263,4 +263,15 @@ TEST_F(Oot3dAzaharTexturePackTest, HonorsPackJsonFilenameMappingAndFlipSemantics
     }
 }
 
+TEST(AzaharTexturePackLifecycle, ExplicitShutdownIsIdempotentAndRestartable) {
+    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    runtime.Configure({});
+    runtime.Shutdown();
+    runtime.Shutdown();
+    runtime.Configure({});
+    runtime.WaitForPendingLoads();
+    runtime.WaitForPendingDumps();
+    runtime.Shutdown();
+}
+
 } // namespace

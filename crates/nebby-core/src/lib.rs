@@ -423,10 +423,10 @@ mod tests {
         c.runtime_executables.insert(t.id.clone(),"/existing/pokemoon-native".into());
         let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
         let launch=launch_plan(&loaded,&t,&[]).unwrap();
-        assert_eq!(launch.executable,"/existing/pokemoon-native");
+        assert_eq!(launch.executable,executable_path("/existing/pokemoon-native"));
         assert_eq!(build_plan(&loaded,&t).executable,"cargo");
         let other:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
-        assert_eq!(runtime_executable(&loaded,&other),join(&loaded.workspace,&other.executable));
+        assert_eq!(runtime_executable(&loaded,&other),executable_path(&join(&loaded.workspace,&other.executable)));
     }
     #[test]
     fn experimental_screen_mods_persist_and_toggle_environment(){
@@ -490,7 +490,7 @@ mod tests {
         let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
         let c=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
         let plan=launch_plan(&c,&t,&[]).unwrap();
-        assert!(plan.executable.ends_with("/oras-native"));
+        assert!(plan.executable.ends_with(&executable_path("/oras-native")));
         assert!(plan.arguments[1].ends_with("/alpha-sapphire/profile.json"));
         assert_eq!(plan.environment["POKEMON3DS_WINDOW_TITLE"],"Pokémon Alpha Sapphire");
         assert!(plan.environment["POKEMOON_TRIAEVUM_FRONTEND_LIB"].contains("/alpha-sapphire/renderer-build/"));

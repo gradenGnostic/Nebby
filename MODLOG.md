@@ -1,5 +1,28 @@
 # Battle HUD engineering journal
 
+2026-10-20 Windows Moon runtime checkpoint:
+- Existing generated game C,including hand input overrides,builds into an
+  isolated Windows COFF archive;Linux generation/archive untouched.
+- Production renderer DLL now links with a narrow explicit C ABI,correct
+  MinGW GL imports,Windows system dependencies,and external-memory transfers.
+  Late override objects receive a final archive/CRT link rescan.
+- Windows Moon PE boots through real TriAevum/NRI/Vulkan under Wine,loads a
+  copied existing save into the Pokémon Center,accepts movement/menu input,
+  and saves successfully(38writes,2commits). Original save stays untouched.
+- Fixed normal-close deadlock:shared texture-pack worker must join before
+  FreeLibrary enters the Windows loader lock. Explicit shutdown is idempotent
+  and Configure restarts the worker. Actual renderer DLL unload now completes.
+- Windows window title reads UTF16 environment and converts to UTF8 for SDL;
+  exact Pokémon Moon title verified. Added focused host lifecycle/UTF8 probe
+  and actual renderer DLL unload/reload regression.
+- Windows runtime66PASS/5ignored;actual renderer lifecycle2PASS;Windows host
+  lifecycle probePASS. Linux launcher25+28PASS/3ignored and lifecycle1PASS.
+- This is diagnostic O0 game C/debug Rust on Wine/software Vulkan,not a
+  production performance claim or physical Windows certification.
+- Evidence:data/windows-port/evidence/moon-windows-field.png and
+  moon-windows-field-menu.png;private run log /tmp/nebby-windows-moon-existing2.log.
+- Alpha Windows archive build continues separately. No pushes.
+
 2026-10-19 Import/build-dependency audit:
 - CLI and UI share library-backed title resolution before status,planning,
   build,and launch. Imported absolute paths override development manifest

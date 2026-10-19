@@ -377,7 +377,7 @@ mod tests {
         let manifest=root.join("workspace/static-recomp-work/alpha-sapphire/native/Cargo.toml");
         let mut files=Vec::new();super::rust_dependency_sources(&manifest,&mut files).unwrap();
         for suffix in ["remove-zakuro/runtime/Cargo.toml","remove-zakuro/runtime/src/lib.rs","3dsrecomp/abi/src/lib.rs","alpha-sapphire/native/build.rs"]{
-            assert!(files.iter().any(|p|p.to_string_lossy().ends_with(suffix)),"missing {suffix}");
+            assert!(files.iter().any(|p|p.ends_with(std::path::Path::new(suffix))),"missing {suffix}");
         }
     }
     #[test]

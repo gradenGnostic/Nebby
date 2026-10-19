@@ -534,7 +534,9 @@ class AzaharTexturePackRuntime::Impl {
         mWorker = std::thread([this] { WorkerMain(); });
     }
 
-    ~Impl() {
+    ~Impl() { Shutdown(); }
+
+    void Shutdown() {
         {
             std::scoped_lock lock(mMutex);
             mStopping = true;
@@ -548,6 +550,10 @@ class AzaharTexturePackRuntime::Impl {
     void Configure(AzaharTexturePackConfiguration configuration) {
         configuration = NormalizeConfiguration(std::move(configuration));
         std::scoped_lock lock(mMutex);
+        if (!mWorker.joinable()) {
+            mStopping = false;
+            mWorker = std::thread([this] { WorkerMain(); });
+        }
         if (mConfigured && configuration == mConfiguration) {
             return;
         }
@@ -1063,6 +1069,10 @@ AzaharTexturePackRuntime::AzaharTexturePackRuntime() : mImpl(std::make_unique<Im
 }
 
 AzaharTexturePackRuntime::~AzaharTexturePackRuntime() = default;
+
+void AzaharTexturePackRuntime::Shutdown() {
+    mImpl->Shutdown();
+}
 
 AzaharTexturePackRuntime& AzaharTexturePackRuntime::Instance() {
     static AzaharTexturePackRuntime runtime;

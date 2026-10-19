@@ -42,4 +42,9 @@ fn main() {
         println!("cargo:rustc-link-arg=-Wl,--wrap=m029_f_000D8E0C");
         println!("cargo:rustc-link-arg=-Wl,--wrap=f_0037797C");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows") {
+        for arg in ["-Wl,--start-group","-lrecomp","-lmingwex","-lmsvcrt","-lkernel32","-Wl,--end-group"] {
+            println!("cargo:rustc-link-arg={arg}");
+        }
+    }
 }

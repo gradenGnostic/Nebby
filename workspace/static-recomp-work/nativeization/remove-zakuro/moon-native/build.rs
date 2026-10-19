@@ -78,4 +78,11 @@ fn main(){
         println!("cargo:rustc-link-arg={}",object.display());
         for symbol in ["f_0040D03C","f_0040D2F8","f_004A3CF4","f_004A5674","f_0036C140","m040_f_000338B0","m040_f_0005BCD0","m040_f_00035DEC","m040_f_0006FC94"] { println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}"); }
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows") {
+        // Explicit mod objects are emitted after Rust's default CRT libraries.
+        // Rescan the game/override archive and CRT after late object imports.
+        for arg in ["-Wl,--start-group","-lrecomp","-lmingwex","-lmsvcrt","-lkernel32","-Wl,--end-group"] {
+            println!("cargo:rustc-link-arg={arg}");
+        }
+    }
 }

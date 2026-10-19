@@ -61,4 +61,21 @@ mod native_library_tests {
         // separately exercise command submission and presentation.
         drop(frontend);
     }
+
+    #[test]
+    #[ignore = "requires a built production renderer and its native DLL dependencies"]
+    fn production_renderer_lifecycle_unloads() {
+        let path=std::env::var_os("NATIVE_RENDERER_TEST_LIB").expect("set NATIVE_RENDERER_TEST_LIB");
+        let path=std::path::Path::new(&path);
+        // No game or GPU context: exercise the actual DLL lifecycle, including
+        // its shared worker shutdown, repeat shutdown, and a fresh load.
+        for _ in 0..2 {
+            let frontend=super::PicaFrontend::open(path).expect("renderer PICA ABI");
+            let mut window=crate::platform::HostWindow::open(path).expect("renderer host ABI");
+            window.shutdown().expect("explicit shutdown");
+            window.shutdown().expect("idempotent shutdown");
+            drop(window);
+            drop(frontend);
+        }
+    }
 }
