@@ -69,7 +69,15 @@ fn stamp_archive(generated:&Path,identity:&str)->Result<(),String>{
 }
 
 fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
-    let status=Command::new(program).args(args).env("RECOMP3DS_JOBS","2").current_dir(root).status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
+    let mut command=Command::new(program);
+    if cfg!(windows)&&program.file_stem().is_some_and(|name|name=="cmake"){
+        // Recomp overrides use GNU --wrap. Avoid silently selecting Visual
+        // Studio/MSVC, whose linker cannot consume the generated archive ABI.
+        command.env("CMAKE_GENERATOR","Ninja");
+        command.env("CC",std::env::var_os("CC").unwrap_or("gcc".into()));
+        command.env("CXX",std::env::var_os("CXX").unwrap_or("g++".into()));
+    }
+    let status=command.args(args).env("RECOMP3DS_JOBS","2").current_dir(root).status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
     if !status.success(){return Err(format!("{} failed ({status}); view build log",program.display()));}
     Ok(())
 }
@@ -92,7 +100,7 @@ fn build_renderer_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), S
         "--parallel".into(), "2".into(),
     ], workspace)?;
     let destination = workspace.join(nebby_core::native_renderer_library(title));
-    let compiled = build.join("libmoon_triaevum_frontend_native.so");
+    let compiled = build.join(nebby_core::shared_library_filename("moon_triaevum_frontend_native"));
     if !compiled.is_file() { return Err("Native renderer SDK output missing".into()); }
     std::fs::create_dir_all(destination.parent().ok_or("Renderer output directory missing")?).map_err(|e|e.to_string())?;
     // Preserve mtime on a warm build, so artifact readiness stays stable.
@@ -116,7 +124,7 @@ fn build_service_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), St
     if headers.join("nlohmann/json.hpp").is_file() { args.push(format!("-DCTR_JSON_INCLUDE_DIR={}", headers.display())); }
     run(Path::new("cmake"), &args, workspace)?;
     run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_gsp".into(), "--parallel".into(), "2".into()], workspace)?;
-    let compiled = build.join("libctr_native_gsp.so");
+    let compiled = build.join(nebby_core::shared_library_filename("ctr_native_gsp"));
     let destination = workspace.join(nebby_core::native_service_library(title));
     if !compiled.is_file() { return Err("Native service SDK output missing".into()); }
     std::fs::create_dir_all(destination.parent().ok_or("Service output directory missing")?).map_err(|e|e.to_string())?;
@@ -134,7 +142,7 @@ fn build_filesystem_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(),
     let build = if title.id=="000400000011C500"{workspace.join("static-recomp-work/alpha-sapphire/filesystem-build")}else{source.join("build-sdk")};
     run(Path::new("cmake"), &["-S".into(), source.to_string_lossy().into_owned(), "-B".into(), build.to_string_lossy().into_owned(), "-DCMAKE_BUILD_TYPE=Release".into(), "-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../lib".into(), "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into()], workspace)?;
     run(Path::new("cmake"), &["--build".into(), build.to_string_lossy().into_owned(), "--target".into(), "ctr_native_filesystem".into(), "--parallel".into(), "2".into()], workspace)?;
-    let compiled = build.join("libctr_native_filesystem.so");
+    let compiled = build.join(nebby_core::shared_library_filename("ctr_native_filesystem"));
     let destination = workspace.join(nebby_core::native_filesystem_library(title));
     if !compiled.is_file() { return Err("Native filesystem SDK output missing".into()); }
     std::fs::create_dir_all(destination.parent().ok_or("Filesystem output directory missing")?).map_err(|e|e.to_string())?;

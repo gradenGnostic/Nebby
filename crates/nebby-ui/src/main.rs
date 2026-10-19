@@ -80,6 +80,9 @@ struct Nebby {
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
+        // The launcher uses dark custom panels; Windows' default light theme
+        // must not replace their foreground/widget contrast after startup.
+        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         let mut v = egui::Visuals::dark();
         v.panel_fill = Color32::from_rgb(18, 18, 36);
         v.window_fill = Color32::from_rgb(31, 27, 51);

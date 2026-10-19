@@ -1,6 +1,6 @@
 //! Production TriAevum CTR service backend ownership. Synchronous memory
 //! callbacks borrow checked guest spans; no application/runtime object ABI.
-use std::{ffi::{c_void,c_char,CStr},path::Path};
+use std::{ffi::{c_void,CStr},path::Path};
 pub trait ServiceMemory{
     fn allocate_shared(&mut self,_size:u32)->Option<u32>{None}
     fn check_span(&self,address:u32,size:usize,writable:bool)->bool;
@@ -12,8 +12,7 @@ type Write=unsafe extern "C" fn(*mut c_void,u32,*const u8,usize)->bool;
 type Dispatch=unsafe extern "C" fn(*mut c_void,u32,*mut u32,usize,*mut c_void,Read,Write,u32)->i32;
 type Object=unsafe extern "C" fn(*mut c_void,u32,*mut u32)->i32;
 pub type ErrorPresenter=unsafe extern "C" fn(*mut c_void,u32,i32,*const u16,usize)->bool;
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(path:*const c_char,flags:i32)->*mut c_void;fn dlsym(handle:*mut c_void,name:*const c_char)->*mut c_void;fn dlclose(handle:*mut c_void)->i32;}
+use crate::platform::dynamic::{dlopen,dlsym,dlclose,library_path};
 pub struct ServiceRouter{library:*mut c_void,context:*mut c_void,dispatch:Dispatch,object:Object,identity:unsafe extern "C" fn(*mut c_void,u32)->u32,destroy:unsafe extern "C" fn(*mut c_void)}
 // Exclusively borrowed by the cooperative guest execution owner.
 unsafe impl Send for ServiceRouter{}
@@ -34,8 +33,7 @@ impl ServiceRouter{
         if unsafe{setter(self.context,context,present)}{Ok(())}else{Err("native error presenter rejected".into())}
     }
     pub fn new(path:&Path,region:u32,language:u32,model:u32,identity:u64)->Result<Self,&'static str>{
-        use std::os::unix::ffi::OsStrExt;
-        let path=std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_|"NUL in CTR backend path")?;
+        let path=library_path(path)?;
         let library=unsafe{dlopen(path.as_ptr(),2)};if library.is_null(){return Err("cannot load native CTR backend");}
         let symbol=|name:&CStr|unsafe{dlsym(library,name.as_ptr())};
         let create=symbol(c"ctr_native_services_create");let dispatch=symbol(c"ctr_native_services_dispatch");

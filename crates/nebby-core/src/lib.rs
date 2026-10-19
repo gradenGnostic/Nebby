@@ -117,7 +117,7 @@ pub trait Builder {
     fn build(&self, plan: &CommandPlan) -> Result<Self::Handle, String>;
 }
 pub fn join(root: &str, relative: &str) -> String {
-    if relative.starts_with('/') {return relative.into();}
+    if relative.starts_with('/')||std::path::Path::new(relative).is_absolute() {return relative.into();}
     format!(
         "{}/{}",
         root.trim_end_matches('/'),
@@ -125,19 +125,29 @@ pub fn join(root: &str, relative: &str) -> String {
     )
 }
 pub fn native_renderer_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/alpha_shared_pica.dll"}else{"static-recomp-work/native-renderer/build-probe/moon_triaevum_frontend_native.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/libalpha_shared_pica.so"}
     else{"static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"}
 }
 pub fn native_service_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/ctr_native_gsp.dll"}else{"static-recomp-work/nativeization/stage1-gsp/build/ctr_native_gsp.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/libctr_native_gsp.so"}
     else{"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so"}
 }
 pub fn native_filesystem_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/ctr_native_filesystem.dll"}else{"static-recomp-work/native-filesystem/build-bridge/ctr_native_filesystem.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/libctr_native_filesystem.so"}
     else{"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"}
 }
 pub fn runtime_executable(c:&Config,t:&Title)->String{
-    join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable))
+    let path=join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable));
+    executable_path(&path)
+}
+pub fn executable_path(path:&str)->String{
+    if cfg!(windows)&&!path.to_ascii_lowercase().ends_with(".exe"){format!("{path}.exe")}else{path.into()}
+}
+pub fn shared_library_filename(stem:&str)->String{
+    if cfg!(windows){format!("{stem}.dll")}else{format!("lib{stem}.so")}
 }
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
     if c.version != 1 {

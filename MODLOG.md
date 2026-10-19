@@ -235,3 +235,29 @@ pass;22 launcher tests pass. Both native release executables and Nebby UI
 build. Alpha save hashes unchanged. Evidence/logs/private research under
 data/modern-camera-collision/ and data/alpha-optimization/collision-probe.log.
 No pushes. Unrelated staged work preserved.
+
+## 2026-10-19 — Windows portability checkpoint (goal still active)
+
+Centralized8 native-library loaders: Unix dlopen retained; Windows uses
+LoadLibraryExW/GetProcAddress/FreeLibrary with wide paths and dependent SDL
+symbol lookup. Added Windows DLL/executable discovery and Explorer integration,
+Ninja/GNU build selection, PE exports, BCrypt entropy, and the existing donor's
+real Win64 source-stack assembly. No Linux executable or game archive replaced.
+Filesystem bridge handles UTF-8 paths; Windows file flushing uses actual
+FlushFileBuffers and rejects reparse handles rather than stubbing success.
+
+Native Windows Nebby.exe built and visibly launched under an isolated Wine
+prefix/app root. Fixed light-OS-theme contrast; screenshot inspected at
+data/windows-port/evidence/nebby-windows-dark.png.65 Windows runtime tests
+plus3 real Windows memory-DLL tests pass under Wine. Windows filesystem
+persistence/write/reopen/resize/remove/traversal test passes;2 unsupported
+Wine symlink-creation checks explicitly SKIP. Real Windows NTFS behavior and
+directory/reparse coverage remain to verify. Linux runtime65/launcher47 tests
+pass; Linux filesystem persistence/symlink test passes. Source service objects
+also compile for Linux without relinking the working service library.
+
+Not full Windows gameplay support yet: Windows TriAevum/NRI/Vulkan renderer,
+PE game archives/executables, portable compiler/tool packaging and real
+import/build/play gates remain. Exact commands/artifacts/remainder recorded in
+ignored data/windows-port/STATE.md. No game ROM/generated game code published,
+no pushes. Existing unrelated staged work remains untouched.

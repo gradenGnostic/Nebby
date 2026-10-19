@@ -27,8 +27,9 @@ pub fn managed_tool(name:&str,development:&Path)->PathBuf {
     let override_name=if name=="zakuro"{"NEBBY_ZAKURO"}else{"NEBBY_3DSRECOMP"};
     if let Some(path)=std::env::var_os(override_name){return path.into();}
     let root=app_root();
-    let bundled=if name=="zakuro"{root.join("runtimes/zakuro/zakuro")}else{root.join("tools/3dsrecomp/3dsrecomp")};
-    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(name)}
+    let binary=nebby_core::executable_path(name);
+    let bundled=if name=="zakuro"{root.join("runtimes/zakuro").join(&binary)}else{root.join("tools/3dsrecomp").join(&binary)};
+    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(binary)}
 }
 pub fn log_tail(path:&Path)->String {
     use std::io::{Read,Seek,SeekFrom};
@@ -198,7 +199,9 @@ impl Desktop {
     }
     pub fn open_folder(&self, path: &Path) -> Result<(), String> {
         fs::create_dir_all(path).map_err(|e| e.to_string())?;
-        Command::new(if cfg!(target_os = "macos") {
+        Command::new(if cfg!(windows) {
+            "explorer.exe"
+        } else if cfg!(target_os = "macos") {
             "open"
         } else {
             "xdg-open"

@@ -11,6 +11,15 @@
 #if defined(__unix__)
 #include <fcntl.h>
 #include <unistd.h>
+#elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#undef CreateDirectory
 #endif
 
 namespace triaevum::module {
@@ -22,6 +31,17 @@ bool SyncPath(const std::filesystem::path &path) {
   if (fd < 0) return false;
   const bool ok = ::fsync(fd) == 0;
   ::close(fd);
+  return ok;
+#elif defined(_WIN32)
+  const HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,
+      FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
+      FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+  if(file==INVALID_HANDLE_VALUE)return false;
+  FILE_ATTRIBUTE_TAG_INFO attributes{};
+  const bool ordinary=GetFileInformationByHandleEx(file,FileAttributeTagInfo,
+      &attributes,sizeof(attributes))&&!(attributes.FileAttributes&FILE_ATTRIBUTE_REPARSE_POINT);
+  const bool ok=ordinary&&FlushFileBuffers(file);
+  CloseHandle(file);
   return ok;
 #else
   (void)path;
