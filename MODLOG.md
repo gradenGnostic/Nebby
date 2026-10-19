@@ -30,6 +30,15 @@
   nested dependency metadata. Full Windows desktop tests29PASS/3ignored with
   no filtered Cargo graph test;Linux29PASS. Cross-tests accept an explicit
   Windows source-root spelling via NEBBY_TEST_SOURCE_ROOT.
+- Windows-native Rust/Cargo1.99.1 under Wine now compiles the independent
+  runtime:68testsPASS/5ignored. Native rustc plus native GCC15 compile and
+  compare the real C/Rust ABI header:1PASS (no unchecked compiler skip).
+- Windows-native Cargo/GCC builds actual Moon runtime against isolated COFF
+  archive;Windows-native CMake/GCC15 builds filesystem and persistence1PASS.
+  Windows-native CMake also builds services/Win64 stack assembly24/24.
+- Native-built Moon/services/filesystem stage reaches saved field,accepts
+  movement,and quits normally under Wine. Evidence moon-native-windows-field.png;
+  /tmp/nebby-native-windows-moon-smoke.log. Windows UI unit tests4PASS.
 - Evidence:data/windows-port/evidence/moon-windows-field.png and
   moon-windows-field-menu.png;private run log /tmp/nebby-windows-moon-existing2.log.
 - Alpha Windows archive build continues separately. No pushes.
