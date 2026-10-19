@@ -243,10 +243,10 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     if modern {
         let key=modern_camera::profile_key(&t.id,&c.profile);
         let settings=c.modern_camera.get(&key).cloned().unwrap_or_else(||modern_camera::Settings::for_title(&t.id));
-        if t.id=="000400000011C500"&&(settings.collision||settings.camera_relative){return Err("Alpha Sapphire camera collision and camera-relative movement are not yet supported; disable those options.".into());}
+        if t.id=="000400000011C500"&&settings.collision{return Err("Alpha Sapphire camera collision is not yet supported; disable that option.".into());}
         env.extend(settings.environment()?);
         if t.id=="000400000011C500"{
-            for key in ["NEBBY_MODERN_CAMERA_FOV","NEBBY_MODERN_CAMERA_COLLISION","NEBBY_MODERN_CAMERA_RELATIVE"]{env.remove(key);}
+            for key in ["NEBBY_MODERN_CAMERA_FOV","NEBBY_MODERN_CAMERA_COLLISION"]{env.remove(key);}
         }
         if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
             let mut bindings=default_keybinds();
@@ -377,6 +377,7 @@ mod tests {
         config.mods.insert(m.id.clone(),true);
         let plan=launch_plan(&config,&t,&[m.clone()]).unwrap();
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_DISTANCE"],"180");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_RELATIVE"],"1");
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
         assert!(!plan.environment.contains_key("NEBBY_MODERN_CAMERA_FOV"));
         assert!(plan.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));

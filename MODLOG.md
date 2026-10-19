@@ -161,3 +161,22 @@ underruns remain. No battles/later-scenes/hardware-GPU blanket claim.
 Evidence and exact commands: data/alpha-optimization/STATE.md,
 optimized-{field,walk}.png, optimized-pacing.log, refreshed-services.log,
 native-link-audit.log. Unrelated staged changes preserved. No pushes.
+
+## 2026-10-19 — Alpha camera-relative movement
+
+Alpha's orbit changed the view without changing the retail movement basis.
+Added an Alpha-only host Circle Pad bridge, rotating by rendered/smoothed
+camera yaw minus retail yaw. It borrows current checked native page tables,
+requires verified free-field ownership and fresh camera state, and leaves
+buttons/D-pad/touch/menu/script input untouched. No Moon adapter changes.
+Nebby now enables Alpha's camera-relative setting (default on), passes its
+environment option, and continues rejecting unsupported Alpha collision.
+
+Focused camera ABI/math tests cover rotation, magnitude, opt-out, stale
+camera and modal gating. Live isolated moving-truck save: forward at retail
+yaw moved position153,2,81 to153,2,63; after a1.25-radian orbit, forward
+moved toward negativeX to142.714,2,63. Menu opened/closed, recenter and quit
+worked. No story advancement or save writes. Software Vulkan used because
+Alpha previously hung this host's Intel driver. Evidence:
+data/alpha-optimization/camera-relative.log and
+camera-relative-{walk,menu,recenter}.png. Existing AOT archive reused.

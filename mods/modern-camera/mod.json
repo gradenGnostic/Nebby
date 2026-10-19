@@ -1,7 +1,7 @@
 {
   "id": "modern-camera",
   "name": "Modern Camera",
-  "description": "Mouse/right-stick orbit and follow camera. Alpha preview keeps retail FOV; collision and camera-relative movement remain Moon-only. Requires Build / Update Recomp.",
+  "description": "Mouse/right-stick orbit, follow camera and camera-relative movement. Alpha keeps retail FOV; collision remains Moon-only. Requires Build / Update Recomp.",
   "titles": ["0004000000175E00", "000400000011C500"],
   "platforms": ["desktop"],
   "available": true,

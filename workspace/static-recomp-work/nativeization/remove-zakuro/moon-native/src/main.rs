@@ -118,6 +118,13 @@ fn main(){
                 unsafe { modern_camera_host_recenter(u32::from(window.camera_recenter())); }
                 }
             }
+            #[cfg(all(nebby_alpha_mods,nebby_modern_camera))]
+            unsafe {
+                use pokemon3ds_runtime::execution::aot::AotMemory;
+                unsafe extern "C" { fn alpha_camera_movement(pages:*const *mut u8,x:*mut f32,y:*mut f32); }
+                let (pages,_)=p.memory.page_tables();
+                alpha_camera_movement(pages,&mut input.circle_x,&mut input.circle_y);
+            }
             pokemon3ds_runtime::platform::input::update(pokemon3ds_runtime::platform::input::PcInputState::new(input.buttons,input.circle_x,input.circle_y).with_press_edges(input.pressed_buttons,input.pressed_circle));
             services.hid.sample(pokemon3ds_runtime::services::hid::HidInput{buttons:input.buttons,circle_x:input.circle_x,circle_y:input.circle_y,touch:(input.touch_down!=0).then_some((input.touch_x.clamp(0,319)as u16,input.touch_y.clamp(0,239)as u16))},tick,&mut p.memory,&mut p.kernel).unwrap();
             services.gsp.vblank(&mut pokemon3ds_runtime::platform::gpu::GpuHost{memory:&mut p.memory,gpu:p.gpu.as_mut().unwrap()},&mut p.kernel).unwrap();
