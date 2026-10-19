@@ -1,5 +1,14 @@
 # Battle HUD engineering journal
 
+2026-10-19 Windows GNU-target gate:
+- Both real Moon and Alpha bootstrap/mod adapters pass Windows GNU cargo check
+  using existing generated headers;no game archives regenerated or overwritten.
+- Managed Windows builds explicitly select x86_64-pc-windows-gnu even when
+  rustup defaults to MSVC,and stage the resulting EXE at the title manifest path.
+- Desktop regression:Linux25 pass/3ignored,Windows Wine25 pass/3ignored.
+- Isolated renderer-only SDK avoids CRT-header mixing with the separate
+  Windows-native GCC SDK. Renderer full cross-build still running.
+
 2026-10-19 Windows tooling/runtime checkpoint:
 - Native Windows 3dsrecomp.exe analyzes the user's unchanged Moon CXI under
   Wine:115 modules,76567 functions,93.3% decoded coverage.

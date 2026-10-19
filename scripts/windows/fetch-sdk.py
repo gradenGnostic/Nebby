@@ -32,9 +32,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-tools", action="store_true",
                         help="also stage Windows-native GCC/CMake/Ninja/pkgconf")
+    parser.add_argument("--destination", type=Path, default=DEST,
+                        help="isolated SDK extraction directory")
+    parser.add_argument("--lock-file", type=Path, default=CACHE / "sdk-lock.json")
     options = parser.parse_args()
     CACHE.mkdir(parents=True, exist_ok=True)
-    DEST.mkdir(parents=True, exist_ok=True)
+    destination = options.destination
+    destination.mkdir(parents=True, exist_ok=True)
     database = CACHE / "mingw64.db"
     if not database.exists():
         urllib.request.urlretrieve(BASE + database.name, database)
@@ -72,7 +76,8 @@ def main():
         select("mingw-w64-x86_64-" + name)
     lock = [{key: record[key] for key in ("NAME", "VERSION", "FILENAME", "SHA256SUM")}
             for _, record in sorted(selected.items())]
-    (CACHE / "sdk-lock.json").write_text(json.dumps(lock, indent=2) + "\n")
+    options.lock_file.parent.mkdir(parents=True, exist_ok=True)
+    options.lock_file.write_text(json.dumps(lock, indent=2) + "\n")
     for record in lock:
         name = record["FILENAME"][0]
         path = CACHE / name
@@ -83,8 +88,8 @@ def main():
         print(name, flush=True)
         with unpack(path) as archive:
             members = [m for m in archive if m.name.startswith("mingw64/")]
-            archive.extractall(DEST, members=members, filter="data")
-    print(f"SDK ready: {len(lock)} packages; licenses retained under {DEST}")
+            archive.extractall(destination, members=members, filter="data")
+    print(f"SDK ready: {len(lock)} packages; licenses retained under {destination}")
 
 
 if __name__ == "__main__":

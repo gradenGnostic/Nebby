@@ -194,11 +194,31 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     build_filesystem_sdk(workspace,&native_title)?;
     build_renderer_sdk(workspace,&native_title)?;
     println!("STAGE Building native runtime");
-    let status=Command::new("cargo").args(["build","--release","-j2","--manifest-path"]).arg(manifest)
+    let target_dir=workspace.join("static-recomp-work/native-renderer/moon-target");
+    let mut command=Command::new("cargo");
+    command.args(["build","--release","-j2","--manifest-path"]).arg(manifest);
+    if cfg!(windows){
+        // An MSVC-host rustup installation must still produce the GNU ABI
+        // required by generated MinGW code and the --wrap mod overrides.
+        command.args(["--target","x86_64-pc-windows-gnu"]);
+        command.env("CC",std::env::var_os("CC").unwrap_or("gcc".into()));
+        command.env("CXX",std::env::var_os("CXX").unwrap_or("g++".into()));
+    }
+    let status=command
         .env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
         .env("NEBBY_MODERN_CAMERA_ROOT",crate::app_root().join("mods/modern-camera"))
-        .env("CARGO_TARGET_DIR",workspace.join("static-recomp-work/native-renderer/moon-target")).current_dir(workspace).status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
+        .env("CARGO_TARGET_DIR",&target_dir).current_dir(workspace).status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
     if !status.success(){return Err("Native build failed; view build log".into());}
+    if cfg!(windows){
+        let destination=workspace.join(nebby_core::executable_path(&native_title.executable));
+        let built=target_dir.join("x86_64-pc-windows-gnu/release")
+            .join(destination.file_name().ok_or("Native executable filename missing")?);
+        let parent=destination.parent().ok_or("Native executable directory missing")?;
+        std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
+        let pending=destination.with_extension("exe.pending");
+        std::fs::copy(&built,&pending).map_err(|e|format!("Cannot stage Windows runtime: {e}"))?;
+        std::fs::rename(pending,&destination).map_err(|e|format!("Cannot install Windows runtime: {e}"))?;
+    }
     println!("STAGE Finalizing");
     let mut artifacts=vec![input.to_owned(),tool.to_owned(),generated.join("code/librecomp.a")];
     if let Some(profile)=&native_title.native_profile{artifacts.push(workspace.join(profile));}
