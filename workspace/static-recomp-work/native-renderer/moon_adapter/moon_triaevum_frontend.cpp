@@ -27,9 +27,28 @@
 #include <unordered_set>
 #include <chrono>
 #include <array>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
+#include <fstream>
 
 namespace {
+std::filesystem::path RendererModulePath(const void* address){
+#ifdef _WIN32
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(address),&module))return {};
+    std::vector<wchar_t> name(32768);
+    const DWORD length=GetModuleFileNameW(module,name.data(),static_cast<DWORD>(name.size()));
+    if(!length||length>=name.size())return {};
+    return std::filesystem::path(std::wstring(name.data(),length));
+#else
+    Dl_info info{};
+    return dladdr(address,&info)&&info.dli_fname?std::filesystem::path(info.dli_fname):std::filesystem::path{};
+#endif
+}
 struct PerfSpan {
     using Clock=std::chrono::steady_clock;
     static inline const bool enabled=std::getenv("NEBBY_PROFILE_RUNTIME")!=nullptr;
@@ -103,6 +122,7 @@ struct MoonRuntime {
     std::unordered_set<uint64_t> dumpedPrograms;
     ImGuiContext* battleOverlayContext = nullptr;
     ImFont* battleFont=nullptr;
+    std::vector<char> battleFontBytes;
     MoonBattleRoot::CommandMap battleCommandMap;
     int battleSelected = -1;
     bool battleRootActive = false;
@@ -121,12 +141,23 @@ struct MoonRuntime {
             ImGui::GetIO().LogFilename = nullptr;
             // Bundle-owned font, found relative to this renderer library;
             // no developer home paths or game assets are required.
-            Dl_info location{};
-            if(dladdr(static_cast<const void*>(this),&location)&&location.dli_fname){
-                for(auto folder=std::filesystem::path(location.dli_fname).parent_path();!folder.empty();){
+            const auto library=RendererModulePath(this);
+            if(!library.empty()){
+                for(auto folder=library.parent_path();!folder.empty();){
                     const auto font=folder/"assets/fonts/DejaVuSans-Bold.ttf";
                     if(std::filesystem::is_regular_file(font)){
-                        battleFont=ImGui::GetIO().Fonts->AddFontFromFileTTF(font.c_str(),32.f);break;
+                        // std::ifstream(path) handles Windows Unicode names;
+                        // ImGui's narrow fopen path does not. Retain backing
+                        // until the renderer's ImGui context is destroyed.
+                        std::ifstream file(font,std::ios::binary|std::ios::ate);
+                        const auto size=file.tellg();
+                        if(size>0&&size<(16<<20)){
+                            battleFontBytes.resize(static_cast<size_t>(size));file.seekg(0);
+                            file.read(battleFontBytes.data(),static_cast<std::streamsize>(size));
+                            if(file){ImFontConfig config;config.FontDataOwnedByAtlas=false;
+                                battleFont=ImGui::GetIO().Fonts->AddFontFromMemoryTTF(battleFontBytes.data(),int(size),32.f,&config);}
+                        }
+                        break;
                     }
                     const auto parent=folder.parent_path();if(parent==folder)break;folder=parent;
                 }

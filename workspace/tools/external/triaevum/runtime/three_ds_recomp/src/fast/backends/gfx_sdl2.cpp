@@ -53,8 +53,8 @@
 #include "fast/backends/window_work_area.h"
 
 #ifdef _WIN32
-#include <WTypesbase.h>
-#include <Windows.h>
+#include <wtypesbase.h>
+#include <windows.h>
 #include <SDL_syswm.h>
 #endif
 

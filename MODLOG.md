@@ -1,5 +1,19 @@
 # Battle HUD engineering journal
 
+2026-10-19 Linux publication gate:
+- Linux release builds pass:Nebby UI,Moon native runtime,Alpha native runtime,
+  and production shared PICA renderer. No game-code regeneration.
+- Launcher tests22 core +25 desktop pass;runtime66 pass/4ignored.
+  Actual Linux production-renderer loading/export integration test also passes.
+- Alpha manual/automatic screen policy,camera ABI,and synthetic battle layout
+  tests pass. Synthetic battle checks are not in-game battle verification.
+- Renderer rebuilt with bundle-relative $ORIGIN/../../../../lib RUNPATH.
+- Source publication lint:3772 files,zero failures,five symbol-name warnings
+  in attributed TriAevum donor source. No dumps,keys,or generated game archives
+  added. Windows renderer remains incomplete and is not advertised as working.
+- GitHub update must preserve existing public history and exclude private
+  development ancestry. Nemo source publication decision remains outstanding.
+
 2026-10-19 Windows GNU-target gate:
 - Both real Moon and Alpha bootstrap/mod adapters pass Windows GNU cargo check
   using existing generated headers;no game archives regenerated or overwritten.
