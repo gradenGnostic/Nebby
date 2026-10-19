@@ -5,12 +5,12 @@ use std::{ffi::c_void,ptr::addr_of,path::Path};
 mod screen_policy;
 unsafe extern "C"{static recomp_abi:u32;static recomp_entry_count:u32;static recomp_entries:u8;static recomp_module_count:u32;static recomp_modules:u8;}
 fn console_identity(root:&Path)->std::io::Result<u64>{
-    use std::io::{Read,Write};
+    use std::io::Write;
     std::fs::create_dir_all(root)?;let path=root.join(".ctr-console-identity");
     let bytes=match std::fs::read(&path){
         Ok(bytes)=>bytes,
         Err(error)if error.kind()==std::io::ErrorKind::NotFound=>{
-            let mut random=[0;8];std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+            let mut random=[0;8];pokemon3ds_runtime::platform::entropy::random_bytes(&mut random)?;
             let bytes=(u64::from_le_bytes(random)&0xffff0003ffffffff).to_le_bytes();
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&path){
                 Ok(mut file)=>{file.write_all(&bytes)?;file.sync_all()?;bytes.to_vec()},

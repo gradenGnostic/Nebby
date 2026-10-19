@@ -46,3 +46,19 @@ impl PicaFrontend {
     pub fn restore_vram_state(&mut self)->bool{self.restore_state.is_some_and(|f|unsafe{f()})}
 }
 impl Drop for PicaFrontend{fn drop(&mut self){unsafe{dlclose(self.library);}}}
+
+#[cfg(test)]
+mod native_library_tests {
+    #[test]
+    #[ignore = "requires a built production renderer and its native DLL dependencies"]
+    fn production_renderer_exports_load() {
+        let path=std::env::var_os("NATIVE_RENDERER_TEST_LIB")
+            .expect("set NATIVE_RENDERER_TEST_LIB to the production renderer library");
+        let frontend=super::PicaFrontend::open(std::path::Path::new(&path))
+            .expect("load production renderer dependencies and PICA entry points");
+        assert_eq!(frontend.command_lists,0);
+        // Loading exports is not draw/render evidence; real game tests must
+        // separately exercise command submission and presentation.
+        drop(frontend);
+    }
+}

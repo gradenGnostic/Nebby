@@ -1,5 +1,21 @@
 # Battle HUD engineering journal
 
+2026-10-19 Windows tooling/runtime checkpoint:
+- Native Windows 3dsrecomp.exe analyzes the user's unchanged Moon CXI under
+  Wine:115 modules,76567 functions,93.3% decoded coverage.
+- SHA256-verified MSYS2 SDK now optionally includes Windows-native GCC,CMake,
+  Ninja and pkgconf;licenses retained. Native Windows GCC compiled the real
+  recomp ABI header and the Windows Rust ABI layout comparison passed.
+- Isolated COFF archive CMake target consumes existing generated sources while
+  leaving Linux objects and archives untouched;configured,not yet built.
+- Bootstrap console identity uses BCrypt entropy on Windows,OS entropy on Unix.
+- Windows child DLL discovery uses PATH;Linux retains LD_LIBRARY_PATH.
+  Windows desktop tests25 pass/3ignored under Wine;Linux25 pass/3ignored.
+- Production renderer export-loading test is explicitly ignored until supplied
+  a built renderer library;it is not rendering evidence.
+- Renderer cross-build remains in progress. No Windows game-frame success
+  claimed;physical Windows verification remains outstanding. No pushes.
+
 2026-10-18 performance checkpoint:
 - Profiled the same loaded Hala field save at 1000x720 / 1x / Single Screen,
   native input/renderer/audio unchanged. Only one Moon instance at a time.
