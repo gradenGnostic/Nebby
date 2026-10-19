@@ -24,6 +24,12 @@
   trying to reuse Linux compilers/generators/ELF objects in a shared checkout.
   Focused desktop tests:Linux29PASS/3ignored;Windows28PASS/3ignored/1filtered
   (Cargo graph test requires native Windows Cargo,not installed in Wine).
+- Installed checksum-verified official Windows GNU Rust1.99.1 components in
+  ignored data/ (Linux downloader preserves TLS verification;Wine rustup's
+  platform certificate verifier is unsupported). Real Windows Cargo now runs
+  nested dependency metadata. Full Windows desktop tests29PASS/3ignored with
+  no filtered Cargo graph test;Linux29PASS. Cross-tests accept an explicit
+  Windows source-root spelling via NEBBY_TEST_SOURCE_ROOT.
 - Evidence:data/windows-port/evidence/moon-windows-field.png and
   moon-windows-field-menu.png;private run log /tmp/nebby-windows-moon-existing2.log.
 - Alpha Windows archive build continues separately. No pushes.

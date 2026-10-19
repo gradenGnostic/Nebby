@@ -378,7 +378,10 @@ mod tests {
     }
     #[test]
     fn cargo_graph_includes_nested_native_runtime_and_abi(){
-        let root=std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        // Cross-built tests under Wine need the real Windows spelling of the
+        // checkout; natively built tests use Cargo's own source location.
+        let root=std::env::var_os("NEBBY_TEST_SOURCE_ROOT").map(std::path::PathBuf::from)
+            .unwrap_or_else(||std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
         let manifest=root.join("workspace/static-recomp-work/alpha-sapphire/native/Cargo.toml");
         let mut files=Vec::new();super::rust_dependency_sources(&manifest,&mut files).unwrap();
         for suffix in ["remove-zakuro/runtime/Cargo.toml","remove-zakuro/runtime/src/lib.rs","3dsrecomp/abi/src/lib.rs","alpha-sapphire/native/build.rs"]{
