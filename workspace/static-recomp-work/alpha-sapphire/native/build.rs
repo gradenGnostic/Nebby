@@ -19,6 +19,14 @@ fn main() {
     println!("cargo:rerun-if-changed={}",source.with_file_name("alpha_projection_policy.h").display());
     println!("cargo:rustc-link-arg={}",object.display());
     for symbol in ["f_00393740","f_001483A4","f_00315DD4","f_0030A700"]{println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
+    let source=source.with_file_name("alpha_battle_ui.c");
+    let object=object.with_file_name("alpha_battle_ui.o");
+    assert!(std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+        .args(["-O2","-fPIC","-Wall","-Wextra","-c"]).arg(&source).arg("-I").arg(&code).arg("-o").arg(&object).status().expect("compile Alpha battle UI").success());
+    println!("cargo:rerun-if-changed={}",source.display());
+    println!("cargo:rerun-if-changed={}",source.parent().unwrap().join("../../native-renderer/moon_adapter/battle_canvas.h").display());
+    println!("cargo:rustc-link-arg={}",object.display());
+    for symbol in ["f_0033B840","f_0014D060","f_0015EB30"]{println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
     println!("cargo:rerun-if-env-changed=NEBBY_MODERN_CAMERA_ROOT");
     if let Some(root)=std::env::var_os("NEBBY_MODERN_CAMERA_ROOT"){
         let root=std::path::PathBuf::from(root);

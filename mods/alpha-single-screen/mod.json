@@ -1,0 +1,12 @@
+{
+ "id":"alpha-single-screen",
+ "name":"Single Screen / Battle UI (Experimental)",
+ "description":"Experimental native battle-layout routing onto the main screen with original artwork and inverse touch mapping. Compile-checked only; battle appearance and coverage need testing. F10 opens the full touch panel; F9 restores dual screens.",
+ "titles":["000400000011C500"],
+ "revisions":["Rev 2"],
+ "platforms":["desktop"],
+ "required_features":["renderer","input"],
+ "conflicts":["detached-screens"],
+ "available":true,
+ "environment":{"NEBBY_MOD_SINGLE_SCREEN":"1","NEBBY_SINGLE_SCREEN_MANUAL":"1","NEBBY_ALPHA_BATTLE_UI":"1"}
+}

@@ -180,3 +180,24 @@ worked. No story advancement or save writes. Software Vulkan used because
 Alpha previously hung this host's Intel driver. Evidence:
 data/alpha-optimization/camera-relative.log and
 camera-relative-{walk,menu,recenter}.png. Existing AOT archive reused.
+
+## 2026-10-19 — Alpha single-screen native-layout experimental port
+
+User explicitly requested compilation checks only, no battle/game launch.
+Added Alpha-only button-layout ownership capture at33b840 and draw entry
+14d78c (inside14d060), projection copy15eb30/caller14d804. Exact native
+display argument is r1 at14d78c, NOT r2 at the outer14d060 entry.
+Registered battle-owned layouts redirect display1 to0; their checked320x240
+orthographic camera supplies a relocated draw-copy. Retail input/pane trees
+are untouched. Reuses the existing native pass/scanout and inverse-touch
+canvas using a separate page7, with no guessed Moon command IDs or cards.
+Unknown layouts stay on the original bottom target; F10 offers the full
+touch panel and F9 restores dual screens. Collision with detached mode is
+rejected. Nebby exposes the opt-in Alpha Single Screen / Battle UI mod.
+
+Release AOT relink, renderer build, synthetic ownership/projection/opt-out,
+inverse-touch and launcher tests are the gate. No runtime/visual claims:
+Alpha-specific background suppression, page coverage (moves/PP, party,
+prompts), actual target ordering and interaction still need user testing.
+This is an experimental first layout port, not a verified complete Moon UI
+replica. Original native artwork is retained rather than fabricated cards.

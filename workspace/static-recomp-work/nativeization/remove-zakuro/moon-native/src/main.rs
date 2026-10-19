@@ -49,6 +49,13 @@ fn main(){
     unsafe extern "C" {fn alpha_mod_host_frame(aspect:f32);fn alpha_mod_observer(observer:Option<unsafe extern "C" fn(f32)>);fn alpha_mod_field_module(base:u32,size:u32);}
     #[cfg(nebby_alpha_mods)]
     unsafe{alpha_mod_observer(window.scene_projection_observer());}
+    #[cfg(nebby_alpha_mods)]
+    unsafe extern "C" {
+        fn alpha_battle_observers(route:Option<unsafe extern "C" fn(u32)>,page:Option<unsafe extern "C" fn(u32)>,policy:Option<unsafe extern "C" fn()->u32>);
+        fn alpha_battle_module(base:u32,size:u32);
+    }
+    #[cfg(nebby_alpha_mods)]
+    unsafe{alpha_battle_observers(window.title_observer_u32(c"moon_native_battle_route"),window.title_observer_u32(c"moon_battle_page_observed"),window.title_query_u32(c"moon_native_battle_enabled"));}
     #[cfg(nebby_scene_projection)]
     unsafe extern "C" {
         fn moon_scene_projection_host_aspect(aspect:f32);
@@ -98,6 +105,9 @@ fn main(){
                 let module=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("DllField"));
                 let(base,size)=module.map_or((0,0),|m|(m.base,m.size));
                 unsafe{alpha_mod_field_module(base,size);alpha_mod_host_frame(window.scene_aspect());}
+                let battle=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("DllBattle")||m.name.eq_ignore_ascii_case("DllBattle.cro"));
+                let(base,size)=battle.map_or((0,0),|m|(m.base,m.size));
+                unsafe{alpha_battle_module(base,size);}
             }
             #[cfg(nebby_scene_projection)]
             unsafe{moon_scene_projection_host_aspect(window.scene_aspect());}

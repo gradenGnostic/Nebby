@@ -326,6 +326,20 @@ mod tests {
         }
     }
     #[test]
+    fn alpha_single_screen_routes_native_battle_layouts_without_moon_hooks(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/alpha-single-screen/mod.json")).unwrap();
+        let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        c.mods.insert(m.id.clone(),true);
+        let plan=launch_plan(&c,&t,&[m.clone()]).unwrap();
+        assert_eq!(plan.environment["NEBBY_ALPHA_BATTLE_UI"],"1");
+        assert_eq!(plan.environment["NEBBY_MOD_SINGLE_SCREEN"],"1");
+        assert!(!plan.environment.contains_key("NEBBY_BATTLE_HUD"));
+        c.mods.insert(m.id.clone(),false);
+        let plan=launch_plan(&c,&t,&[m]).unwrap();
+        assert!(plan.unset_environment.iter().any(|v|v=="NEBBY_ALPHA_BATTLE_UI"));
+    }
+    #[test]
     fn single_screen_enables_native_battle_art_and_clears_flags_when_disabled(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
         let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/single-screen/mod.json")).unwrap();

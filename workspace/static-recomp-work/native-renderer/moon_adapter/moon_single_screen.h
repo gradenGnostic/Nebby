@@ -129,7 +129,7 @@ inline HostInput Input(){const auto pressedCircle=PendingCircle.exchange(0),pres
      i.TouchX=(native>>8)&511;i.TouchY=(native>>17)&255;i.TouchDown=1;
     }return i;
    }
-   const auto canvas=NativeBattlePage==2?battle_moves_canvas():NativeBattlePage==1?battle_canvas():BattleCanvas{0,0,1,1};
+   const auto canvas=NativeBattlePage==2?battle_moves_canvas():(NativeBattlePage==1||NativeBattlePage==7)?battle_canvas():BattleCanvas{0,0,1,1};
    const SingleScreenElement element{1,{0,0,320,240},{canvas.x,canvas.y,canvas.width,canvas.height},0,true,true,false};
    const SingleScreenPage page{std::span<const SingleScreenElement>(&element,1)};
    auto hit=page.HitTest(MouseX-top.X,MouseY-top.Y,top.Width,top.Height);
