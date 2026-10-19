@@ -1,7 +1,7 @@
 {
   "id": "modern-camera",
   "name": "Modern Camera",
-  "description": "Mouse/right-stick orbit, follow camera and camera-relative movement. Alpha keeps retail FOV; collision remains Moon-only. Requires Build / Update Recomp.",
+  "description": "Mouse/right-stick orbit, follow and camera-relative movement. Moon uses scene collision with edge probes. Alpha has a local ground-height guard only (no wall queries), and keeps retail FOV. Requires Build / Update Recomp.",
   "titles": ["0004000000175E00", "000400000011C500"],
   "platforms": ["desktop"],
   "available": true,

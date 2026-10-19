@@ -497,10 +497,8 @@ impl eframe::App for Nebby {
                                         changed|=ui.checkbox(&mut settings.invert_x,"Invert X").changed();
                                         changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
                                         changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
-                                        ui.add_enabled_ui(!alpha,|ui|{
-                                            changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
-                                        });
-                                        if alpha{ui.label("Alpha: retail FOV; camera collision unavailable. Recenter restores the retail viewing direction.");}
+                                        changed|=ui.checkbox(&mut settings.collision,if alpha{"Ground clipping guard"}else{"Camera collision"}).changed();
+                                        if alpha{ui.label("Alpha: retail FOV. Ground guard uses the player's local height; walls and uneven terrain are not covered. Recenter restores the retail viewing direction.");}
                                         egui::ComboBox::from_id_salt("modern-camera-recenter").selected_text(format!("Recenter: {} / R3",settings.recenter_key)).show_ui(ui,|ui|{
                                             for key in ["R","T","F","Space","F7","F8"] {changed|=ui.selectable_value(&mut settings.recenter_key,key.into(),key).changed();}
                                         });

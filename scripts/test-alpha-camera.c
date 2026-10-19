@@ -85,5 +85,9 @@ int main(void){
     assert(alpha_camera_apply(&c)&&fabsf(config.yaw)<1e-6f);
     modern_camera_host_stick(0,0,0,4);assert(!modern_camera_capture_requested());
     x=0;y=1;alpha_camera_movement(pages,&x,&y);assert(x==0&&y==1);
+    fixture(&c);entry(&c);config.pitch=-1.2f;
+    setenv("NEBBY_MODERN_CAMERA_COLLISION","1",1);
+    assert(alpha_camera_apply(&c));assert(submitted_eye.y>=32);
+    unsetenv("NEBBY_MODERN_CAMERA_COLLISION");
     puts("Alpha camera ownership, orbit, ABI and input restoration: PASS");
 }

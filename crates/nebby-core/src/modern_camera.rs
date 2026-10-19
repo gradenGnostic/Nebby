@@ -21,7 +21,7 @@ impl Default for Settings {
 impl Settings {
     pub fn for_title(title:&str)->Self{
         let mut settings=Self::default();
-        if title=="000400000011C500"{settings.distance=180.;settings.collision=false;}
+        if title=="000400000011C500"{settings.distance=180.;}
         settings
     }
     pub fn validate(&self)->Result<(),String>{

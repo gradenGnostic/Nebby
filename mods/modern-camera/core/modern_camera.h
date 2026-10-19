@@ -21,6 +21,13 @@ typedef int (*McCollisionQuery)(void *user, McVec3 start, McVec3 end,
                                 float radius, float *hit_fraction);
 int mc_resolve_collision(McPose *pose, float radius, float clearance,
                           McCollisionQuery query, void *user);
+/* Five parallel thin rays protect the center and near-plane edges. This is
+ * a bounded conservative probe, not an exact swept-sphere implementation.
+ * Any unknown ray leaves the pose unchanged and returns -1. */
+int mc_resolve_collision_volume(McPose *pose,float radius,float clearance,
+                                McCollisionQuery thin_ray,void *user);
+/* Local reference-plane guard, not a terrain mesh or wall query. */
+int mc_limit_ground_pitch(McFollowConfig *config,McVec3 focus,float ground_y,float clearance);
 /* When the requested orbit collapses inside the character, search a bounded
  * set of neighboring azimuths. Every candidate uses the same world query.
  * Returns 2 for azimuth recovery; adopt the resolved yaw to avoid oscillation. */

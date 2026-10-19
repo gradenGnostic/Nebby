@@ -201,3 +201,37 @@ Alpha-specific background suppression, page coverage (moves/PP, party,
 prompts), actual target ordering and interaction still need user testing.
 This is an experimental first layout port, not a verified complete Moon UI
 replica. Original native artwork is retained rather than fabricated cards.
+
+## 2026-10-19 — Camera collision safety, Moon and Alpha
+
+Moon: bounded five-ray center/edge clearance against the actual native static
+collision scenes. Query boom starts40 units above retail foot-level focus,
+without changing the look-at target. Removed forced45/90/180-degree orbit
+escapes; contraction is immediate and existing follow smoothing controls
+recovery. Unknown geometry fails closed. If collision leaves less than100
+units of third-person clearance, keep the retail view and accept orbit input
+instead of placing the camera inside the player. These probes approximate
+volume coverage; they are not an exact swept sphere.
+
+Alpha: added an explicitly LIMITED local reference-height guard. Verified
+player model Y supplies the reference plane; pitch is limited before follow
+to maintain32 units of clearance, and the smoothed pose is clamped afterward.
+No fabricated geometry, no Moon addresses. Nebby calls this Ground clipping
+guard, not full wall collision. Actual wall/uneven-terrain queries remain
+unmapped and unsupported. Runtime truck test, mouseY+1000: pitch request-1.2
+is limited; guard reports referenceY2, eyeY97.5373 during smoothing, and the
+camera remains above the reference plane. No battles or save modifications.
+
+Research-only: CTRMap-F5 GfColl.java documents walkable-height triangle data,
+NOT an all-wall scene mesh. Sango camera-scroll rectangles likewise are not
+wall collision. No donor implementation copied or false wall support enabled.
+Links: github.com/hdent1232/CTRMap-F5 (formats/gfcollision/GfColl.java),
+github.com/David-Darras/sango-plugin (overworld/native/camera_scroll_area.h).
+Private DllField RTTI analysis found MapFileSimple vtable+107398 and methods
+1e8cc/1ed00; these are investigation findings, not collision hook addresses.
+
+Tests: core ground-limit/volume/unknown-query cases and Alpha ABI fixture
+pass;22 launcher tests pass. Both native release executables and Nebby UI
+build. Alpha save hashes unchanged. Evidence/logs/private research under
+data/modern-camera-collision/ and data/alpha-optimization/collision-probe.log.
+No pushes. Unrelated staged work preserved.

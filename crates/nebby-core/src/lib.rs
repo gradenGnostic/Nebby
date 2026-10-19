@@ -243,10 +243,9 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     if modern {
         let key=modern_camera::profile_key(&t.id,&c.profile);
         let settings=c.modern_camera.get(&key).cloned().unwrap_or_else(||modern_camera::Settings::for_title(&t.id));
-        if t.id=="000400000011C500"&&settings.collision{return Err("Alpha Sapphire camera collision is not yet supported; disable that option.".into());}
         env.extend(settings.environment()?);
         if t.id=="000400000011C500"{
-            for key in ["NEBBY_MODERN_CAMERA_FOV","NEBBY_MODERN_CAMERA_COLLISION"]{env.remove(key);}
+            env.remove("NEBBY_MODERN_CAMERA_FOV");
         }
         if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
             let mut bindings=default_keybinds();
@@ -384,7 +383,7 @@ mod tests {
         assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
     }
     #[test]
-    fn alpha_camera_uses_own_defaults_and_rejects_unported_options(){
+    fn alpha_camera_uses_own_defaults_and_ground_guard(){
         let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
         let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/modern-camera/mod.json")).unwrap();
         let mut config=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
@@ -392,6 +391,7 @@ mod tests {
         let plan=launch_plan(&config,&t,&[m.clone()]).unwrap();
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_DISTANCE"],"180");
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_RELATIVE"],"1");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_COLLISION"],"1");
         assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
         assert!(!plan.environment.contains_key("NEBBY_MODERN_CAMERA_FOV"));
         assert!(plan.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));
@@ -399,7 +399,7 @@ mod tests {
         assert!(launch_plan(&config,&wrong,&[m.clone()]).is_err());
         let mut settings=modern_camera::Settings::for_title(&t.id);settings.collision=true;
         config.modern_camera.insert(modern_camera::profile_key(&t.id,&config.profile),settings);
-        assert!(launch_plan(&config,&t,&[m]).unwrap_err().contains("not yet supported"));
+        assert_eq!(launch_plan(&config,&t,&[m]).unwrap().environment["NEBBY_MODERN_CAMERA_COLLISION"],"1");
     }
     #[test]
     fn persistence_roundtrip() {
