@@ -52,6 +52,7 @@ impl RelativeMouse {
 #[derive(Default,Clone,Copy)]
 pub struct HostInput{pub buttons:u32,pub circle_x:f32,pub circle_y:f32,pub touch_x:i32,pub touch_y:i32,pub touch_down:u32,pub pressed_buttons:u32,pub pressed_circle:u32}
 impl HostWindow {
+    pub fn focused(&self)->bool{self.mouse.as_ref().is_none_or(|mouse|!unsafe{(mouse.focus)()}.is_null())}
     pub fn install_error_presenter(&self,router:&mut crate::services::router::ServiceRouter)->Result<(),String>{
         unsafe{router.set_error_presenter(self.library,present_error)}
     }

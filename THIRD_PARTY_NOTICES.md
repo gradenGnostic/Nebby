@@ -29,6 +29,7 @@ Nebby's original launcher is MIT (LICENSE). This does not relicense games, chara
 | Vulkan Memory Allocator | MIT | Exported `vendor/vma/LICENSE.txt` and source notices |
 | Vulkan-Headers | Apache-2.0 / MIT by file | Exported `vendor/vulkan_headers/LICENSE.md`, `LICENSES/` and SPDX headers |
 | Rust dependencies | Per-package licenses | Audit locked metadata and preserve required notices per release |
+| gilrs / gilrs-core | MIT OR Apache-2.0 | Controller detection/binding capture; retain locked packages' license notices |
 
 Renderer donor sources and local patches are exported under the SDK's
 `workspace/static-recomp-work/native-renderer/vendor/`. `PROVENANCE.json`

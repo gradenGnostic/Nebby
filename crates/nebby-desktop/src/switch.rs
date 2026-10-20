@@ -8,7 +8,7 @@ pub mod graphics;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings> }
+pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings>, pub controllers:BTreeMap<String,nebby_core::controller::Settings> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
 pub struct MouseLookSettings { pub enabled:bool, pub sensitivity:f64, pub invert_y:bool }
@@ -42,7 +42,7 @@ impl Default for Settings {
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
         let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
-        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default()}
+        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default(),controllers:Default::default()}
     }
 }
 fn find_source(root:&Path)->Option<PathBuf>{
@@ -166,6 +166,15 @@ pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<
     let executable=runtime.canonicalize().map_err(|_|"Select a built Nemo executable in Switch settings or Build Recomp")?;
     let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
     settings.mouse_look.apply(&checked.title_id,&mut plan)?;
+    let controller=settings.controllers.get(&checked.title_id).cloned().unwrap_or_default();
+    controller.apply(&mut plan)?;
+    let defaults=nebby_core::controller::Settings::default();
+    if controller.bindings!=defaults.bindings||controller.deadzone!=defaults.deadzone{
+        let probe=Command::new(&plan.executable).arg("--controller-options").output().map_err(|e|format!("Cannot query controller support: {e}"))?;
+        if !probe.status.success()||!String::from_utf8_lossy(&probe.stdout).lines().any(|s|s=="NEBBY_CONTROLLER_OPTIONS=1"){
+            return Err("This Nemo runtime predates controller rebinding. Update/rebuild Nemo or reset controller defaults.".into());
+        }
+    }
     let graphics=settings.graphics.get(&checked.title_id).cloned().unwrap_or_default();
     graphics.apply(&mut plan)?;
     if graphics!=graphics::Settings::default(){
@@ -273,6 +282,25 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
         fs::write(root.join("exefs/sdk"),b"NSO0modified").unwrap();assert!(launch_plan(&game,&settings,&root).is_err());fs::remove_dir_all(root).unwrap();
     }
     #[test]fn settings_roundtrip(){let settings=Settings::default();let bytes=serde_json::to_vec(&settings).unwrap();let restored:Settings=serde_json::from_slice(&bytes).unwrap();assert_eq!(settings.extractor,restored.extractor);}
+    #[test]fn controller_profiles_are_isolated_and_old_runtime_rejects_custom_bindings(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};
+        let mut custom=nebby_core::controller::Settings::default();custom.bind("a","south");
+        settings.controllers.insert("other-game".into(),custom.clone());
+        assert!(launch_plan(&game,&settings,&root).unwrap().environment["NEBBY_CONTROLLER_BINDINGS"].contains("a=east"));
+        settings.controllers.insert(game.title_id.clone(),custom);
+        let restored:Settings=serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert!(launch_plan(&game,&restored,&root).unwrap_err().contains("predates controller rebinding"));
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]#[ignore="requires built Nemo in NEBBY_TEST_NEMO"]
+    fn controller_real_runtime_capability(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings{runtime:std::env::var("NEBBY_TEST_NEMO").unwrap(),..Settings::default()};
+        let mut custom=nebby_core::controller::Settings::default();custom.bind("a","south");settings.controllers.insert(game.title_id.clone(),custom);
+        assert!(launch_plan(&game,&settings,&root).unwrap().environment["NEBBY_CONTROLLER_BINDINGS"].contains("a=south"));
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn native_mouse_mod_launch_and_persistence(){
         let root=fixture();let game=inspect_directory(&root).unwrap();
         let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};

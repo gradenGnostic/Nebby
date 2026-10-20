@@ -3,6 +3,7 @@ use nebby_core::*;
 use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
 mod build_progress;
+mod controllers;
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
 fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool,art:Option<&egui::TextureHandle>)->bool{
@@ -85,6 +86,7 @@ fn switch_graphics_ui(ui:&mut egui::Ui,g:&mut nebby_desktop::switch::graphics::S
     changed
 }
 struct Nebby {
+    controllers:controllers::Controllers,
     desktop: Desktop,
     titles: Vec<Title>,
     mods: Vec<ModDescriptor>,
@@ -167,6 +169,7 @@ impl Nebby {
         }}}
         let switch_settings=std::fs::read(desktop.root.join("configs/switch.json")).ok().and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         Ok(Self {
+            controllers:controllers::Controllers::new(),
             desktop,
             titles,
             mods,
@@ -263,6 +266,7 @@ impl Nebby {
 }
 impl eframe::App for Nebby {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if !ui.input(|i|i.focused){self.controllers.cancel_capture();}
         if let Some(rx)=&self.switch_import {
             match rx.try_recv(){
                 Ok(result)=>{self.switch_import=None;match result{
@@ -368,6 +372,11 @@ impl eframe::App for Nebby {
                 }
                 ui.separator();ui.heading("Switch settings");
                 let mut changed=false;
+                ui.collapsing("Controller & button prompts",|ui|{
+                    let settings=self.switch_settings.controllers.entry(selected.title_id.clone()).or_default();
+                    let mut keys=default_keybinds();keys.extend(std::collections::BTreeMap::from([("x".into(),"C".into()),("y".into(),"V".into()),("zl".into(),"1".into()),("zr".into(),"3".into())]));
+                    changed|=self.controllers.ui(ui,&selected.title_id,settings,&keys,true,idle);
+                });
                 ui.collapsing("Graphics & display",|ui|{
                     let graphics=self.switch_settings.graphics.entry(selected.title_id.clone()).or_default();
                     changed|=switch_graphics_ui(ui,graphics);
@@ -572,6 +581,12 @@ impl eframe::App for Nebby {
                         });
                         if ui.button("Reset keyboard defaults").clicked(){*bindings=default_keybinds();self.dirty=true;}
                     });
+                });
+                egui::CollapsingHeader::new("Controller & button prompts").show(ui,|ui|{
+                    let id=self.config.title.clone();
+                    let settings=self.config.controllers.entry(id.clone()).or_default();
+                    let keys=self.config.keybinds.get(&id).cloned().unwrap_or_else(default_keybinds);
+                    self.dirty|=self.controllers.ui(ui,&id,settings,&keys,false,self.job.is_none());
                 });
                 egui::Frame::group(ui.style())
                     .corner_radius(12)
