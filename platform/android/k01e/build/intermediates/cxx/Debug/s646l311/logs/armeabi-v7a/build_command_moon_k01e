@@ -1,4 +1,0 @@
-/opt/android-sdk/cmake/3.30.5/bin/ninja \
-  -C \
-  /home/granddijay/Nebby/platform/android/k01e/.cxx/Debug/s646l311/armeabi-v7a \
-  moon_k01e

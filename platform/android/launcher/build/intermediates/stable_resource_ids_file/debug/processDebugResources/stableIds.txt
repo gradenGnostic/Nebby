@@ -1,8 +1,0 @@
-com.nebby.moon.debug:style/Theme.NebbyMoon = 0x7f050000
-com.nebby.moon.debug:string/app_name = 0x7f040000
-com.nebby.moon.debug:mipmap/ic_launcher = 0x7f030000
-com.nebby.moon.debug:drawable/moon_hero = 0x7f020002
-com.nebby.moon.debug:drawable/nebby_brand = 0x7f020003
-com.nebby.moon.debug:drawable/moon_cover = 0x7f020001
-com.nebby.moon.debug:drawable/ic_launcher_foreground = 0x7f020000
-com.nebby.moon.debug:color/nebby_background = 0x7f010000

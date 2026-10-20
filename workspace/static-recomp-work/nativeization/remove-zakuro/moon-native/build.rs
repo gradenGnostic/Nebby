@@ -107,4 +107,12 @@ fn main(){
         println!("cargo:rustc-cfg=nebby_presence");
     }
 
+
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows") {
+        // Explicit mod objects are emitted after Rust's default CRT libraries.
+        // Rescan the game/override archive and CRT after late object imports.
+        for arg in ["-Wl,--start-group","-lrecomp","-lmingwex","-lmsvcrt","-lkernel32","-Wl,--end-group"] {
+            println!("cargo:rustc-link-arg={arg}");
+        }
+    }
 }

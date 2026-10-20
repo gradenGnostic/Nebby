@@ -27,6 +27,7 @@ mod windows{
         fn GetProcAddress(handle:*mut c_void,name:*const c_char)->*mut c_void;
         fn FreeLibrary(handle:*mut c_void)->i32;
         fn GetModuleHandleW(name:*const u16)->*mut c_void;
+        fn GetModuleFileNameW(handle:*mut c_void,name:*mut u16,size:u32)->u32;
     }
     pub(crate) unsafe fn dlopen(path:*const c_char,_flags:i32)->*mut c_void{
         if path.is_null(){return std::ptr::null_mut();}
@@ -53,7 +54,12 @@ mod windows{
     }
     pub(crate) unsafe fn dlclose(handle:*mut c_void)->i32{
         if handle.is_null(){return -1;}
-        if unsafe{FreeLibrary(handle)}!=0{0}else{-1}
+        let trace=std::env::var_os("NEBBY_TRACE_DLL_LIFETIME").is_some();
+        let name=if trace{let mut buffer=vec![0u16;32768];let length=unsafe{GetModuleFileNameW(handle,buffer.as_mut_ptr(),buffer.len()as u32)};String::from_utf16_lossy(&buffer[..length as usize])}else{String::new()};
+        if trace{eprintln!("NATIVE_DLL_UNLOAD begin {name}");}
+        let result=if unsafe{FreeLibrary(handle)}!=0{0}else{-1};
+        if trace{eprintln!("NATIVE_DLL_UNLOAD end result={result} {name}");}
+        result
     }
 }
 #[cfg(windows)]

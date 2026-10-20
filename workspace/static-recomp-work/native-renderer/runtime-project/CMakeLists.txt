@@ -14,9 +14,14 @@ if((NOT DEFINED Vulkan_INCLUDE_DIR OR "${Vulkan_INCLUDE_DIR}" STREQUAL "" OR "${
   set(Vulkan_INCLUDE_DIR "${NEBBY_VENDOR}/vulkan_headers/include" CACHE PATH "Packaged Vulkan headers fallback")
 endif()
 find_package(Vulkan REQUIRED)
+
+if(EXISTS "${NEBBY_VENDOR}/stb/stb_image.h")
+  set(THREE_DS_RECOMP_STB_SOURCE_DIR "${NEBBY_VENDOR}/stb" CACHE PATH "Packaged pinned STB source" FORCE)
+endif()
 if(EXISTS "${NEBBY_VENDOR}/nri/CMakeLists.txt")
   set(THREE_DS_RECOMP_NRI_SOURCE_DIR "${NEBBY_VENDOR}/nri" CACHE PATH "Packaged patched NRI source" FORCE)
 endif()
+
 foreach(DEPENDENCY IN ITEMS prism imgui monocypher threadpool vma vulkan_headers)
   string(TOUPPER "${DEPENDENCY}" DEPENDENCY_UPPER)
   if(EXISTS "${NEBBY_VENDOR}/${DEPENDENCY}")
@@ -65,6 +70,33 @@ set_source_files_properties("${NATIVE}/oot3d_native_pica_submission.cpp" "${NATI
 target_link_options(moon_triaevum_frontend_native PRIVATE -Wl,--gc-sections -Wl,--no-undefined)
 target_link_libraries(moon_triaevum_frontend_native PRIVATE three_ds_recomp_runtime SDL2::SDL2 Vulkan::Vulkan)
 if(WIN32)
-  set_target_properties(moon_triaevum_frontend_native PROPERTIES PREFIX "" WINDOWS_EXPORT_ALL_SYMBOLS ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  set_property(SOURCE "${PICA}/oot3d_native_pica_transfer.cpp" APPEND PROPERTY COMPILE_DEFINITIONS TRIAEVUM_PICA_EXTERNAL_MEMORY_ONLY)
+  target_link_libraries(moon_triaevum_frontend_native PRIVATE dbghelp ksuser)
+  target_sources(moon_triaevum_frontend_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/moon_frontend.def")
+  target_link_options(moon_triaevum_frontend_native PRIVATE -Wl,--exclude-all-symbols)
+  set_target_properties(moon_triaevum_frontend_native PROPERTIES PREFIX "" WINDOWS_EXPORT_ALL_SYMBOLS OFF RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
   target_compile_definitions(moon_triaevum_frontend_native PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
+
+# Focused host lifecycle probe: no game content, window, or Vulkan device.
+add_executable(moon_renderer_lifecycle_tests EXCLUDE_FROM_ALL moon_renderer_lifecycle_tests.cpp)
+target_link_libraries(moon_renderer_lifecycle_tests PRIVATE three_ds_recomp_runtime)
+if(WIN32)
+  target_compile_definitions(moon_renderer_lifecycle_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(moon_renderer_lifecycle_tests PRIVATE dbghelp ksuser)
+  target_link_libraries(moon_renderer_lifecycle_tests PRIVATE "$<LINK_GROUP:RESCAN,SDL2::SDL2main,SDL2::SDL2>")
+endif()
+enable_testing()
+add_test(NAME moon_renderer_lifecycle COMMAND moon_renderer_lifecycle_tests)
+set_tests_properties(moon_renderer_lifecycle PROPERTIES TIMEOUT 15)
+
+add_executable(nri_destroy_lifetime_tests EXCLUDE_FROM_ALL nri_destroy_lifetime_tests.cpp)
+target_compile_definitions(nri_destroy_lifetime_tests PRIVATE
+  NRI_ENABLE_D3D11_SUPPORT=0 NRI_ENABLE_D3D12_SUPPORT=0 NRI_ENABLE_VK_SUPPORT=0)
+target_include_directories(nri_destroy_lifetime_tests PRIVATE
+  "${NEBBY_VENDOR}/nri/Include" "${NEBBY_VENDOR}/nri/Source/Shared"
+  "${NEBBY_VENDOR}/vulkan_headers/include")
+if(WIN32)
+  target_compile_definitions(nri_destroy_lifetime_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+add_test(NAME nri_destroy_lifetime COMMAND nri_destroy_lifetime_tests)

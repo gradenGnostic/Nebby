@@ -78,6 +78,8 @@ cargo run --release -p nebby-ui
 
 The bundled `workspace/` supplies the native SDK. Managed tools live in `tools/3dsrecomp/` and `runtimes/zakuro/`. `NEBBY_DATA_DIR` selects another data directory; `NEBBY_APP_ROOT` overrides the application resource root.
 
+For development checks, run `bash scripts/check-rust.sh`. This tests both the launcher workspace and the separate native 3DS runtime with all host features enabled. A root-only `cargo test --workspace` does not cover that nested runtime. These tests do not require game data or a GPU; hardware/game integration tests remain separate.
+
 ## Mods
 
 Nebby's mod system supports game/version/platform compatibility declarations. Pokémon Moon work includes modern camera controls and an unfinished single-screen layout.
@@ -155,6 +157,12 @@ Imports validate NPDM title identity and NSO metadata. Original dumps are left u
 Nemo source is included as the pinned `runtimes/nemo/source` submodule. After pulling, run `git submodule update --init --recursive`; for a fresh clone use `git clone --recurse-submodules`. Nebby detects it automatically. The Linux x86_64 `nemo-recomp` tool is included under `tools/nemo/`.
 
 Import your game, then choose Build / Update Switch Recomp. On a fresh checkout this prepares pinned open-source runtime dependencies and creates a separate per-title build from your own game data. CMake 3.31+, Ninja and the development packages listed in Nemo's README are required. Games, keys and precompiled retail game code are not included. An existing Nemo executable/source can still be selected in Switch settings. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
+
+## Nemo graphics settings
+
+For Switch titles, expand **Graphics & display** below Switch settings. Each game saves its own internal resolution (25–200%), texture detail, anisotropic filtering, anti-aliasing, upscaling filter, VSync and shader-cache settings. Restart the game to apply changes. Older Nemo builds are rejected when advanced overrides are selected rather than silently ignoring them.
+
+Texture detail selects existing mipmaps; it does not replace textures or reduce their allocations. Render distance remains controlled by the game and is not adjustable yet. Lower graphics settings do not resolve CPU recompilation bottlenecks.
 
 ## Project Goals
 

@@ -3,10 +3,12 @@ use nebby_core::{CommandPlan, library::ImportedGame};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
 use std::{collections::BTreeMap,fs::{self,File},io::{Read,Seek,SeekFrom,Write},path::{Path,PathBuf},process::{Command,Stdio}};
+#[path="switch_graphics.rs"]
+pub mod graphics;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings }
+pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
 pub struct MouseLookSettings { pub enabled:bool, pub sensitivity:f64, pub invert_y:bool }
@@ -40,7 +42,7 @@ impl Default for Settings {
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
         let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
-        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default()}
+        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default()}
     }
 }
 fn find_source(root:&Path)->Option<PathBuf>{
@@ -164,6 +166,14 @@ pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<
     let executable=runtime.canonicalize().map_err(|_|"Select a built Nemo executable in Switch settings or Build Recomp")?;
     let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into()),("SUYU_RECOMP_STRICT".into(),"0".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
     settings.mouse_look.apply(&checked.title_id,&mut plan)?;
+    let graphics=settings.graphics.get(&checked.title_id).cloned().unwrap_or_default();
+    graphics.apply(&mut plan)?;
+    if graphics!=graphics::Settings::default(){
+        let probe=Command::new(&plan.executable).arg("--graphics-options").output().map_err(|e|format!("Cannot query Nemo graphics support: {e}"))?;
+        if !probe.status.success() || !String::from_utf8_lossy(&probe.stdout).lines().any(|s|s=="NEMO_GRAPHICS_OPTIONS=1"){
+            return Err("This Nemo build lacks advanced graphics controls. Update/rebuild Nemo, or reset Graphics to defaults.".into());
+        }
+    }
     Ok(plan)
 }
 /// Dedicated per-title builds: never replace Nemo's known-good executable.
@@ -211,6 +221,18 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
     }
     #[test]fn rejects_path_traversal(){for name in ["../main","/main","a\\b",".","..","C:main"]{assert!(!safe_name(name));}assert!(safe_name("main.npdm"));}
     #[test]fn missing_content_rejected(){assert!(inspect_directory(Path::new("/missing/switch-title")).is_err());}
+    #[test]
+    #[ignore="requires a built Nemo executable in NEBBY_TEST_NEMO"]
+    fn graphics_real_runtime_capabilities(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings::default();settings.runtime=std::env::var("NEBBY_TEST_NEMO").unwrap();
+        settings.graphics.insert(game.title_id.clone(),graphics::Settings{render_percent:75,texture_detail:1,anisotropy:4,antialiasing:"fxaa".into(),..Default::default()});
+        let plan=launch_plan(&game,&settings,&root).unwrap();
+        assert_eq!(plan.environment["NEMO_RENDER_PERCENT"],"75");
+        assert_eq!(plan.environment["NEMO_TEXTURE_MIP_BIAS"],"1");
+        assert_eq!(plan.environment["NEMO_ANTIALIASING"],"fxaa");
+        fs::remove_dir_all(root).unwrap();
+    }
     fn fixture()->PathBuf{
         let path=std::env::temp_dir().join(format!("nebby-switch-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir_all(path.join("exefs")).unwrap();fs::create_dir(path.join("romfs")).unwrap();

@@ -1,5 +1,6 @@
 #pragma once
 #include "moon_single_screen.h"
+#include "moon_host_text.h"
 #include "fast/oot3d/pica_surface_coordinates.h"
 #include <chrono>
 
@@ -35,8 +36,7 @@ public:
         // match ("no matching driver"), and this renderer never touches GL.
         const char* driver=SDL_GetCurrentVideoDriver();
         if(!driver||std::strcmp(driver,"wayland")!=0)SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
-        const char* title=std::getenv("POKEMON3DS_WINDOW_TITLE");
-        const std::string touchTitle=std::string(title&&*title?title:"Pokémon Moon")+" — Touch Screen";
+        const std::string touchTitle=MoonHost::WindowTitle()+" — Touch Screen";
         window=SDL_CreateWindow(touchTitle.c_str(),SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,640,480,SDL_WINDOW_RESIZABLE);
         if(!window){std::fprintf(stderr,"MOON_DETACHED_DISABLED reason=window %s\n",SDL_GetError());return;}
         renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);

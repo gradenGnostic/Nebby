@@ -12,7 +12,9 @@
 #include "moon_battle_command_cards.h"
 #include "moon_battle_adapter.h"
 #include "moon_detached_screens.h"
+#include "moon_host_text.h"
 #include "ship/Context.h"
+#include "oot3d/renderer/azahar_texture_pack.h"
 
 #include <cstdint>
 #include <cstring>
@@ -245,10 +247,9 @@ struct MoonRuntime {
             const auto result=settingsRuntime.Apply(settings,false);
             if(!result.Accepted())throw std::runtime_error("Native window resolution rejected");
         }
-        const char* windowTitle=std::getenv("POKEMON3DS_WINDOW_TITLE");
-        if(!windowTitle||!*windowTitle)windowTitle="Pokémon Moon";
-        nativeWindow->Init(windowTitle, "Vulkan", false,width,height,50,50);
-        SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),windowTitle);
+        const auto windowTitle=MoonHost::WindowTitle();
+        nativeWindow->Init(windowTitle.c_str(), "Vulkan", false,width,height,50,50);
+        SDL_SetWindowTitle(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()),windowTitle.c_str());
         MoonSingleScreen::Attach(static_cast<SDL_Window*>(nativeWindow->GetNativeWindow()));
         detachedScreens.Open();
         nativeBackend = std::make_unique<Fast::GfxRenderingAPIVulkan>(nativeWindow.get());
@@ -353,6 +354,9 @@ extern "C" uint32_t pokemon3ds_host_shutdown() noexcept {
         std::lock_guard guard(mutex);
         runtime.detachedScreens.Close();
         runtime.nativeBackend.reset();
+        // The shared texture-pack singleton starts a worker even in canonical
+        // mode. Join before FreeLibrary: worker exit itself needs loader lock.
+        Oot3d::Renderer::AzaharTexturePackRuntime::Instance().Shutdown();
         if (runtime.nativeWindow) {
             SDL_DelEventWatch(MoonSingleScreen::Event, nullptr);
             SDL_DestroyWindow(static_cast<SDL_Window*>(runtime.nativeWindow->GetNativeWindow()));

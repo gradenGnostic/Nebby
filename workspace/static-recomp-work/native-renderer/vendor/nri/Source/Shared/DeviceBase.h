@@ -129,9 +129,10 @@ protected:
 template <typename T>
 inline void Destroy(T* object) {
     if (object) {
+        // GetDevice accesses the object's state: capture callbacks while its
+        // lifetime is still active, not after the explicit destructor call.
+        const auto allocationCallbacks = ((DeviceBase&)(object->GetDevice())).GetAllocationCallbacks();
         object->~T();
-
-        const auto& allocationCallbacks = ((DeviceBase&)(object->GetDevice())).GetAllocationCallbacks();
         allocationCallbacks.Free(allocationCallbacks.userArg, object);
     }
 }

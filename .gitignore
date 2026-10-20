@@ -56,3 +56,10 @@ platform/android/runtime-jni/target/
 # Upstream reference clones (never committed)
 /references/
 platform/android/_deps/
+
+# Local Android and multiplayer build caches
+/platform/android/**/target/
+/platform/android/**/build/
+/workspace/static-recomp-work/native-renderer/as-target/
+/workspace/static-recomp-work/native-renderer/moon-presence-target/
+/workspace/static-recomp-work/nativeization/stage0-baseline/

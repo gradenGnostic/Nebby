@@ -1,2 +1,0 @@
-ninja: Entering directory `/home/granddijay/Nebby/platform/android/k01e/.cxx/Debug/s646l311/armeabi-v7a'
-ninja: no work to do.
