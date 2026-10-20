@@ -1,0 +1,59 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.nebby.moon.k01e"
+4    android:versionCode="1"
+5    android:versionName="0.1.0-k01e" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="21"
+9        android:targetSdkVersion="28" />
+10
+11    <uses-feature
+11-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:3:5-78
+12        android:glEsVersion="0x00030000"
+12-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:3:19-51
+13        android:required="true" />
+13-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:3:52-75
+14    <uses-feature
+14-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:4:5-90
+15        android:name="android.hardware.touchscreen"
+15-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:4:19-62
+16        android:required="false" />
+16-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:4:63-87
+17
+18    <application
+18-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:6:5-21:19
+19        android:allowBackup="false"
+19-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:8:9-36
+20        android:debuggable="true"
+21        android:extractNativeLibs="true"
+22        android:hardwareAccelerated="true"
+22-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:10:9-43
+23        android:label="Nebby K01E GLES"
+23-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:7:9-40
+24        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" >
+24-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:9:9-77
+25        <activity
+25-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:11:9-20:20
+26            android:name="com.nebby.moon.k01e.K01eActivity"
+26-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:12:13-41
+27            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+27-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:15:13-95
+28            android:exported="true"
+28-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:13:13-36
+29            android:screenOrientation="landscape" >
+29-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:14:13-50
+30            <intent-filter>
+30-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:16:13-19:29
+31                <action android:name="android.intent.action.MAIN" />
+31-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:17:17-69
+31-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:17:25-66
+32
+33                <category android:name="android.intent.category.LAUNCHER" />
+33-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:18:17-77
+33-->/home/granddijay/Nebby/platform/android/k01e/src/main/AndroidManifest.xml:18:27-74
+34            </intent-filter>
+35        </activity>
+36    </application>
+37
+38</manifest>

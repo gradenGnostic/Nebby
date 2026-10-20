@@ -101,15 +101,34 @@ impl HostWindow {
 impl Drop for HostWindow {
     fn drop(&mut self){if let Err(error)=self.shutdown(){log::error!("{error}");}unsafe{dlclose(self.library);}}
 }
-unsafe extern "C" fn present_error(library:*mut c_void,kind:u32,code:i32,text:*const u16,length:usize)->bool {
+/// SDL would present an error applet with SDL_ShowSimpleMessageBox, but the
+/// renderer's copy of SDL cannot do it here: to choose a dialog backend it
+/// probes `zenity --version`, reads the first line with fgets and passes that
+/// straight to strtol, so a helper that prints nothing - because it dies on the
+/// bundle's older OpenSSL, or is not installed at all - sends NULL into strtol
+/// and takes the whole game down instead of showing the message. Present the
+/// applet ourselves; an in-game error should stay an in-game error.
+unsafe extern "C" fn present_error(_library:*mut c_void,kind:u32,code:i32,text:*const u16,length:usize)->bool {
     if kind>1 || length>1900 || (length!=0&&text.is_null()){return false;}
-    let show=unsafe{dlsym(library,c"SDL_ShowSimpleMessageBox".as_ptr())};
-    if show.is_null(){return false;}
-    let show:unsafe extern "C" fn(u32,*const c_char,*const c_char,*mut c_void)->i32=unsafe{std::mem::transmute(show)};
     let message=if length==0{String::new()}else{String::from_utf16_lossy(unsafe{std::slice::from_raw_parts(text,length)})};
     log::warn!("NATIVE_ERROR_APPLET type={kind} code={:08x} message={message:?}",code as u32);
-    let Ok(message)=CString::new(format!("{message}\n\nError code: 0x{:08X}",code as u32))else{return false;};
-    unsafe{show(0x10,c"Nintendo 3DS message".as_ptr(),message.as_ptr(),std::ptr::null_mut())==0}
+    present_error_applet(&message,code as u32);
+    true
+}
+/// Show the applet with whichever host dialog helper exists, returning once it
+/// has been dismissed: the guest is waiting on the applet before it continues.
+fn present_error_applet(message:&str,code:u32)->bool {
+    let text=format!("{message}\n\nError code: 0x{code:08X}");
+    let mut candidates=vec!["zenity".to_owned(),"kdialog".to_owned()];
+    if let Ok(name)=std::env::var("NEBBY_ERROR_DIALOG") {if !name.is_empty(){candidates.insert(0,name);}}
+    let library_path=helper_library_path();
+    candidates.into_iter().any(|name| {
+        let mut command=std::process::Command::new(&name);
+        if name.ends_with("kdialog"){command.args(["--title","Nintendo 3DS message","--error",&text]);}
+        else{command.args(["--error","--title","Nintendo 3DS message","--text",&text]);}
+        command.env("LD_LIBRARY_PATH",library_path.as_os_str());
+        command.status().is_ok()
+    })
 }
 // Remote desktops can deliver down+up between guest samples. Retain a brief
 // held level as well as the edge; some retail menus only sample held state.
@@ -120,8 +139,33 @@ fn remote_tap_buttons(mut held:u32,pressed:u32,ages:&mut [u8;12])->u32 {
     }
     held
 }
+/// A directory that shadows the host's OpenSSL or C++ runtime. Such libraries
+/// cannot be handed to host helpers: the bundled OpenSSL predates libssl.so.3,
+/// so anything compiled against the system one aborts on start.
+fn bundled_runtime_libraries(path:&Path)->bool {
+    ["libcrypto.so.3","libssl.so.3","libstdc++.so.6"].iter().any(|name|path.join(name).is_file())
+}
+/// SDL presents an error applet by spawning zenity when the active video driver
+/// has no native dialog, and host dialogs must not inherit this process's
+/// library path: the bundle ships OpenSSL and a C++ runtime older than the
+/// host's, so a helper that aborts while loading looks exactly like a failure
+/// to present the applet.
+fn helper_library_path()->std::ffi::OsString {
+    let Some(existing)=std::env::var_os("LD_LIBRARY_PATH") else {return Default::default();};
+    let kept:Vec<_>=std::env::split_paths(&existing).filter(|path|!bundled_runtime_libraries(path)).collect();
+    std::env::join_paths(kept).unwrap_or_default()
+}
 #[cfg(test)]mod tests {
     use super::*;
     #[test]fn missing_window_library(){assert!(HostWindow::open(Path::new("/missing/native-window.so")).is_err());}
     #[test]fn remote_tap_is_bounded(){let mut ages=[0;12];assert_eq!(remote_tap_buttons(0,1,&mut ages),1);assert_eq!(remote_tap_buttons(0,0,&mut ages),1);assert_eq!(remote_tap_buttons(0,0,&mut ages),1);assert_eq!(remote_tap_buttons(0,0,&mut ages),0);}
+    #[test]fn shadowing_directories_are_recognised(){
+        let root=std::env::temp_dir().join(format!("nebby-window-{}",std::process::id()));
+        let shadow=root.join("shadow");let clean=root.join("clean");
+        std::fs::create_dir_all(&shadow).unwrap();std::fs::create_dir_all(&clean).unwrap();
+        std::fs::write(shadow.join("libssl.so.3"),b"").unwrap();
+        assert!(bundled_runtime_libraries(&shadow));
+        assert!(!bundled_runtime_libraries(&clean));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

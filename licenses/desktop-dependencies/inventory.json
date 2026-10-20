@@ -448,34 +448,6 @@
     ]
   },
   {
-    "library": "libasound.so.2",
-    "sha256": "c0963b07c8b2bd757a48dd006e455f0a761ad9abac2bff5c8ca90210e743acc8",
-    "build_id": "a913d173634b402eb4a5ba4fa71f4d4bc6ff24da",
-    "notice_packages": [
-      "libasound2t64"
-    ],
-    "installed_source_metadata": [
-      {
-        "binary_package": "libasound2t64:amd64",
-        "binary_version": "1.2.11-1ubuntu0.3",
-        "source_package": "alsa-lib",
-        "source_version": "1.2.11-1ubuntu0.3",
-        "installed_build_id": "a913d173634b402eb4a5ba4fa71f4d4bc6ff24da",
-        "staged_build_id_matches": true,
-        "corresponding_source_supplied": false
-      },
-      {
-        "binary_package": "libasound2t64:amd64",
-        "binary_version": "1.2.11-1ubuntu0.3",
-        "source_package": "alsa-lib",
-        "source_version": "1.2.11-1ubuntu0.3",
-        "installed_build_id": "a913d173634b402eb4a5ba4fa71f4d4bc6ff24da",
-        "staged_build_id_matches": true,
-        "corresponding_source_supplied": false
-      }
-    ]
-  },
-  {
     "library": "libasyncns.so.0",
     "sha256": "384c9b9a43ab3c469961c8a2a5f245d8a9f2c1f40efe56aa0614e2fb62b31d4a",
     "build_id": "495ae009a421b8d3fbb23cc96ef5dae4f5184749",

@@ -5,8 +5,7 @@
 //! Differences from desktop, all deliberate:
 //! - Arguments arrive via SDL_main argv (Java passes libDir/storage paths),
 //!   not process argv/env.
-//! - No `nebby_modern_camera` cfg block: the camera probes are linked but
-//!   inert without host calls; touch/mouse camera comes later.
+//! - Shared PC camera/screen policy; Android gestures feed the same host hooks.
 //! - Scene-projection observer calls are unconditional: the C symbols are
 //!   linked into the same library on Android.
 //! - Logging goes to a file (no stderr on Android) plus logcat-adjacent
@@ -47,11 +46,35 @@ unsafe extern "C" {
     static recomp_modules: u8;
     fn moon_scene_projection_host_aspect(aspect: f32);
     fn moon_scene_projection_observer(observer: Option<unsafe extern "C" fn(f32)>);
+    fn moon_battle_module(base:u32,size:u32);
+    fn moon_battle_observer(observer:Option<unsafe extern "C" fn(u32)>);
+    fn moon_battle_policy_query(query:Option<unsafe extern "C" fn()->u32>);
+    fn moon_battle_page_observer(observer:Option<unsafe extern "C" fn(u32)>);
+    fn moon_battle_touch_observer(observer:Option<unsafe extern "C" fn(u32)>);
+    fn modern_camera_enabled()->u32;
+    fn modern_camera_host_stick(x:f32,y:f32,recenter:u32,seconds:f64);
+    fn modern_camera_host_mouse(x:f32,y:f32,captured:u32);
+    fn modern_camera_capture_requested()->u32;
 }
-// NOTE: audio/NDK-context init is deferred until JNI_OnLoad wiring lands.
-// A previous revision hand-walked the JNI function table with a wrong slot
-// (87 is CallNonvirtualFloatMethodA, not GetJavaVM) and ART aborted the
-// process. Never hardcode JNI slots; compute with offsetof if ever needed.
+// The C++ boundary obtains JavaVM/activity with the NDK's typed JNI API.
+unsafe extern "C" {
+    fn moon_android_audio_context(vm:*mut *mut c_void, activity:*mut *mut c_void)->bool;
+    fn moon_android_release_audio_context();
+}
+struct AudioContext;
+impl AudioContext {
+    fn open()->Result<Self,String> {
+        let(mut vm,mut activity)=(std::ptr::null_mut(),std::ptr::null_mut());
+        if !unsafe{moon_android_audio_context(&mut vm,&mut activity)} {
+            return Err("SDL JavaVM/activity unavailable".into());
+        }
+        unsafe{ndk_context::initialize_android_context(vm,activity);}
+        Ok(Self)
+    }
+}
+impl Drop for AudioContext {
+    fn drop(&mut self) {unsafe{ndk_context::release_android_context();moon_android_release_audio_context();}}
+}
 
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -168,11 +191,25 @@ fn flag_value(args: &[String], flag: &str) -> Result<String, String> {
 }
 
 fn boot(argv: &[String]) -> Result<(), String> {
-    // Audio init is deferred on Android: cpal's AAudio backend needs the NDK
-    // android context, which requires a JavaVM + activity reference we don't
-    // safely have on this path yet. The desktop build already runs silent
-    // when the host device is missing; do the same here until JNI_OnLoad
-    // wiring lands.
+    let single=flag_value(argv,"--single-screen").as_deref()==Ok("1");
+    let camera=flag_value(argv,"--modern-camera").as_deref()==Ok("1");
+    crate::mod_input::LAYOUT.store(0,std::sync::atomic::Ordering::Release);
+    crate::mod_input::CAMERA_ACTIVE.store(false,std::sync::atomic::Ordering::Release);
+    crate::mod_input::reset();crate::overlay::clear();
+    unsafe {
+        for (key,enabled) in [("NEBBY_MOD_SINGLE_SCREEN",single),("NEBBY_BATTLE_HUD",single),
+            ("NEBBY_MODERN_CAMERA_FOLLOW_PROBE",camera),("NEBBY_MODERN_CAMERA_COLLISION",true),
+            ("NEBBY_MODERN_CAMERA_RELATIVE",true)] { std::env::set_var(key,if enabled {"1"}else{"0"}); }
+        std::env::set_var("NEBBY_MODERN_CAMERA_TRACE","0");
+        for (flag,key,default) in [("--camera-invert-x","NEBBY_MODERN_CAMERA_INVERT_X","0"),
+            ("--camera-invert-y","NEBBY_MODERN_CAMERA_INVERT_Y","1")] {
+            std::env::set_var(key,if flag_value(argv,flag).unwrap_or(default.into())=="1" {"1"}else{"0"});
+        }
+        let sensitivity=flag_value(argv,"--camera-sensitivity").ok().and_then(|v|v.parse::<f32>().ok())
+            .filter(|v|v.is_finite()&&(0.25..=3.).contains(v)).unwrap_or(1.);
+        std::env::set_var("NEBBY_MODERN_CAMERA_MOUSE",sensitivity.to_string());
+    }
+    log_line(&format!("MOON_ANDROID_MODS modern_camera={camera} single_screen={single}"));
     let cxi = PathBuf::from(flag_value(argv, "--cxi")?);
     let profile = PathBuf::from(flag_value(argv, "--profile")?);
     let backend = PathBuf::from(flag_value(argv, "--gsp")?);
@@ -287,9 +324,24 @@ fn boot(argv: &[String]) -> Result<(), String> {
     let window = pokemon3ds_runtime::platform::HostWindow::open(&frontend)
         .map_err(|e| e.to_string())?;
     unsafe { moon_scene_projection_observer(window.scene_projection_observer()) };
-    // Audio deferred on Android (see boot() header note): run silent.
-    log_line("native host audio deferred on android, continuing silent");
-    let audio: Option<pokemon3ds_runtime::platform::audio::Audio> = None;
+    unsafe {
+        moon_battle_observer(window.title_observer_u32(c"moon_native_battle_route"));
+        moon_battle_policy_query(window.title_query_u32(c"moon_native_battle_enabled"));
+        moon_battle_page_observer(window.title_observer_u32(c"moon_battle_page_observed"));
+        moon_battle_touch_observer(window.title_observer_u32(c"moon_battle_touch_observed"));
+    }
+    let screen_context=window.title_observer_u32(c"moon_single_screen_context");
+    let set_layout=window.title_observer_u32(c"moon_android_layout").ok_or("Android layout bridge missing")?;
+    let touch_symbol=unsafe{dlsym(FRONTEND_HANDLE.lock().unwrap_or_else(|e|e.into_inner()).0,c"moon_android_touch".as_ptr())};
+    if touch_symbol.is_null(){return Err("Android touch bridge missing".into());}
+    let touch_input:unsafe extern "C" fn(f32,f32,u32)=unsafe{std::mem::transmute(touch_symbol)};
+    // Keep context alive until after the stream is dropped (reverse local order).
+    let audio_context=AudioContext::open().map_err(|error|log_line(&format!("MOON_ANDROID_AUDIO_CONTEXT_FAILED {error}"))).ok();
+    let audio=if audio_context.is_some() {
+        pokemon3ds_runtime::platform::audio::Audio::open(32728.498)
+            .map(|stream|{log_line("MOON_ANDROID_AUDIO backend=AAudio enabled=true");stream})
+            .map_err(|error|log_line(&format!("MOON_ANDROID_AUDIO_FAILED {error}"))).ok()
+    }else{None};
     let started = std::time::Instant::now();
     let mut gamepads = std::panic::catch_unwind(
         pokemon3ds_runtime::platform::gamepad::Gamepads::new,
@@ -308,11 +360,42 @@ fn boot(argv: &[String]) -> Result<(), String> {
     loop {
         let tick = process.cpu.cycles;
         if tick >= timing.frame {
+            let battle=process.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("battle.cro")||m.name.eq_ignore_ascii_case("battle"));
+            let(base,size)=battle.map_or((0,0),|m|(m.base,m.size));
+            unsafe{moon_battle_module(base,size);}
+            if let Some(publish)=screen_context {unsafe{publish(crate::screen_policy::context(&process));}}
+            let mods=crate::mod_input::sample();
+            unsafe {
+                set_layout(crate::mod_input::LAYOUT.load(std::sync::atomic::Ordering::Acquire));
+                touch_input(mods.touch_x,mods.touch_y,u32::from(mods.touch_down));
+            }
             let p = &mut *process;
             let services = p.services.as_mut().unwrap();
             let mut input = window.input();
             if let Some(pads) = gamepads.as_mut() {
                 pads.sample(&mut input);
+            }
+            if unsafe{modern_camera_enabled()!=0} {
+                let(x,y,recenter)=gamepads.as_mut().map_or((0.,0.,false),|pads|pads.camera_input());
+                unsafe {
+                    modern_camera_host_stick(x,y,u32::from(recenter||mods.recenter),tick as f64/pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ as f64);
+                    let active=modern_camera_capture_requested()!=0;
+                    if crate::mod_input::CAMERA_ACTIVE.swap(active,std::sync::atomic::Ordering::AcqRel)!=active {
+                        log_line(&format!("MOON_ANDROID_CAMERA active={active}"));
+                    }
+                    if mods.dx!=0. || mods.dy!=0. || mods.recenter {
+                        log_line(&format!("MOON_ANDROID_CAMERA_INPUT dx={} dy={} recenter={} active={active}",mods.dx,mods.dy,mods.recenter));
+                    }
+                    modern_camera_host_mouse(mods.dx,mods.dy,u32::from(active));
+                }
+            }
+            let overlay = crate::overlay::sample();
+            if overlay.pressed_buttons!=0 {log_line(&format!("MOON_ANDROID_BUTTONS pressed={:03x}",overlay.pressed_buttons));}
+            input.buttons |= overlay.held;
+            input.pressed_buttons |= overlay.pressed_buttons;
+            if overlay.circle_x != 0. || overlay.circle_y != 0. {
+                input.circle_x = overlay.circle_x;
+                input.circle_y = overlay.circle_y;
             }
             unsafe { moon_scene_projection_host_aspect(window.scene_aspect()) };
             pokemon3ds_runtime::platform::input::update(
@@ -441,7 +524,14 @@ fn boot(argv: &[String]) -> Result<(), String> {
             .max(1);
         match process.execute_slice(budget) {
             Stop::Svc(0x32) => {
-                process.send_sync_request().unwrap();
+                if let Err(error) = process.send_sync_request() {
+                    log_line(&format!(
+                        "MOON_ANDROID_IPC_FAILED: {error}; gpu_error={:?}; bridge_error={:?}",
+                        process.gpu.as_ref().and_then(|gpu| gpu.last_error.as_ref()),
+                        frontend_string("moon_triaevum_bridge_error"),
+                    ));
+                    return Err(error.to_string());
+                }
             }
             Stop::Svc(number) => {
                 let tick = process.cpu.cycles;

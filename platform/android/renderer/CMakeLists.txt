@@ -31,6 +31,8 @@ set(PICA "${DONOR}/tools/oot3d/native_pica_frontend")
 set(NATIVE "${DONOR}/tools/oot3d/native_game_runtime")
 set(CTR "${DONOR}/tools/oot3d/source_native_runtime")
 add_library(moon_triaevum_frontend SHARED
+  "${CMAKE_CURRENT_SOURCE_DIR}/android_mod_bridge.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/vulkan_android_compat.cpp"
   "${MOON_ADAPTER}/moon_triaevum_frontend.cpp"
   "${MOON_ADAPTER}/moon_pica_draw_submission.cpp"
   "${PICA}/oot3d_native_pica_draw_state.cpp"
@@ -46,10 +48,13 @@ add_library(moon_triaevum_frontend SHARED
   "${NATIVE}/oot3d_native_pica_vulkan_plan.cpp"
   "${DONOR}/tools/oot3d/third_party/azahar_pica/video_core/shader/generator/glsl_shader_decompiler.cpp")
 target_include_directories(moon_triaevum_frontend PRIVATE
+  "${MOON_ADAPTER}"
   "${PICA}" "${NATIVE}" "${CTR}" "${DONOR}/runtime/three_ds_recomp/include"
   "${DONOR}/tools/oot3d/native_a32_runtime/upstream"
   "${DONOR}/tools/oot3d/third_party/azahar_pica")
 target_compile_options(moon_triaevum_frontend PRIVATE -ffunction-sections -fdata-sections)
 set_source_files_properties("${NATIVE}/oot3d_native_pica_submission.cpp" "${NATIVE}/oot3d_native_pica_vulkan_plan.cpp" "${PICA}/oot3d_native_pica_transfer.cpp" PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden")
 target_link_options(moon_triaevum_frontend PRIVATE -Wl,--gc-sections -Wl,--no-undefined)
+target_link_options(moon_triaevum_frontend PRIVATE
+  "LINKER:--wrap,vkCreateDevice" "LINKER:--wrap,vkGetDeviceProcAddr")
 target_link_libraries(moon_triaevum_frontend PRIVATE three_ds_recomp_runtime SDL2::SDL2 vulkan)

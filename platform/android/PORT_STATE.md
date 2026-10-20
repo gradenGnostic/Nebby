@@ -1,5 +1,73 @@
 # Android port — development checkpoint (2026-10-15, session 2)
 
+## A25 device checkpoint (2026-10-19)
+
+### Audio verified; Violet Android port in progress
+
+- Moon now opens the real AAudio output through cpal using SDL's typed JNI
+  context. User confirmed audible sound on the A25. Preserve this fix.
+- `build-nemo.sh` configures the canonical Nemo runtime for NDK ARM64,
+  bundles its rtld AOT image and retains Dynarmic fallback for other modules.
+  Android-only composition exports SDL_main in libnemo.so; SDL3 Java/JNI use
+  a distinct namespace, with a separate `:violet` app process.
+- Nemo's native Android Vulkan surface and app-private filesystem root are
+  connected. NDK Clang exposed stale forward declarations and namespace
+  aliases in moved GPU headers; the renderer target now cross-compiles.
+- Violet's own extracted ExeFS/RomFS were copied to `files/nemo/game`.
+  All five ExeFS hashes match the PC source. All 29 file sizes match; a
+  truncated data.trpfs transfer was repaired and its full SHA-256 matches
+  (`f7dc5919…1d52a009`). Nothing was written to PC game
+  data, Moon saves, global device settings, or other apps.
+- Launcher and shared touch controls compile, including Violet twin sticks,
+  ZL/ZR and Plus/Minus. Touch axes currently use Nemo's keyboard bindings.
+- Full ARM64 runtime cross-build and link pass. libnemo.so and SDL3
+  dependency closure are staged; ELF load segments are 16-KiB aligned.
+  APK packaging and on-device launch are pending. This checkpoint
+  does not establish that Violet boots or is playable.
+
+
+### Launcher and controls update
+
+- Android launcher now reuses the desktop Nebby artwork and dark/lilac
+  library styling, with a sidebar on wide displays and a compact library
+  row on phones. Moon import, Play, logs and settings are functional;
+  Alpha Sapphire and Violet are explicitly marked as upcoming Android ports.
+- Launcher icon uses `assets/nebby.png`, packaged as an adaptive icon with
+  density-specific fallbacks. App display name is Nebby.
+- Replaced the button strip with a multi-pointer overlay: analog circle
+  pad, diagonal D-pad, ABXY, L/R, Start/Select and an in-game menu.
+  Control size, opacity and haptics persist in app preferences; input clears
+  on pause, resize and detach. Touches outside controls reach SDL.
+- A25 checks: APK build, launcher screenshot, Moon title-screen rendering,
+  touch menu/settings, and return to library with a clean native exit.
+  Save SHA-256 unchanged after installation and UI checks. Gameplay testing
+  is left to the user. Pre-update app data backup:
+  `data/android-backups/a25-20261019/before-ui-update.tar`.
+
+- Samsung A25 5G / SM-A256B, Android 16, arm64-v8a, Mali-G68:
+  native Moon reaches language selection and accepts touch confirmation.
+  Several thousand Vulkan frames presented with zero rejected draws or
+  bridge errors. This is menu/input verification, not gameplay verification.
+- Fixed Android render-pass loading with an Android-only linker shim:
+  enable supported `VK_KHR_create_renderpass2`, then resolve its KHR name
+  when `vkCreateRenderPass2` returns null. Desktop sources are unchanged.
+  Device diagnostics report `nri=0`; rendering uses the native Vulkan path.
+- Android overlay events now latch until the frame loop samples them;
+  short taps survive and held buttons are no longer replaced by SDL input.
+  JNI wrapper/overlay host tests: 4 passed.
+- Build scripts now use the configurable NDK r29 path, support an ARM64-only
+  engine build, and stage rebuilt renderer/service libraries for packaging.
+- Audio remains disabled. The current layout can rotate to portrait and
+  remains a development UI. Gameplay, battle, audio and save/load behavior
+  still need user testing.
+- At the user's request, copied the current desktop profile's Moon save
+  (October 12) and console identity into the app's private storage, with
+  SHA-256 equality verified. The actual filesystem root is `files/moon-fs`;
+  console identity is read separately from `files/moon-saves`.
+  Prior phone state is backed up locally under
+  `data/android-backups/a25-20261019/before-pc-save.tar` (ignored by Git).
+  Stopped Nebby for transfer; user will test gameplay themselves.
+
 ## Scope kept
 
 - Cloned ONLY `Nebby`. No Citra/Azahar/Lime3DS/Zakuro/decompilation clones.

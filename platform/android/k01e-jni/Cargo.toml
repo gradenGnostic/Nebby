@@ -1,0 +1,19 @@
+[package]
+name = "moon-k01e-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+log = "0.4"
+# Real CTR engine, same crate the ARM64 port uses. Only the input feature is
+# enabled: Android 5 / API 21 has no AAudio (API 26) and no reliable gamepad
+# backend, so the 32-bit build must not pull cpal/gilrs symbols that would
+# make dlopen fail on the K01E.
+pokemon3ds-runtime = { path = "../../../workspace/static-recomp-work/nativeization/remove-zakuro/runtime", features = ["native-input"], default-features = false }
+
+[workspace]

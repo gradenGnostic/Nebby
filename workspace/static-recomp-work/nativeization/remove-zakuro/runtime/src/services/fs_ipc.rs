@@ -403,6 +403,7 @@ fn open_file(
             .as_ref()
             .unwrap()
             .open(root, &name, if root == 1 { 1 } else { flags })?;
+    eprintln!("NATIVE_FS_OPEN root={root} name={name} total={total}");
     let state = &mut s.fs;
     state.next += 1;
     let id = state.next as u32;

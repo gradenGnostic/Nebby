@@ -68,7 +68,12 @@ unsafe extern "C" fn read16<M:AotMemory>(ctx: *mut Context, address: u32) -> u16
 }
 
 unsafe extern "C" fn read32<M:AotMemory>(ctx: *mut Context, address: u32) -> u32 {
-    unsafe { machine::<M>(ctx).memory.read32(address) }
+    unsafe {
+        if address < 0x1000 {
+            eprintln!("NATIVE_GUEST_NULLREAD read32 {address:08x} at pc {:08x}", (*ctx).r[15]);
+        }
+        machine::<M>(ctx).memory.read32(address)
+    }
 }
 
 unsafe extern "C" fn write8<M:AotMemory>(ctx: *mut Context, address: u32, value: u8) {

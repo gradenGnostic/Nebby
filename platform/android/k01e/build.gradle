@@ -1,0 +1,55 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// ARMv7 / Android 5 GLES 3.0 host. Deliberately separate from :app so the
+// working ARM64 Vulkan build is untouched.
+android {
+    namespace = "com.nebby.moon.k01e"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.nebby.moon.k01e"
+        minSdk = 21
+        targetSdk = 28
+        versionCode = 1
+        versionName = "0.1.0-k01e"
+
+        ndk {
+            abiFilters 'armeabi-v7a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += ["-DANDROID_STL=c++_shared"]
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+            jniDebuggable = true
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.30.5"
+        }
+    }
+
+    sourceSets { main { jniLibs.srcDirs += ["../_deps/k01e-libs"] } }
+
+    ndkVersion = "29.0.14206865"
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}

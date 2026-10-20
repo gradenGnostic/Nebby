@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <cstdio>
+#include <cerrno>
+#include <memory>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -106,6 +109,9 @@ struct RootedFilesystemBackendV1::Impl {
     std::filesystem::path Path;
     TriAevumFilesystemOpenFlagsV1 Flags = 0U;
     std::fstream Stream;
+#if defined(__ANDROID__) && !defined(__LP64__) && __ANDROID_API__ < 24
+    std::shared_ptr<std::FILE> LargeRead{};
+#endif
   };
 
   std::optional<std::filesystem::path> Resolve(TriAevumFilesystemRootV1 root,
@@ -242,6 +248,14 @@ TriAevumModuleStatusV1 RootedFilesystemBackendV1::Open(
   if (!opened.Stream) {
     return TRIAEVUM_MODULE_HOST_ERROR_V1;
   }
+#if defined(__ANDROID__) && !defined(__LP64__) && __ANDROID_API__ < 24
+  // Bionic's 32-bit stdio seek truncates offsets before API24. Keep a real
+  // open-file handle and use pread64 for content images larger than 2 GiB.
+  if ((flags & TRIAEVUM_FILESYSTEM_OPEN_READ_V1) != 0U) {
+    opened.LargeRead = std::shared_ptr<std::FILE>(std::fopen(path->c_str(), "rb"), std::fclose);
+    if (!opened.LargeRead) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+  }
+#endif
   const std::uint64_t size = std::filesystem::file_size(*path, fileError);
   if (fileError) {
     return TRIAEVUM_MODULE_HOST_ERROR_V1;
@@ -273,6 +287,23 @@ RootedFilesystemBackendV1::Read(std::uint64_t handle, std::uint64_t offset,
       (opened->second.Flags & TRIAEVUM_FILESYSTEM_OPEN_READ_V1) == 0U) {
     return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
   }
+#if defined(__ANDROID__) && !defined(__LP64__) && __ANDROID_API__ < 24
+  if ((opened->second.Flags & TRIAEVUM_FILESYSTEM_OPEN_WRITE_V1) != 0U) {
+    opened->second.Stream.flush();
+    if (!opened->second.Stream) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+  }
+  std::streamsize count = 0;
+  while (static_cast<std::size_t>(count) < destination.size()) {
+    const auto remaining = destination.size() - static_cast<std::size_t>(count);
+    const auto amount = std::min(remaining, static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+    const auto read = ::pread64(::fileno(opened->second.LargeRead.get()),
+        destination.data() + count, amount, static_cast<off64_t>(offset + count));
+    if (read < 0 && errno == EINTR) continue;
+    if (read < 0) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    if (read == 0) break;
+    count += read;
+  }
+#else
   auto &stream = opened->second.Stream;
   stream.clear();
   stream.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
@@ -285,6 +316,7 @@ RootedFilesystemBackendV1::Read(std::uint64_t handle, std::uint64_t offset,
   if (count < 0 || (!stream && !stream.eof())) {
     return TRIAEVUM_MODULE_HOST_ERROR_V1;
   }
+#endif
   std::error_code sizeError;
   const std::uint64_t size =
       std::filesystem::file_size(opened->second.Path, sizeError);

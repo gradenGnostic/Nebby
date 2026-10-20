@@ -16,6 +16,12 @@ for binary in binaries:
     if "not found" in text:raise SystemExit(f"Missing dependency for {binary.name}")
     for name,path in re.findall(r"\s+(\S+) => (/\S+)",text):
         if name in {"libc.so.6","libm.so.6","libpthread.so.0","libdl.so.2","librt.so.1"}:continue
+        # Never stage ALSA: libasound hardcodes its plugin directory
+        # (/usr/lib/x86_64-linux-gnu/alsa-lib on Ubuntu, /usr/lib/alsa-lib on
+        # Arch). A staged Ubuntu libasound makes hosts on other distros fail
+        # to open pipewire/pulse PCMs ("No such device"); the host alsa-lib
+        # is a base system library and always provides the right paths.
+        if name.startswith("libasound.so"):continue
         dependencies[name]=path
 for name,path in dependencies.items():
     destination=lib/name

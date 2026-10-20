@@ -66,8 +66,7 @@ pub unsafe extern "C" fn Java_com_nebby_moon_Engine_nativeEnginePushInput(
     circle_x: jfloat,
     circle_y: jfloat,
 ) {
-    let held = (buttons as u32) & 0x0fff;
-    update(PcInputState::new(held, circle_x, circle_y));
+    overlay::update(buttons as u32, circle_x, circle_y);
 }
 
 #[cfg(test)]
@@ -99,3 +98,28 @@ mod tests {
 }
 
 mod boot;
+mod overlay;
+mod mod_input;
+#[path = "../../../../workspace/static-recomp-work/nativeization/remove-zakuro/moon-native/src/screen_policy.rs"]
+mod screen_policy;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_com_nebby_moon_Engine_nativeCameraInput(_env:*mut JNIEnv,_this:jobject,x:jfloat,y:jfloat,recenter:jint) {
+    mod_input::camera(x,y,recenter!=0);
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_com_nebby_moon_Engine_nativeCameraActive(_env:*mut JNIEnv,_this:jobject)->jint {
+    i32::from(mod_input::active())
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_com_nebby_moon_Engine_nativeTouchInput(_env:*mut JNIEnv,_this:jobject,x:jfloat,y:jfloat,down:jint) {
+    mod_input::touch(x,y,down!=0);
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_com_nebby_moon_Engine_nativeLayout(_env:*mut JNIEnv,_this:jobject,mode:jint) {
+    mod_input::LAYOUT.store(mode.clamp(0,2) as u32,std::sync::atomic::Ordering::Release);
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_com_nebby_moon_Engine_nativeReleaseInput(_env:*mut JNIEnv,_this:jobject) {
+    overlay::clear();mod_input::reset();
+}

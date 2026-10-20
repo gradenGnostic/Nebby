@@ -78,4 +78,33 @@ fn main(){
         println!("cargo:rustc-link-arg={}",object.display());
         for symbol in ["f_0040D03C","f_0040D2F8","f_004A3CF4","f_004A5674","f_0036C140","m040_f_000338B0","m040_f_0005BCD0","m040_f_00035DEC","m040_f_0006FC94"] { println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}"); }
     }
+    println!("cargo:rustc-check-cfg=cfg(nebby_trainer)");
+    println!("cargo:rerun-if-env-changed=NEBBY_TRAINER_ROOT");
+    if let Some(root)=std::env::var_os("NEBBY_TRAINER_ROOT") {
+        let source=std::path::PathBuf::from(root).join("adapters/moon/trainer.c");
+        let object=std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("trainer.o");
+        let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+            .args(["-O2","-fPIC","-Wall","-Wextra","-c"]).arg(&source).arg("-I").arg(&code).arg("-o").arg(&object).status().expect("compile Moon trainer");
+        assert!(status.success());
+        println!("cargo:rustc-link-arg={}",object.display());
+        println!("cargo:rerun-if-changed={}",source.display());
+        println!("cargo:rustc-cfg=nebby_trainer");
+    }
+
+    println!("cargo:rustc-check-cfg=cfg(nebby_presence)");
+    println!("cargo:rerun-if-env-changed=NEBBY_PRESENCE_ROOT");
+    if let Some(root)=std::env::var_os("NEBBY_PRESENCE_ROOT") {
+        let root=std::path::PathBuf::from(root);
+        let source=root.join("adapters/moon/presence.c");
+        let object=std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("presence.o");
+        let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+            .args(["-O2","-fPIC","-Wall","-Wextra","-c"]).arg(&source).arg("-I").arg(&code).arg("-o").arg(&object).status().expect("compile Moon presence");
+        assert!(status.success());
+        println!("cargo:rustc-link-arg={}",object.display());
+        for symbol in ["f_00328640","f_003286C0","f_00328720","f_00410BCC","f_004B2E04","f_00334ED8","f_004142C0","f_0041460C","f_00414724","f_00415C2C","f_00411868"]{println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
+        println!("cargo:rerun-if-changed={}",source.display());
+        println!("cargo:rerun-if-changed={}",root.join("runtime/network.rs").display());
+        println!("cargo:rustc-cfg=nebby_presence");
+    }
+
 }

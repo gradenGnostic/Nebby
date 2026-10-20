@@ -15,5 +15,9 @@ cmake -S "$HERE/renderer" -B "$BUILD" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-29 \
     -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
-cmake --build "$BUILD" --target three_ds_recomp_runtime --parallel "$JOBS"
+cmake --build "$BUILD" --target moon_triaevum_frontend --parallel "$JOBS"
+STAGE="$HERE/_deps/staged-libs/$ABI"
+mkdir -p "$STAGE"
+cp "$BUILD/libmoon_triaevum_frontend.so" "$STAGE/"
+"$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$STAGE/libmoon_triaevum_frontend.so"
 echo "renderer built: $BUILD (ABI $ABI)"

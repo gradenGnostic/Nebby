@@ -206,6 +206,19 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     void OnResize() override;
     void StartFrame() override;
     bool HasActiveFrame() const override { return mFrameActive; }
+    /** Android bring-up snapshot: why StartFrame does or doesn't produce a frame. */
+    struct FrameStartDebug {
+        bool initialized = false;
+        bool frameActive = false;
+        bool frameSubmitted = false;
+        bool swapchainDirty = false;
+        uint32_t swapchainWidth = 0;
+        uint32_t swapchainHeight = 0;
+        bool nriSwapchainActive = false;
+        uint32_t windowWidth = 0;
+        uint32_t windowHeight = 0;
+    };
+    FrameStartDebug DebugFrameStart();
     void EndFrame() override;
     void FinishRender() override;
     int CreateFramebuffer() override;

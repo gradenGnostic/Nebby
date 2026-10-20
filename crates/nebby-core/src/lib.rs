@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub mod library;
 pub mod modern_camera;
+pub mod trainer;
+pub mod presence;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
@@ -59,6 +61,10 @@ pub struct Config {
     #[serde(default)]
     pub modern_camera: BTreeMap<String,modern_camera::Settings>,
     #[serde(default)]
+    pub trainer: BTreeMap<String,trainer::Settings>,
+    #[serde(default)]
+    pub presence: BTreeMap<String,presence::Settings>,
+    #[serde(default)]
     pub runtime_executables: BTreeMap<String,String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -88,6 +94,8 @@ impl Config {
             graphics: GraphicsSettings::default(),
             keybinds:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
+            trainer:BTreeMap::new(),
+            presence:BTreeMap::new(),
             runtime_executables:BTreeMap::new(),
         }
     }
@@ -247,6 +255,18 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         .filter(|key| !env.contains_key(*key))
         .cloned()
         .collect();
+    env.insert("NEBBY_PRESENCE_ENABLED".into(),"0".into());
+    if c.mods.get(presence::MOD_ID).copied().unwrap_or(false) {
+        if t.id!=trainer::MOON || t.revision!="1.0" {return Err("No presence adapter for this game revision".into());}
+        let key=modern_camera::profile_key(&t.id,&c.profile);
+        env.extend(c.presence.get(&key).cloned().unwrap_or_default().environment()?);
+    }
+    env.insert("NEBBY_TRAINER_ENABLED".into(),"0".into());
+    if c.mods.get(trainer::MOD_ID).copied().unwrap_or(false) {
+        if t.id!=trainer::MOON || t.revision!="1.0" { return Err("No trainer adapter for this game revision".into()); }
+        let key=modern_camera::profile_key(&t.id,&c.profile);
+        env.extend(c.trainer.get(&key).cloned().unwrap_or_default().environment()?);
+    }
     let modern=c.mods.get("modern-camera").copied().unwrap_or(false);
     env.insert("NEBBY_MODERN_CAMERA_FOLLOW_PROBE".into(),u8::from(modern).to_string());
     env.insert("NEBBY_MODERN_CAMERA_TRACE".into(),"0".into());

@@ -8,5 +8,6 @@ license = "MIT"
 [dependencies]
 pokemon3ds-runtime = { path = "../runtime", features = ["host-audio", "native-input", "host-gamepad"] }
 env_logger = "0.11"
+log = "0.4"
 
 [workspace]

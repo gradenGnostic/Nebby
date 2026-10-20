@@ -1117,6 +1117,25 @@ void GfxRenderingAPIVulkan::Init() {
     mDiagnostics.Flush();
 }
 
+GfxRenderingAPIVulkan::FrameStartDebug GfxRenderingAPIVulkan::DebugFrameStart() {
+    FrameStartDebug snapshot;
+    snapshot.initialized = mInitialized;
+    snapshot.frameActive = mFrameActive;
+    snapshot.frameSubmitted = mFrameSubmitted;
+    snapshot.swapchainDirty = mSwapchainDirty;
+    snapshot.swapchainWidth = mSwapchainExtent.width;
+    snapshot.swapchainHeight = mSwapchainExtent.height;
+    snapshot.nriSwapchainActive = mNriSwapchain.Active();
+    if (mWindowBackend != nullptr) {
+        uint32_t width = 0, height = 0;
+        int32_t x = 0, y = 0;
+        mWindowBackend->GetDimensions(&width, &height, &x, &y);
+        snapshot.windowWidth = width;
+        snapshot.windowHeight = height;
+    }
+    return snapshot;
+}
+
 void GfxRenderingAPIVulkan::Shutdown() {
     FinishNativePicaAotShaders();
     if (mInstance == VK_NULL_HANDLE) {

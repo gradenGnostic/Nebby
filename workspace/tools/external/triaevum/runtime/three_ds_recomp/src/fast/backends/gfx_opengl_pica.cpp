@@ -3,6 +3,7 @@
 #include "fast/backends/gfx_opengl.h"
 
 #include "fast/oot3d/pica_geometry_registry.h"
+#include "fast/oot3d/pica_display_transfer.h"
 #include "fast/oot3d/pica_shadow2d.h"
 #include "fast/renderer3ds/pica_composition_schedule.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -25,13 +27,59 @@
 namespace Fast {
 namespace {
 
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+// GLES 3.0 compatibility for the desktop GL 4.3 PICA backend.
+//   glDrawBuffer        -> glDrawBuffers(1, ...)
+//   glClearDepth        -> glClearDepthf
+//   glMemoryBarrier     -> no-op (no image load/store on ES 3.0)
+// Base-vertex draws and logic ops have dedicated helpers below.
+// GLES 3.0 headers omit the desktop logic-op enums. Keep the canonical GL
+// values so guest PICA logic operations can still be classified, even though
+// only COPY, NOOP and CLEAR execute natively (see ApplyPicaGlLogic).
+#ifndef GL_CLEAR
+#define GL_CLEAR 0x1500
+#define GL_AND 0x1501
+#define GL_AND_REVERSE 0x1502
+#define GL_COPY 0x1503
+#define GL_AND_INVERTED 0x1504
+#define GL_NOOP 0x1505
+#define GL_XOR 0x1506
+#define GL_OR 0x1507
+#define GL_NOR 0x1508
+#define GL_EQUIV 0x1509
+#define GL_INVERT 0x150A
+#define GL_OR_REVERSE 0x150B
+#define GL_COPY_INVERTED 0x150C
+#define GL_OR_INVERTED 0x150D
+#define GL_NAND 0x150E
+#define GL_SET 0x150F
+#endif
+
+void PicaGlEsDrawBuffer(GLenum buffer) { glDrawBuffers(1, &buffer); }
+#define glDrawBuffer PicaGlEsDrawBuffer
+#define glClearDepth glClearDepthf
+#define glMemoryBarrier(...) ((void)0)
+void PicaGlSetLogicOpEnabled(bool enabled) { (void)enabled; }
+#elif defined(USE_OPENGLES)
+// The non-PICA GLES build rejects native PICA draws before applying state.
+void PicaGlSetLogicOpEnabled(bool enabled) { (void)enabled; }
+#else
+void PicaGlSetLogicOpEnabled(bool enabled) {
+    if (enabled) {
+        glEnable(GL_COLOR_LOGIC_OP);
+    } else {
+        glDisable(GL_COLOR_LOGIC_OP);
+    }
+}
+#endif
+
 void SetPicaGlError(std::string* error, std::string message) {
     if (error != nullptr) {
         *error = std::move(message);
     }
 }
 
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
 
 uint64_t HashBytes(std::span<const uint8_t> bytes) {
     uint64_t hash = 1469598103934665603ULL;
@@ -87,21 +135,23 @@ struct PicaGlTextureKey {
     int16_t LodBiasRaw = 0;
     uint8_t MinMipLevel = 0U;
     uint8_t MaxMipLevel = 0U;
+    uint32_t BorderRGBA = 0U;
 
     bool operator<(const PicaGlTextureKey& other) const noexcept {
         return std::tie(ContentHash, PhysicalAddress, Width, Height, Format,
                         Type, WrapS, WrapT, MinLinear, MagLinear, MipLinear,
-                        LodBiasRaw, MinMipLevel, MaxMipLevel) <
+                        LodBiasRaw, MinMipLevel, MaxMipLevel, BorderRGBA) <
                std::tie(other.ContentHash, other.PhysicalAddress,
                         other.Width, other.Height, other.Format, other.Type,
                         other.WrapS, other.WrapT, other.MinLinear,
                         other.MagLinear, other.MipLinear, other.LodBiasRaw,
-                        other.MinMipLevel, other.MaxMipLevel);
+                        other.MinMipLevel, other.MaxMipLevel, other.BorderRGBA);
     }
 };
 
 struct PicaGlProgram {
     GLuint Handle = 0U;
+
 };
 
 struct PicaGlTarget {
@@ -156,6 +206,13 @@ GLuint CompilePicaGlShader(GLenum stage, std::string_view source) {
     std::string log(static_cast<size_t>(std::max(logLength, 1)), '\0');
     glGetShaderInfoLog(shader, logLength, nullptr, log.data());
     glDeleteShader(shader);
+#if defined(NEBBY_PICA_GLES3)
+    // Bounded diagnostic: only the most recent failed shader per stage.
+    if(const char* directory=std::getenv("NEBBY_GLES_SHADER_DUMP")) {
+        const std::string path=std::string(directory)+(stage==GL_VERTEX_SHADER?"/failed-vertex.glsl":"/failed-fragment.glsl");
+        if(auto* file=std::fopen(path.c_str(),"wb")){std::fwrite(source.data(),1,source.size(),file);std::fclose(file);}
+    }
+#endif
     throw std::runtime_error(
         std::string(stage == GL_VERTEX_SHADER ? "vertex" : "fragment") +
         " PICA OpenGL shader failed: " + log);
@@ -165,16 +222,27 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     std::string vertexSource;
     std::string fragmentSource;
     std::string translateError;
-    if (!Renderer3ds::TranslatePicaShaderToOpenGl43(
-            draw.VertexShaderSource, vertexSource, &translateError)) {
+    const auto translate = [&](std::string_view source, bool vertexStage,
+                               std::string& output) {
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+        return Renderer3ds::TranslatePicaShaderToOpenGlEs300(
+            source, vertexStage, output, &translateError);
+#else
+        static_cast<void>(vertexStage);
+        return Renderer3ds::TranslatePicaShaderToOpenGl43(
+            source, output, &translateError);
+#endif
+    };
+    if (!translate(draw.VertexShaderSource, true, vertexSource)) {
         throw std::runtime_error(
             "PICA vertex shader translation failed: " + translateError);
     }
-    if (!Renderer3ds::TranslatePicaShaderToOpenGl43(
-            draw.FragmentShaderSource, fragmentSource, &translateError)) {
+    if (!translate(draw.FragmentShaderSource, false, fragmentSource)) {
         throw std::runtime_error(
             "PICA fragment shader translation failed: " + translateError);
     }
+
+
 
     const GLuint vertex = CompilePicaGlShader(GL_VERTEX_SHADER, vertexSource);
     GLuint fragment = 0U;
@@ -184,6 +252,7 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         program = glCreateProgram();
         glAttachShader(program, vertex);
         glAttachShader(program, fragment);
+
         glLinkProgram(program);
         GLint linked = GL_FALSE;
         glGetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -196,6 +265,20 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
             throw std::runtime_error(
                 "PICA OpenGL program link failed: " + log);
         }
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+        // GLSL ES 3.00 has no layout(binding=) for uniform blocks.
+        glUseProgram(program);
+        const GLuint vertexBlock =
+            glGetUniformBlockIndex(program, "PicaVertexUniforms");
+        if (vertexBlock != GL_INVALID_INDEX) {
+            glUniformBlockBinding(program, vertexBlock, 0);
+        }
+        const GLuint fragmentBlock =
+            glGetUniformBlockIndex(program, "PicaFragmentUniforms");
+        if (fragmentBlock != GL_INVALID_INDEX) {
+            glUniformBlockBinding(program, fragmentBlock, 4);
+        }
+#endif
         for (GLint slot = 0; slot < 3; ++slot) {
             const std::string name = "pica_texture" + std::to_string(slot);
             const GLint location = glGetUniformLocation(program, name.c_str());
@@ -273,6 +356,40 @@ GLenum ToPicaGlLogic(GfxNativePicaLogicOperation operation) {
     throw std::runtime_error("invalid PICA logic operation");
 }
 
+void ApplyPicaGlLogic(GLenum operation) {
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+    // GLES 3.0 core has no glLogicOp. COPY (the common PICA case) is exactly
+    // an unblended write; NOOP suppresses colour writes; CLEAR blends to zero.
+    // Remaining modes fall back to COPY and are counted, never hidden.
+    switch (operation) {
+        case GL_COPY:
+            glDisable(GL_BLEND);
+            break;
+        case GL_NOOP:
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            break;
+        case GL_CLEAR:
+            glEnable(GL_BLEND);
+            glBlendEquation(GL_FUNC_ADD);
+            glBlendFunc(GL_ZERO, GL_ZERO);
+            break;
+        default: {
+            glDisable(GL_BLEND);
+            static uint64_t fallbacks = 0U;
+            if (fallbacks < 8U) {
+                std::fprintf(stderr,
+                             "NEBBY_GLES_LOGIC_OP_FALLBACK mode=0x%04x\n",
+                             operation);
+            }
+            ++fallbacks;
+            break;
+        }
+    }
+#else
+    glLogicOp(operation);
+#endif
+}
+
 GLenum ToPicaGlBlendEquation(GfxNativeBlendEquation equation) {
     switch (equation) {
         case GfxNativeBlendEquation::Add: return GL_FUNC_ADD;
@@ -328,6 +445,69 @@ GLenum ToPicaGlVertexType(GfxNativePicaVertexFormat format) {
     throw std::runtime_error("invalid PICA vertex format");
 }
 
+void PicaGlDrawElementsBaseVertex(GLenum topology, GLsizei count,
+                                  GLenum type, const void* indices,
+                                  GLint baseVertex) {
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+    if (baseVertex == 0 || count <= 0) {
+        glDrawElements(topology, count, type, indices);
+        return;
+    }
+    // GLES 3.0 has no glDrawElementsBaseVertex; GLES 3.2 does. Rebase the
+    // indices on the CPU through a scratch element buffer. This preserves
+    // guest index values instead of truncating vertex pointers.
+    const size_t elementSize =
+        type == GL_UNSIGNED_SHORT ? sizeof(uint16_t) : sizeof(uint8_t);
+    const size_t byteCount = static_cast<size_t>(count) * elementSize;
+    GLint previous = 0;
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &previous);
+    void* mapped = glMapBufferRange(
+        GL_ELEMENT_ARRAY_BUFFER,
+        reinterpret_cast<GLintptr>(indices),
+        static_cast<GLsizeiptr>(byteCount), GL_MAP_READ_BIT);
+    if (mapped == nullptr) {
+        throw std::runtime_error(
+            "PICA OpenGL ES base-vertex index map failed");
+    }
+    std::vector<uint8_t> rebased(byteCount);
+    if (type == GL_UNSIGNED_SHORT) {
+        const auto* source = static_cast<const uint16_t*>(mapped);
+        auto* destination =
+            reinterpret_cast<uint16_t*>(rebased.data());
+        for (GLsizei index = 0; index < count; ++index) {
+            const uint32_t value =
+                static_cast<uint32_t>(source[index]) +
+                static_cast<uint32_t>(baseVertex);
+            destination[index] =
+                static_cast<uint16_t>(std::min<uint32_t>(value, 0xFFFFU));
+        }
+    } else {
+        const auto* source = static_cast<const uint8_t*>(mapped);
+        for (GLsizei index = 0; index < count; ++index) {
+            const uint32_t value =
+                static_cast<uint32_t>(source[index]) +
+                static_cast<uint32_t>(baseVertex);
+            rebased[static_cast<size_t>(index)] =
+                static_cast<uint8_t>(std::min<uint32_t>(value, 0xFFU));
+        }
+    }
+    glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+    static GLuint scratch = 0U;
+    if (scratch == 0U) {
+        glGenBuffers(1, &scratch);
+    }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, scratch);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(rebased.size()),
+                 rebased.data(), GL_STREAM_DRAW);
+    glDrawElements(topology, count, type, nullptr);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLuint>(previous));
+#else
+    PicaGlDrawElementsBaseVertex(topology, count, type, indices, baseVertex);
+#endif
+}
+
 GLenum ToPicaGlWrap(uint8_t wrap) {
     switch (wrap) {
         case 0U: return GL_CLAMP_TO_EDGE;
@@ -336,6 +516,19 @@ GLenum ToPicaGlWrap(uint8_t wrap) {
         case 7U: return GL_REPEAT;
         case 3U: return GL_MIRRORED_REPEAT;
         case 1U:
+#if defined(NEBBY_PICA_GLES3)
+            {
+                GLint major=0,minor=0;
+                glGetIntegerv(GL_MAJOR_VERSION,&major);
+                glGetIntegerv(GL_MINOR_VERSION,&minor);
+                const char* extensions=reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+                if(major>3 || (major==3 && minor>=2) ||
+                   (extensions && (std::strstr(extensions,"GL_EXT_texture_border_clamp") ||
+                                   std::strstr(extensions,"GL_OES_texture_border_clamp")))) {
+                    return 0x812D; // GL_CLAMP_TO_BORDER (ES 3.2 / extension).
+                }
+            }
+#endif
             throw std::runtime_error(
                 "PICA clamp-to-border requires border color state");
         case 4U:
@@ -490,7 +683,10 @@ void DeletePicaDisplay(PicaGlDisplay& display) {
 
 struct GfxRenderingAPIOGL::NativePicaState {
     std::vector<uint64_t> Completions;
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if defined(NEBBY_PICA_GLES3)
+    bool SerializeDraws = false;
+#endif
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
     Renderer3ds::PicaCompositionSchedule Composition;
     std::map<PicaGlShaderKey, PicaGlProgram> Programs;
     std::map<PicaGlTargetKey, PicaGlTarget> Targets;
@@ -536,8 +732,12 @@ GfxRenderingAPIOGL::~GfxRenderingAPIOGL() {
 void GfxRenderingAPIOGL::InitNativePica() {
     ShutdownNativePica();
     mNativePica = std::make_unique<NativePicaState>();
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
     auto& state = *mNativePica;
+#if defined(NEBBY_PICA_GLES3)
+    const char* renderer=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    state.SerializeDraws=renderer && std::strstr(renderer,"Adreno (TM) 320");
+#endif
     state.GeometryCacheEnabled = mNativePicaGeometryCacheEnabled;
     glGenVertexArrays(1, &state.VertexArray);
     glGenBuffers(static_cast<GLsizei>(state.VertexBuffers.size()),
@@ -587,10 +787,20 @@ void main() {
     pica_color = texture(pica_scanout, uv);
 }
 )glsl";
-    const GLuint vertex = CompilePicaGlShader(GL_VERTEX_SHADER, kScanoutVertex);
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+    std::string scanoutVertex(kScanoutVertex), scanoutFragment(kScanoutFragment);
+    for (auto* source : {&scanoutVertex, &scanoutFragment}) {
+        source->replace(0, std::string("#version 430").size(), "#version 300 es\nprecision highp float;\nprecision highp int;");
+    }
+    const std::string binding="layout(binding=0) ";
+    scanoutFragment.erase(scanoutFragment.find(binding),binding.size());
+#else
+    const auto scanoutVertex=kScanoutVertex, scanoutFragment=kScanoutFragment;
+#endif
+    const GLuint vertex = CompilePicaGlShader(GL_VERTEX_SHADER, scanoutVertex);
     GLuint fragment = 0U;
     try {
-        fragment = CompilePicaGlShader(GL_FRAGMENT_SHADER, kScanoutFragment);
+        fragment = CompilePicaGlShader(GL_FRAGMENT_SHADER, scanoutFragment);
         state.ScanoutProgram = glCreateProgram();
         glAttachShader(state.ScanoutProgram, vertex);
         glAttachShader(state.ScanoutProgram, fragment);
@@ -623,7 +833,7 @@ void GfxRenderingAPIOGL::ShutdownNativePica() noexcept {
     if (!mNativePica) {
         return;
     }
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
     auto& state = *mNativePica;
     for (auto& [key, program] : state.Programs) {
         glDeleteProgram(program.Handle);
@@ -672,7 +882,7 @@ void GfxRenderingAPIOGL::InvalidateLegacyStateAfterPica() noexcept {
 bool GfxRenderingAPIOGL::PublishPicaCompositionSequence(
     const Renderer3ds::PicaCompositionSequenceView& sequence,
     std::string* error) {
-#if defined(USE_OPENGLES) || defined(__APPLE__)
+#if defined(__APPLE__) || (defined(USE_OPENGLES) && !defined(NEBBY_PICA_GLES3))
     SetPicaGlError(error, "native PICA requires OpenGL 4.3");
     return false;
 #else
@@ -701,7 +911,7 @@ bool GfxRenderingAPIOGL::PublishPicaCompositionSequence(
 #endif
 }
 
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
 namespace {
 
 void DeletePicaGlGeometry(
@@ -858,6 +1068,7 @@ PicaGlTexture& GetPicaGlTexture(
         texture.NativeWrapT, texture.MinLinear, texture.MagLinear,
         texture.MipLinear, texture.LodBiasRaw, texture.MinMipLevel,
         texture.MaxMipLevel,
+        texture.BorderRGBA,
     };
     auto [found, inserted] = state.Textures.try_emplace(key);
     if (!inserted) {
@@ -927,13 +1138,28 @@ PicaGlTexture& GetPicaGlTexture(
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL,
                             std::min<uint32_t>(texture.MaxMipLevel,
                                                mipLevels - 1U));
+#if !defined(USE_OPENGLES)
+            // GLES 3.0 core has no texture LOD bias state; the generated PICA
+            // shaders already add texture_lod_bias in the texture helpers.
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS,
                             static_cast<float>(texture.LodBiasRaw) / 256.0F);
+#endif
         }
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
                         ToPicaGlWrap(texture.NativeWrapS));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
                         ToPicaGlWrap(texture.NativeWrapT));
+#if defined(NEBBY_PICA_GLES3)
+        if(texture.NativeWrapS==1U || texture.NativeWrapT==1U) {
+            const GLfloat border[]={
+                float(texture.BorderRGBA&255U)/255.0f,
+                float((texture.BorderRGBA>>8)&255U)/255.0f,
+                float((texture.BorderRGBA>>16)&255U)/255.0f,
+                float((texture.BorderRGBA>>24)&255U)/255.0f,
+            };
+            glTexParameterfv(GL_TEXTURE_2D,0x1004,border); // GL_TEXTURE_BORDER_COLOR.
+        }
+#endif
     } catch (...) {
         glDeleteTextures(1, &result.Handle);
         state.Textures.erase(found);
@@ -1083,7 +1309,7 @@ PicaGlDisplay& GetPicaGlDisplay(
 GfxNativePicaBackendStats
 GfxRenderingAPIOGL::GetNativePicaBackendStats() const noexcept {
     GfxNativePicaBackendStats result;
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
     if (mNativePica != nullptr) {
         result.Available = true;
         const auto registry = mNativePica->GeometryRegistry.Stats();
@@ -1114,7 +1340,7 @@ GfxRenderingAPIOGL::GetNativePicaBackendStats() const noexcept {
 void GfxRenderingAPIOGL::SetNativePicaGeometryCacheEnabled(
     bool enabled) noexcept {
     mNativePicaGeometryCacheEnabled = enabled;
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
     if (mNativePica != nullptr) {
         mNativePica->GeometryCacheEnabled = enabled;
     }
@@ -1125,7 +1351,7 @@ void GfxRenderingAPIOGL::SetNativePicaGeometryCacheEnabled(
 
 bool GfxRenderingAPIOGL::SubmitPicaDraw(
     const GfxNativePicaDrawView& draw, std::string* error) {
-#if defined(USE_OPENGLES) || defined(__APPLE__)
+#if defined(__APPLE__) || (defined(USE_OPENGLES) && !defined(NEBBY_PICA_GLES3))
     SetPicaGlError(error, "native PICA requires OpenGL 4.3");
     return false;
 #else
@@ -1139,6 +1365,13 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             draw.FragmentOperationMode != 3U) {
             throw std::runtime_error("PICA fragment operation is unsupported");
         }
+#if defined(USE_OPENGLES) && defined(NEBBY_PICA_GLES3)
+        if (draw.FragmentOperationMode == 3U) {
+            throw std::runtime_error(
+                "PICA Shadow2D producer requires OpenGL ES 3.1 "
+                "(image load/store)");
+        }
+#endif
         if (draw.ScissorMode == 1U) {
             throw std::runtime_error("PICA exclude scissor requires shader emulation");
         }
@@ -1171,6 +1404,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         glDrawBuffer(GL_COLOR_ATTACHMENT0);
         glBindVertexArray(mNativePica->VertexArray);
         glUseProgram(program.Handle);
+
 
         glBindBuffer(GL_UNIFORM_BUFFER, mNativePica->VertexUniformBuffer);
         glBufferData(GL_UNIFORM_BUFFER,
@@ -1422,11 +1656,13 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         glBindTexture(GL_TEXTURE_2D, lighting);
 
         const bool shadowProducer = draw.FragmentOperationMode == 3U;
+#if !defined(USE_OPENGLES) || !defined(NEBBY_PICA_GLES3)
         glBindImageTexture(5, target.Shadow, 0, GL_FALSE, 0,
                            GL_READ_WRITE, GL_R32UI);
+#endif
         if (shadowProducer) {
             glDisable(GL_BLEND);
-            glDisable(GL_COLOR_LOGIC_OP);
+            PicaGlSetLogicOpEnabled(false);
             glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         } else {
             glColorMask((draw.ColorWriteMask & 1U) != 0U,
@@ -1435,7 +1671,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                         (draw.ColorWriteMask & 8U) != 0U);
             if (draw.Blend.Enabled) {
                 glEnable(GL_BLEND);
-                glDisable(GL_COLOR_LOGIC_OP);
+                PicaGlSetLogicOpEnabled(false);
                 glBlendEquationSeparate(
                     ToPicaGlBlendEquation(draw.Blend.EquationRgb),
                     ToPicaGlBlendEquation(draw.Blend.EquationAlpha));
@@ -1450,8 +1686,8 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                              draw.Blend.ConstantColor[3]);
             } else {
                 glDisable(GL_BLEND);
-                glEnable(GL_COLOR_LOGIC_OP);
-                glLogicOp(ToPicaGlLogic(draw.LogicOperation));
+                PicaGlSetLogicOpEnabled(true);
+                ApplyPicaGlLogic(ToPicaGlLogic(draw.LogicOperation));
             }
         }
 
@@ -1506,7 +1742,9 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             glScissor(0, 0, draw.FramebufferWidth, draw.FramebufferHeight);
         }
 
+
         const GLenum topology = ToPicaGlTopology(draw.Topology);
+
         if (draw.Indexed) {
             if (draw.IndexBytes.empty()) {
                 throw std::runtime_error("PICA indexed draw has no indices");
@@ -1530,7 +1768,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                 }
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
                              persistentGeometryBuffer);
-                glDrawElementsBaseVertex(
+                PicaGlDrawElementsBaseVertex(
                     topology,
                     static_cast<GLsizei>(
                         preparedGeometry->VertexOrIndexCount),
@@ -1559,7 +1797,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                 const GLenum type = draw.IndicesAre16Bit
                                         ? GL_UNSIGNED_SHORT
                                         : GL_UNSIGNED_BYTE;
-                glDrawElementsBaseVertex(
+                PicaGlDrawElementsBaseVertex(
                     topology, static_cast<GLsizei>(indexCount), type, nullptr,
                     draw.BaseVertex);
             }
@@ -1572,6 +1810,12 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             glDrawArrays(topology, 0,
                          static_cast<GLsizei>(draw.VertexCount));
         }
+
+#if defined(NEBBY_PICA_GLES3)
+        // Legacy Adreno drivers can lose the context when streaming storage
+        // is reused while a native PICA draw is still outstanding.
+        if(mNativePica->SerializeDraws)glFinish();
+#endif
         // Ordinary raster and framebuffer commands are ordered by GL. Only
         // the PICA shadow producer writes through an image binding and needs
         // an explicit visibility barrier before a later shadow consumer.
@@ -1592,7 +1836,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
 bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
     const GfxNativePicaDisplayTransferView& transfer,
     std::string* error) {
-#if defined(USE_OPENGLES) || defined(__APPLE__)
+#if defined(__APPLE__) || (defined(USE_OPENGLES) && !defined(NEBBY_PICA_GLES3))
     SetPicaGlError(error, "native PICA requires OpenGL 4.3");
     return false;
 #else
@@ -1608,37 +1852,49 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
             (transfer.Flags & 0x10000U) != 0U || scaling > 2U) {
             throw std::runtime_error("PICA display transfer mode is unsupported");
         }
+#if defined(NEBBY_PICA_GLES3)
+        // Match the existing Vulkan backend's tile-row alias policy: Moon
+        // transfers a cropped view inside a padded framebuffer allocation.
+        uint32_t sourceRowOffset=0;
         const auto source = std::find_if(
             mNativePica->Targets.begin(), mNativePica->Targets.end(),
             [&](const auto& entry) {
-                return entry.first.Namespace == transfer.RenderTargetNamespace &&
-                       entry.first.ColorAddress ==
-                           transfer.InputPhysicalAddress;
+                const auto& key=entry.first;
+                if(key.Namespace!=transfer.RenderTargetNamespace || key.Width!=transfer.InputWidth ||
+                   transfer.InputPhysicalAddress<key.ColorAddress)return false;
+                const uint64_t tileRowBytes=uint64_t{key.Width}*8U*PicaColorBytesPerPixel(key.ColorFormat);
+                const uint64_t bytes=transfer.InputPhysicalAddress-key.ColorAddress;
+                const uint64_t row=bytes/tileRowBytes*8U;
+                const uint64_t copiedRows=uint64_t{transfer.OutputHeight}*(scaling==2U?2U:1U);
+                if(bytes%tileRowBytes!=0||row+copiedRows>key.Height)return false;
+                sourceRowOffset=static_cast<uint32_t>(row);return true;
             });
         if (source == mNativePica->Targets.end()) {
             throw std::runtime_error("PICA display transfer source is missing");
         }
-        if (transfer.InputWidth > source->first.Width ||
-            transfer.InputHeight > source->first.Height) {
-            throw std::runtime_error("PICA display transfer exceeds its source");
-        }
-
-        const uint32_t outputWidth = std::max<uint32_t>(1U,
-            (static_cast<uint64_t>(transfer.OutputWidth) *
-                 source->first.Width + transfer.InputWidth / 2U) /
-                transfer.InputWidth);
-        const uint32_t outputHeight = std::max<uint32_t>(1U,
-            (static_cast<uint64_t>(transfer.OutputHeight) *
-                 source->first.Height + transfer.InputHeight / 2U) /
-                transfer.InputHeight);
-        const uint32_t horizontalSamples = scaling != 0U ? 2U : 1U;
-        const uint32_t verticalSamples = scaling == 2U ? 2U : 1U;
-        if (static_cast<uint64_t>(outputWidth) * horizontalSamples >
-                source->first.Width ||
-            static_cast<uint64_t>(outputHeight) * verticalSamples >
-                source->first.Height) {
+        std::string planError;
+        const auto plan=Oot3d::BuildPicaDisplayTransferPlan({
+            transfer.InputWidth,transfer.InputHeight,transfer.OutputWidth,transfer.OutputHeight,
+            source->first.Width,source->first.Height,transfer.Flags},&planError);
+        if(!plan)throw std::runtime_error("PICA display transfer plan: "+planError);
+        const uint32_t outputWidth=plan->DestinationWidth,outputHeight=plan->DestinationHeight;
+        if(sourceRowOffset+plan->BlitSourceHeight()>source->first.Height)
             throw std::runtime_error("PICA display transfer samples out of bounds");
-        }
+        const uint32_t sourceY=source->first.Height-sourceRowOffset-plan->BlitSourceHeight();
+        const uint32_t blitWidth=plan->BlitSourceWidth(),blitHeight=plan->BlitSourceHeight();
+#else
+        const auto source=std::find_if(mNativePica->Targets.begin(),mNativePica->Targets.end(),
+            [&](const auto& entry){return entry.first.Namespace==transfer.RenderTargetNamespace&&entry.first.ColorAddress==transfer.InputPhysicalAddress;});
+        if(source==mNativePica->Targets.end())throw std::runtime_error("PICA display transfer source is missing");
+        if(transfer.InputWidth>source->first.Width||transfer.InputHeight>source->first.Height)
+            throw std::runtime_error("PICA display transfer exceeds its source");
+        const uint32_t outputWidth=std::max<uint32_t>(1U,(uint64_t{transfer.OutputWidth}*source->first.Width+transfer.InputWidth/2U)/transfer.InputWidth);
+        const uint32_t outputHeight=std::max<uint32_t>(1U,(uint64_t{transfer.OutputHeight}*source->first.Height+transfer.InputHeight/2U)/transfer.InputHeight);
+        const uint32_t horizontalSamples=scaling!=0U?2U:1U,verticalSamples=scaling==2U?2U:1U;
+        if(uint64_t{outputWidth}*horizontalSamples>source->first.Width||uint64_t{outputHeight}*verticalSamples>source->first.Height)
+            throw std::runtime_error("PICA display transfer samples out of bounds");
+        const uint32_t sourceY=0,blitWidth=outputWidth*horizontalSamples,blitHeight=outputHeight*verticalSamples;
+#endif
         auto& display = GetPicaGlDisplay(
             *mNativePica, transfer.RenderTargetNamespace,
             transfer.OutputPhysicalAddress, outputWidth, outputHeight);
@@ -1646,8 +1902,8 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, display.Framebuffer);
         glDisable(GL_SCISSOR_TEST);
         glBlitFramebuffer(
-            0, 0, static_cast<GLint>(outputWidth * horizontalSamples),
-            static_cast<GLint>(outputHeight * verticalSamples),
+            0, static_cast<GLint>(sourceY), static_cast<GLint>(blitWidth),
+            static_cast<GLint>(sourceY+blitHeight),
             0, 0, static_cast<GLint>(outputWidth),
             static_cast<GLint>(outputHeight), GL_COLOR_BUFFER_BIT,
             scaling == 0U ? GL_NEAREST : GL_LINEAR);
@@ -1655,16 +1911,16 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
 
         if (transfer.Present) {
             SDL_Window* window = SDL_GL_GetCurrentWindow();
-            if (window == nullptr) {
-                throw std::runtime_error("PICA OpenGL scanout has no SDL window");
-            }
-            int windowWidth = 0;
-            int windowHeight = 0;
+            int windowWidth = mPicaWindowWidth;
+            int windowHeight = mPicaWindowHeight;
+            if (windowWidth <= 0 || windowHeight <= 0) {
+                if (!window) throw std::runtime_error("PICA OpenGL scanout has no host window");
 #ifdef __SWITCH__
             SDL_GetWindowSize(window, &windowWidth, &windowHeight);
 #else
             SDL_GL_GetDrawableSize(window, &windowWidth, &windowHeight);
 #endif
+            }
             if (windowWidth <= 0 || windowHeight <= 0) {
                 throw std::runtime_error("PICA OpenGL scanout extent is invalid");
             }
@@ -1686,7 +1942,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
             glDisable(GL_STENCIL_TEST);
             glDisable(GL_CULL_FACE);
             glDisable(GL_SCISSOR_TEST);
-            glDisable(GL_COLOR_LOGIC_OP);
+            PicaGlSetLogicOpEnabled(false);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             if (transfer.PresentationMode ==
                 GfxNativePicaPresentationMode::AlphaOverlay) {
@@ -1733,7 +1989,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
 bool GfxRenderingAPIOGL::ClearPicaRenderTarget(
     uint64_t renderTargetNamespace, uint32_t colorPhysicalAddress,
     std::string* error) {
-#if defined(USE_OPENGLES) || defined(__APPLE__)
+#if defined(__APPLE__) || (defined(USE_OPENGLES) && !defined(NEBBY_PICA_GLES3))
     SetPicaGlError(error, "native PICA requires OpenGL 4.3");
     return false;
 #else
@@ -1765,7 +2021,7 @@ bool GfxRenderingAPIOGL::ClearPicaRenderTarget(
 
 bool GfxRenderingAPIOGL::SubmitPicaMemoryFill(
     const GfxNativePicaMemoryFillView& fill, std::string* error) {
-#if defined(USE_OPENGLES) || defined(__APPLE__)
+#if defined(__APPLE__) || (defined(USE_OPENGLES) && !defined(NEBBY_PICA_GLES3))
     SetPicaGlError(error, "native PICA requires OpenGL 4.3");
     return false;
 #else
@@ -1802,7 +2058,7 @@ bool GfxRenderingAPIOGL::QueuePicaCompletion(
         SetPicaGlError(error, "PICA completion identity is invalid");
         return false;
     }
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
     // SubmitPicaDraw has already copied every guest source span into
     // backend-owned GL buffers/textures. A completion acknowledges that copy;
     // it does not need to idle the GPU. GL preserves command ordering through
@@ -1826,7 +2082,7 @@ bool GfxRenderingAPIOGL::ResetPicaState(std::string* error) {
         if (!mNativePica) {
             throw std::runtime_error("PICA OpenGL backend is not initialized");
         }
-#if !defined(USE_OPENGLES) && !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(USE_OPENGLES) || defined(NEBBY_PICA_GLES3))
         glFinish();
 #endif
         InitNativePica();

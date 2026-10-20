@@ -114,6 +114,20 @@ impl Desktop {
         Ok(m)
     }
     pub fn command(&self, p: &CommandPlan, kind: &str) -> Result<Child, String> {
+        if kind=="launch" && p.environment.get("NEBBY_PRESENCE_ENABLED").is_some_and(|v|v=="1") {
+            let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check presence runtime: {e}"))?;
+            if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="presence=true") || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="presence_protocol=2") {
+                return Err("Multiplayer presence requires Build / Update Recomp before launch.".into());
+            }
+        }
+
+        if kind=="launch" && p.environment.get("NEBBY_TRAINER_ENABLED").is_some_and(|v|v=="1") {
+            let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check trainer runtime: {e}"))?;
+            if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="trainer=true") {
+                return Err("Trainer requires Build / Update Recomp before launch.".into());
+            }
+        }
+
         if kind=="launch" && p.environment.get("NEBBY_SCENE_ASPECT").is_some_and(|v|v=="16:9") {
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check widescreen runtime: {e}"))?;
             if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="scene_projection=true") {
@@ -153,7 +167,45 @@ impl Desktop {
             .stderr(log)
             ;
         let libraries=app_root().join("lib");
-        if libraries.is_dir(){
+        if kind == "build" {
+            // Build tools (cmake, cargo, rustc, gcc) link against the system
+            // OpenSSL in /usr/lib. Inheriting the bundled runtime lib/ (old
+            // OpenSSL 3.0 with only OPENSSL_3.0.x symbols) via LD_LIBRARY_PATH
+            // makes system cmake abort with:
+            //   libcrypto.so.3: version `OPENSSL_3.3.0/3.4.0/3.6.0' not found
+            // so builds must run with a sanitized library path.
+            command.env_remove("LD_LIBRARY_PATH");
+            if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
+                let kept: Vec<PathBuf> = std::env::split_paths(&existing)
+                    .filter(|p| *p != libraries)
+                    .collect();
+                if !kept.is_empty() {
+                    if let Ok(value) = std::env::join_paths(kept) {
+                        command.env("LD_LIBRARY_PATH", value);
+                    }
+                }
+            }
+        } else if p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo") {
+            // Nemo (Switch) runs as a desktop binary built against the system
+            // C++ runtime. Nebby's bundled lib/ ships an older libstdc++
+            // (GLIBCXX_3.4.35 missing), so prepending it aborts at startup.
+            // Prefer the runtime's own sibling lib/ (vendor va libs), else
+            // leave the system path untouched.
+            command.env_remove("LD_LIBRARY_PATH");
+            let mut paths: Vec<PathBuf> = Vec::new();
+            if let Some(parent) = Path::new(&p.executable).parent() {
+                let vendor = parent.join("lib");
+                if vendor.is_dir() { paths.push(vendor); }
+                if let Some(grand) = parent.parent() {
+                    let vendor = grand.join("lib");
+                    if vendor.is_dir() && !paths.contains(&vendor) { paths.push(vendor); }
+                }
+            }
+            if let Some(existing)=std::env::var_os("LD_LIBRARY_PATH"){
+                paths.extend(std::env::split_paths(&existing).filter(|item|*item!=libraries));
+            }
+            if !paths.is_empty(){if let Ok(value)=std::env::join_paths(paths){command.env("LD_LIBRARY_PATH",value);}}
+        } else if libraries.is_dir(){
             let mut paths=vec![libraries];
             let library_path=if cfg!(windows){"PATH"}else{"LD_LIBRARY_PATH"};
             if let Some(existing)=std::env::var_os(library_path){paths.extend(std::env::split_paths(&existing));}

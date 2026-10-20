@@ -1,0 +1,11 @@
+{
+  "id":"pokemon-trainer",
+  "name":"Pokémon Trainer",
+  "description":"Moon trainer: free camera, visual model override, infinite player HP, EXP multiplier and walk through walls. Requires Build / Update Recomp.",
+  "titles":["0004000000175E00"],
+  "revisions":["1.0"],
+  "platforms":["desktop"],
+  "required_features":["renderer","input"],
+  "available":true,
+  "environment":{}
+}

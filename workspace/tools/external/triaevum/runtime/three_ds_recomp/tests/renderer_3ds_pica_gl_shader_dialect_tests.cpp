@@ -63,5 +63,38 @@ TEST(PicaGlShaderDialect, RejectsNonzeroSetsAndVulkanOnlyResources) {
         translated, &error));
 }
 
+TEST(PicaGlShaderDialect, EsOffsetLookupAvoidsAdrenoIntegerConditionalBug) {
+    const std::string canonical =
+        "#version 450\n"
+        "layout(set=0,binding=0,std140) uniform PicaVertexUniforms { vec4 f[96]; } uniforms;\n"
+        "vec4 get_offset_register(int base_index, int offset) {\n"
+        "int fixed_offset = offset >= -128 && offset <= 127 ? offset : 0;\n"
+        "uint index = uint((base_index + fixed_offset) & 0x7F);\n"
+        "return index < 96u ? uniforms.f[index] : vec4(1.0);\n}\n";
+    std::string translated;
+    std::string error;
+    ASSERT_TRUE(TranslatePicaShaderToOpenGlEs300(canonical, true, translated, &error)) << error;
+    EXPECT_NE(translated.find("if (offset < -128 || offset > 127) fixed_offset = 0;"), std::string::npos);
+    EXPECT_EQ(translated.find("? offset : 0"), std::string::npos);
+    EXPECT_NE(translated.find("uniforms.f[index]"), std::string::npos);
+    ASSERT_TRUE(TranslatePicaShaderToOpenGl43(canonical, translated, &error)) << error;
+    EXPECT_NE(translated.find("? offset : 0"), std::string::npos);
+}
+
+TEST(PicaGlShaderDialect, EsCombinerUsesMultiplyAddWithoutFmaBuiltin) {
+    const std::string canonical =
+        "#version 450\nlayout(location=0) out vec4 color;\n"
+        "void main() { color=vec4(fma(vec3(0.5),vec3(0.25),vec3(0.125)),fma(0.5,0.25,0.125)); }\n";
+    std::string translated;
+    std::string error;
+    ASSERT_TRUE(TranslatePicaShaderToOpenGlEs300(canonical, false, translated, &error)) << error;
+    EXPECT_NE(translated.find("vec3 nebby_fma(vec3 a, vec3 b, vec3 c)"), std::string::npos);
+    EXPECT_NE(translated.find("vec4(nebby_fma(vec3"), std::string::npos);
+    EXPECT_NE(translated.find(",nebby_fma(0.5"), std::string::npos);
+    ASSERT_TRUE(TranslatePicaShaderToOpenGl43(canonical, translated, &error)) << error;
+    EXPECT_EQ(translated.find("nebby_fma"), std::string::npos);
+    EXPECT_NE(translated.find("vec4(fma(vec3"), std::string::npos);
+}
+
 } // namespace
 } // namespace Fast::Renderer3ds

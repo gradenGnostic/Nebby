@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.NebbyMoon" parent="android:Theme.Material.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowBackground">#141221</item>
+        <item name="android:colorAccent">#C0A5F3</item>
+        <item name="android:textColorPrimary">#EEEAF8</item>
+        <item name="android:textColorSecondary">#A29BB5</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarColor">#141221</item>
     </style>
 </resources>

@@ -53,6 +53,17 @@ pub fn query_memory(registers:&mut [u32;16],memory:&impl QueryMemory){
     registers[0]=0;registers[1]=info.base;registers[2]=info.size;
     registers[3]=info.permission;registers[4]=info.state;registers[5]=0;
 }
+/// Best-effort svcGetSystemInfo (0x3C). Titles that probe it early (Alpha
+/// Sapphire queries type 0 / param 0 at boot) continue with a zeroed result;
+/// unknown types are logged so real values can be filled in per title.
+pub fn get_system_info<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],memory:&mut crate::memory::address_space::AddressSpace){
+    NATIVE.fetch_add(1,Relaxed);
+    let _=kernel;
+    let out=registers[0];let kind=registers[1];let param=registers[2];
+    eprintln!("NATIVE_SVC_GETSYSTEMINFO type={kind:#x} param={param:#x} out={out:#x}");
+    if out!=0&&!crate::memory::address_space::AddressSpace::write_bytes(memory,out,&[0;8]){registers[0]=0xe0e01bf5;return;}
+    registers[0]=0;
+}
 pub trait SharedBacking{fn shared_backing(&mut self,address:u32,size:u32)->Result<u32,u32>;}
 pub trait SharedMapping{fn map_shared(&mut self,address:u32,physical:u32,size:u32,permission:u32)->Result<u32,u32>;}
 pub trait SharedUnmapping{fn unmap_shared(&mut self,address:u32,size:u32)->Result<(),u32>;}
@@ -81,12 +92,15 @@ pub fn connect_to_port<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,re
 }
 pub fn map_memory_block<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],memory:&mut impl SharedMapping)->Option<(String,u32,u32)>{
     NATIVE.fetch_add(1,Relaxed);
-    let Some(object)=kernel.resolve(registers[0])else{registers[0]=INVALID_HANDLE;return None;};
-    let Some(KObject::SharedMemory(block))=kernel.objects.get(object)else{registers[0]=INVALID_HANDLE;return None;};
+    let Some(object)=kernel.resolve(registers[0])else{registers[0]=INVALID_HANDLE;eprintln!("NATIVE_SVC_MAPBLOCK handle={:08x} -> INVALID_HANDLE",registers[0]);return None;};
+    let Some(KObject::SharedMemory(block))=kernel.objects.get(object)else{registers[0]=INVALID_HANDLE;eprintln!("NATIVE_SVC_MAPBLOCK handle={:08x} -> NOT_SHARED",registers[0]);return None;};
     let physical=block.paddr;let size=block.size;let name=block.name.clone();
-    let address=match memory.map_shared(registers[1],physical,size,registers[2]){Ok(address)=>address,Err(result)=>{registers[0]=result;return None;}};
+    let address=match memory.map_shared(registers[1],physical,size,registers[2]){Ok(address)=>address,Err(result)=>{registers[0]=result;eprintln!("NATIVE_SVC_MAPBLOCK {name} map failed");return None;}};
     if let Some(KObject::SharedMemory(block))=kernel.objects.get_mut(object){block.mapped_at=Some(address);}
-    registers[0]=0;Some((name,address,physical))
+    // Real kernels write the chosen address back when addr=0 asked the
+    // kernel to pick; without this every addr=0 mapping reads back null.
+    registers[1]=address;
+    registers[0]=0;eprintln!("NATIVE_SVC_MAPBLOCK {name} -> {:08x}",address);Some((name,address,physical))
 }
 pub fn create_memory_block<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],memory:&mut impl SharedBacking){
     NATIVE.fetch_add(1,Relaxed);
@@ -154,10 +168,14 @@ pub fn session_target<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,reg
 fn nanos_to_ticks(nanos:u64)->u64{(nanos/1_000_000_000)*CPU_CLOCK_HZ+(nanos%1_000_000_000)*CPU_CLOCK_HZ/1_000_000_000}
 pub fn wait<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],tick:u64,handles:&[u32],wait_all:bool,timeout:i64,syscall:WaitSyscall){
     NATIVE.fetch_add(1,Relaxed);
+    static LOGGED:std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
     let mut objects=Vec::with_capacity(handles.len());
     for &handle in handles{
         let Some(object)=kernel.resolve(handle)else{registers[0]=INVALID_HANDLE;return;};
         if !matches!(kernel.objects.get(object),Some(KObject::Event(_)|KObject::Mutex(_)|KObject::Semaphore(_)|KObject::Timer(_)|KObject::Thread(_)|KObject::ClientSession(_)|KObject::ClientPort(_))){registers[0]=INVALID_HANDLE;return;}
+        if LOGGED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)%2000000==0{
+            eprintln!("NATIVE_WAIT thread={:?} handle={handle:#010x} kind={} timeout={timeout}",kernel.current_thread,kernel.objects.get(object).map(|o|o.type_name()).unwrap_or("?"));
+        }
         objects.push(object);
     }
     let Some(id)=kernel.current_thread else{registers[0]=0;return;};

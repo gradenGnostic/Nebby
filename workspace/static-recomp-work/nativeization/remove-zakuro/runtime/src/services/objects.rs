@@ -8,14 +8,28 @@ pub struct ServiceObjects {
     mirrors:HashMap<u32,ObjectId>,
     y2r_event:Option<ObjectId>,
     apt_parameter:Option<ObjectId>,
+    // Pre-created guest handle for the synthesized shared-font block returned
+    // by APT GetSharedFont (0x44). Set by titles whose backend has no font
+    // service yet; titles with a real implementation leave this unset and
+    // dispatch to the backend as before.
+    font:Option<u32>,
 }
 impl ServiceObjects {
-    pub fn new(router:ServiceRouter)->Self{Self{router,mirrors:HashMap::new(),y2r_event:None,apt_parameter:None}}
+    pub fn new(router:ServiceRouter)->Self{Self{router,mirrors:HashMap::new(),y2r_event:None,apt_parameter:None,font:None}}
+    pub fn set_shared_font(&mut self,handle:u32){self.font=Some(handle);}
     pub fn dispatch<C:ExecutionContext,R,M:ServiceMemory>(&mut self,service:u32,words:&mut[u32;64],memory:&mut M,static_table:u32,kernel:&mut NativeScheduler<C,R>)->Result<(),String>{
         let command=(words[0]>>16)as u16;
         let request_header=crate::ipc::message::Header(words[0]);
         let request_words=(1+request_header.normal_params()+request_header.translate_params()).min(64)as usize;
         let request=*words;
+        if service==2&&command==0x44{
+            if let Some(handle)=self.font{
+                // Exact Zakuro GetSharedFont shape: Header::new(0x44,2,2),
+                // result, mapped address, handles descriptor, block handle.
+                words[0]=0x00440082;words[1]=0;words[2]=0x10001000;words[3]=0;words[4]=handle;words[5]=0;
+                return Ok(());
+            }
+        }
         let result=self.router.dispatch(service,words,memory,static_table);
         if result<0{return Err(format!("native service {service} rejected command {command:04x}: {result}; request={:08x?}",&request[..request_words]));}
         if service==2||service==3 {

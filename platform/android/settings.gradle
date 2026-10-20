@@ -14,3 +14,9 @@ dependencyResolutionManagement {
 }
 rootProject.name = "nebby-moon-android"
 include(":app")
+
+include(":launcher")
+
+// ARMv7 / Android 5 GLES 3.0 host for the ASUS K01E. Separate module so the
+// working ARM64 app and launcher are unaffected.
+include(":k01e")

@@ -1,3 +1,5 @@
+#[cfg(nebby_presence)]
+mod presence_network { include!(concat!(env!("NEBBY_PRESENCE_ROOT"),"/runtime/network.rs")); }
 // Native title composition, independent of any Zakuro application/runtime crate.
 use pokemon3ds_runtime::{process::{image::{NativeProcessImage,TitleProfile},owner::{NativeProcess,ProcessLayout,ProcessServices},pages::KernelPages},execution::aot::{Linked,Stop},scheduler::ThreadProfile,services::{directory::ServiceNamespace,objects::ServiceObjects,router::ServiceRouter,hid::HidSession,dsp::DspSession,gsp::GspSession}};
 use std::{ffi::c_void,ptr::addr_of,path::Path};
@@ -24,6 +26,13 @@ fn console_identity(root:&Path)->std::io::Result<u64>{
 }
 fn main(){
     if std::env::args().nth(1).as_deref()==Some("--capabilities") {
+        let trainer={
+            #[cfg(nebby_trainer)] {unsafe extern "C"{fn nebby_trainer_abi()->u32;} unsafe{nebby_trainer_abi()==1}}
+            #[cfg(not(nebby_trainer))] {false}
+        };
+        println!("presence={}",cfg!(nebby_presence));
+        println!("presence_protocol={}",if cfg!(nebby_presence){2}else{0});
+        println!("trainer={trainer}");
         println!("modern_camera={}",cfg!(nebby_modern_camera));
         println!("modern_camera_axes={}",cfg!(nebby_modern_camera));
         println!("scene_projection={}",cfg!(nebby_scene_projection)||cfg!(nebby_alpha_mods));return;
@@ -78,12 +87,16 @@ fn main(){
     unsafe{moon_battle_touch_observer(window.title_observer_u32(c"moon_battle_touch_observed"));}
     #[cfg(nebby_scene_projection)]
     let screen_context=window.title_observer_u32(c"moon_single_screen_context");
-    let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).unwrap();
+    let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).map_err(|error|{eprintln!("native host audio unavailable, continuing without host sound: {error}");error}).ok();
     let started=std::time::Instant::now();
     let mut host_pacer=pokemon3ds_runtime::execution::pump::HostPacer::default();
     let profiling=std::env::var_os("NEBBY_PROFILE_RUNTIME").is_some();
     let mut profile_since=std::time::Instant::now();
     let(mut phase_ns,mut profile_frames,mut profile_tick)=([0u128;4],0u64,0u64);
+    #[cfg(nebby_presence)]
+    let mut presence=match presence_network::Peer::from_env(){Ok(p)=>p,Err(e)=>{eprintln!("{e}");return;}};
+    #[cfg(nebby_presence)]
+    let mut presence_remote=presence_network::Pose::default();
     let mut gamepads=pokemon3ds_runtime::platform::gamepad::Gamepads::new();
     let mut timing=pokemon3ds_runtime::execution::pump::ProcessTiming::new(pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ/60,160*8192,8192);
     eprintln!("MOON_NATIVE_BOOTSTRAP zakuro_runtime_libraries=0 {}",process.recompiled.as_ref().unwrap().describe());
@@ -135,6 +148,30 @@ fn main(){
                 let (pages,_)=p.memory.page_tables();
                 alpha_camera_movement(pages,&mut input.circle_x,&mut input.circle_y);
             }
+            #[cfg(nebby_presence)]
+            if let Some(peer)=presence.as_mut(){
+                use pokemon3ds_runtime::execution::aot::AotMemory;
+                unsafe extern "C"{fn moon_presence_frame(reads:*const *mut u8,writes:*const *mut u8,seconds:f64,local:*mut presence_network::Pose,remote:*const presence_network::Pose);}
+                let(reads,writes)=p.memory.page_tables();
+                let mut local=presence_network::Pose::default();
+                unsafe{moon_presence_frame(reads,writes,started.elapsed().as_secs_f64(),&mut local,&presence_remote);}
+                match peer.poll(local){Ok(remote)=>presence_remote=remote,Err(e)=>{eprintln!("Presence stopped: {e}");presence_remote=Default::default();}}
+            }
+            #[cfg(nebby_trainer)]
+            {
+                use pokemon3ds_runtime::execution::aot::AotMemory;
+                unsafe extern "C" {
+                    fn moon_trainer_frame(reads:*const *mut u8,writes:*const *mut u8,battle:u32,buttons:*mut u32,x:*mut f32,y:*mut f32,camera_active:u32);
+                }
+                let battle=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("Battle"));
+                let base=battle.map_or(0,|m|m.base);
+                let(reads,writes)=p.memory.page_tables();
+                let active={
+                    #[cfg(nebby_modern_camera)] {unsafe extern "C"{fn modern_camera_capture_requested()->u32;} unsafe{modern_camera_capture_requested()}}
+                    #[cfg(not(nebby_modern_camera))] {0}
+                };
+                unsafe{moon_trainer_frame(reads,writes,base,&mut input.buttons,&mut input.circle_x,&mut input.circle_y,active);}
+            }
             pokemon3ds_runtime::platform::input::update(pokemon3ds_runtime::platform::input::PcInputState::new(input.buttons,input.circle_x,input.circle_y).with_press_edges(input.pressed_buttons,input.pressed_circle));
             services.hid.sample(pokemon3ds_runtime::services::hid::HidInput{buttons:input.buttons,circle_x:input.circle_x,circle_y:input.circle_y,touch:(input.touch_down!=0).then_some((input.touch_x.clamp(0,319)as u16,input.touch_y.clamp(0,239)as u16))},tick,&mut p.memory,&mut p.kernel).unwrap();
             services.gsp.vblank(&mut pokemon3ds_runtime::platform::gpu::GpuHost{memory:&mut p.memory,gpu:p.gpu.as_mut().unwrap()},&mut p.kernel).unwrap();
@@ -155,7 +192,7 @@ fn main(){
                 }
             }
         }
-        while timing.audio_due(tick){let p=&mut *process;let pcm=p.services.as_mut().unwrap().dsp.frame(&mut p.memory,&mut p.kernel).unwrap();audio.push(&pcm);}
+        while timing.audio_due(tick){let p=&mut *process;let pcm=p.services.as_mut().unwrap().dsp.frame(&mut p.memory,&mut p.kernel).unwrap();if let Some(audio)=&audio{audio.push(&pcm);}}
         if timing.preempt_due(tick){process.kernel.reschedule_pending=true;}
         let audio_running=process.services.as_ref().unwrap().dsp.running;
         if !pokemon3ds_runtime::execution::pump::prepare(&mut process.cpu,&mut process.kernel,&timing,None,audio_running){continue;}

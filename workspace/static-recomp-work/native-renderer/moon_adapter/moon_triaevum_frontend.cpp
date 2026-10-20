@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -114,6 +115,8 @@ struct MoonRuntime {
     uint64_t submitAttempts = 0;
     uint64_t submitSuccess = 0;
     uint64_t submitRejected = 0;
+    std::string lastBridgeError;
+    std::atomic<uint64_t> bridgeErrors{0};
     uint64_t transferCount = 0;
     uint64_t framesStarted = 0;
     uint64_t framesCompleted = 0;
@@ -617,6 +620,9 @@ extern "C" uint64_t moon_triaevum_submit_pica(
         return runtime.sink.draws;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "TRIAEVUM_BRIDGE_ERROR: %s\n", error.what());
+        // No mutex here: this catch runs with the submit-path lock held.
+        runtime.lastBridgeError = error.what();
+        runtime.bridgeErrors.fetch_add(1, std::memory_order_relaxed);
         return UINT64_MAX;
     } catch (...) {
         return UINT64_MAX;
@@ -642,6 +648,49 @@ extern "C" uint64_t moon_triaevum_rejected_plans() noexcept {
 extern "C" uint64_t moon_triaevum_vertex_buffers() noexcept { return runtime.vertexBuffers; }
 extern "C" uint64_t moon_triaevum_index_buffers() noexcept { return runtime.indexBuffers; }
 extern "C" uint64_t moon_triaevum_textures() noexcept { return runtime.textures; }
+extern "C" uint64_t moon_triaevum_frames_started() noexcept { return runtime.framesStarted; }
+extern "C" uint64_t moon_triaevum_frames_completed() noexcept { return runtime.framesCompleted; }
+extern "C" uint64_t moon_triaevum_frames_presented() noexcept { return runtime.framesPresented; }
+extern "C" uint64_t moon_triaevum_transfer_count() noexcept { return runtime.transferCount; }
+extern "C" uint64_t moon_triaevum_bridge_errors() noexcept {
+    return runtime.bridgeErrors.load(std::memory_order_relaxed);
+}
+extern "C" const char* moon_triaevum_bridge_error() noexcept {
+    return runtime.lastBridgeError.c_str();
+}
+static uint64_t moon_frame_debug_pack(bool a, bool b, bool c, bool d) noexcept {
+    return (a ? 1ULL : 0ULL) | (b ? 2ULL : 0ULL) | (c ? 4ULL : 0ULL) | (d ? 8ULL : 0ULL);
+}
+extern "C" uint64_t moon_triaevum_frame_gating() noexcept {
+    // Bit0 initialized, bit1 frameActive, bit2 frameSubmitted,
+    // bit3 swapchainDirty. Zero backend (never created) yields all zero.
+    if (!runtime.nativeBackend) return 0;
+    try {
+        const auto snapshot = runtime.nativeBackend->DebugFrameStart();
+        return moon_frame_debug_pack(snapshot.initialized, snapshot.frameActive,
+            snapshot.frameSubmitted, snapshot.swapchainDirty);
+    } catch (...) { return 0; }
+}
+extern "C" uint64_t moon_triaevum_swapchain_extent() noexcept {
+    if (!runtime.nativeBackend) return 0;
+    try {
+        const auto snapshot = runtime.nativeBackend->DebugFrameStart();
+        return (uint64_t(snapshot.swapchainWidth) << 32) | snapshot.swapchainHeight;
+    } catch (...) { return 0; }
+}
+extern "C" uint64_t moon_triaevum_window_extent() noexcept {
+    if (!runtime.nativeBackend) return 0;
+    try {
+        const auto snapshot = runtime.nativeBackend->DebugFrameStart();
+        return (uint64_t(snapshot.windowWidth) << 32) | snapshot.windowHeight;
+    } catch (...) { return 0; }
+}
+extern "C" uint64_t moon_triaevum_nri_active() noexcept {
+    if (!runtime.nativeBackend) return 0;
+    try {
+        return runtime.nativeBackend->DebugFrameStart().nriSwapchainActive ? 1 : 0;
+    } catch (...) { return 0; }
+}
 
 extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, uint32_t inputSize, uint32_t outputSize, uint32_t flags, void* memoryContext, GuestRead guestRead) noexcept {
     try {

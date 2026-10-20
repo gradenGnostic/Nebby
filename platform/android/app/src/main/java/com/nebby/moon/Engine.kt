@@ -16,6 +16,17 @@ object Engine {
     fun pushInput(buttons: Int, circleX: Float = 0f, circleY: Float = 0f) {
         nativeEnginePushInput(buttons, circleX, circleY)
     }
+    fun orbitCamera(x: Float, y: Float) = nativeCameraInput(x, y, 0)
+    fun recenterCamera() = nativeCameraInput(0f, 0f, 1)
+    fun cameraActive() = nativeCameraActive() != 0
+    fun touch(x: Float, y: Float, down: Boolean) = nativeTouchInput(x, y, if(down)1 else 0)
+    fun layout(mode: Int) = nativeLayout(mode)
+    fun releaseInput() = nativeReleaseInput()
+    private external fun nativeCameraInput(x: Float, y: Float, recenter: Int)
+    private external fun nativeCameraActive(): Int
+    private external fun nativeTouchInput(x: Float, y: Float, down: Int)
+    private external fun nativeLayout(mode: Int)
+    private external fun nativeReleaseInput()
 
     fun describe(status: Int): String {
         val parts = mutableListOf<String>()

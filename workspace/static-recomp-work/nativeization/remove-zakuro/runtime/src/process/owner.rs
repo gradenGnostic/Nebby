@@ -146,7 +146,6 @@ impl NativeProcess {
                 self.services.as_mut().ok_or("native service objects not attached")?.objects
                     .dispatch(service,&mut words,&mut self.memory,tls.checked_add(0x180).ok_or("native static buffer table overflow")?,&mut self.kernel)?;
             }
-            kind=>return Err(format!("native process service hook not connected: {kind:?}")),
         }
         if words[1] & 0x80000000 != 0 {
             log::warn!("NATIVE_IPC_ERROR service={} request={request_header:08x} result={:08x}",target.name(),words[1]);
@@ -182,6 +181,7 @@ impl NativeProcess {
             0x22=>svc::arbitrate(&mut self.kernel,&mut self.cpu.regs,tick,&mut self.memory),
             0x24|0x25=>{svc::wait_registers(&mut self.kernel,&mut self.cpu.regs,tick,&mut self.memory,number);}
             0x2b=>{let committed=self.memory.region_used(self.kernel.memory_region)as u64;svc::process_info(&mut self.kernel,&mut self.cpu.regs,committed);}
+            0x3c=>svc::get_system_info(&mut self.kernel,&mut self.cpu.regs,&mut self.memory),
             0x2d=>{
                 let pointer=self.cpu.regs[1];let mut name=Vec::new();let mut terminated=false;
                 for offset in 0..12{

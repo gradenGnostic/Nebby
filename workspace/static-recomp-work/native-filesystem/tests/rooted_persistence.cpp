@@ -5,6 +5,10 @@
 #include <fstream>
 #include <iostream>
 #include <chrono>
+#if defined(__ANDROID__) && !defined(__LP64__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 using namespace triaevum::module;
 int main() {
   std::filesystem::path base;
@@ -31,6 +35,25 @@ int main() {
   assert(fs->Flush(file.handle) == 0);
   assert(fs->Resize(file.handle, 12) == 0);
   assert(fs->Close(file.handle) == 0);
+#if defined(__ANDROID__) && !defined(__LP64__)
+  {
+    const auto largePath=base/"large-image";
+    const int fd=::open(largePath.c_str(),O_CREAT|O_TRUNC|O_RDWR|O_CLOEXEC,0600);
+    assert(fd>=0);
+    constexpr off64_t offset=off64_t{3}<<30;
+    assert(::pwrite64(fd,bytes.data(),bytes.size(),offset)==static_cast<ssize_t>(bytes.size()));
+    ::close(fd);
+    auto largeConfig=config;largeConfig.contentFiles.emplace("large",largePath);
+    auto largeFs=RootedFilesystemBackendV1::Create(std::move(largeConfig));
+    FilesystemOpenResultV1 opened;
+    assert(largeFs&&largeFs->Open(TRIAEVUM_FILESYSTEM_CONTENT_V1,"large",TRIAEVUM_FILESYSTEM_OPEN_READ_V1,&opened)==0);
+    std::array<uint8_t,4> marker{};FilesystemReadResultV1 result;
+    assert(largeFs->Read(opened.handle,offset,marker,&result)==0);
+    assert(marker==bytes&&result.returnedSize==4&&result.endOfFile);
+    assert(largeFs->Close(opened.handle)==0);
+    std::cout<<"PASS 32-bit content read at 3 GiB offset\n";
+  }
+#endif
   assert(fs->CreateDirectory("archive") == 0);
   assert(fs->Open(save, "archive/data", flags, &file) == 0);
   assert(fs->Write(file.handle, 0, bytes, &written) == 0);

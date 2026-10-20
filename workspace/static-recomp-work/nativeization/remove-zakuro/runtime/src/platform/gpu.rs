@@ -79,29 +79,57 @@ impl NativeGpu {
     /// framebuffer rendered by the reference backend participates here.
     fn cpu_transfer(&mut self,memory:&mut AddressSpace,words:&[u32])->Result<(),String>{
         let flags=words[4];let format=(flags>>8)&7;
-        let out_format=(flags>>12)&7;
-        if format>4||out_format>4||flags&(3<<24)!=0{return Err(format!("native CPU transfer conversion unsupported flags={flags:08x}"));}
+        let out_format=(flags>>12)&7;let scaling=(flags>>24)&3;
+        // Bit 3 and bit 16 are unused by the transfer engine; bits 24-25 select
+        // the hardware 2:1 box filter (0 none, 1 horizontal, 2 both). The
+        // reference backend accepts scaling up to 2, so the CPU fallback must
+        // too; rejecting it aborts the whole GSP command queue.
+        if format>4||out_format>4||scaling>2||flags&8!=0||flags&0x10000!=0{return Err(format!("native CPU transfer conversion unsupported flags={flags:08x}"));}
         let bpp=match format{0=>4,1=>3,_=>2};let obpp=match out_format{0=>4,1=>3,_=>2};
         let(w,h)=(words[2]&65535,words[2]>>16);let(ow,oh)=(words[3]&65535,words[3]>>16);
-        let length=|x:u32,y:u32|x.checked_mul(y).and_then(|v|v.checked_mul(bpp)).filter(|&v|v<=16<<20).map(|v|v as usize).ok_or("native transfer dimensions invalid");
-        let mut input=vec![0;length(w,h)?];let out_len=ow.checked_mul(oh).and_then(|v|v.checked_mul(obpp)).filter(|&v|v<=16<<20).ok_or("native output dimensions invalid")?;let mut output=vec![0;out_len as usize];
+        if w==0||h==0||ow==0||oh==0{return Err("native transfer zero extent".into());}
+        let length=|x:u32,y:u32,bpp:u32|x.checked_mul(y).and_then(|v|v.checked_mul(bpp)).filter(|&v|v<=16<<20).map(|v|v as usize).ok_or("native transfer dimensions invalid");
+        let mut input=vec![0;length(w,h,bpp)?];let out_len=length(ow,oh,obpp)?;let mut output=vec![0;out_len];
         if !memory.read_gpu(words[0],&mut input)||!memory.read_gpu(words[1],&mut output){return Err("native transfer backing unavailable".into());}
         let linear=flags&2!=0;let tiled=linear!=(flags&32!=0);
         let offset=|x:u32,y:u32,width:u32,tiled:bool,bpp:u32|->usize{
             let pixel=if tiled{let m=(x&1)|((y&1)<<1)|((x&2)<<1)|((y&2)<<2)|((x&4)<<2)|((y&4)<<3);((y/8)*(width/8)+x/8)*64+m}else{y*width+x};(pixel*bpp)as usize
         };
-        for y in 0..h.min(oh){for x in 0..w.min(ow){
-            let sy=if flags&1!=0{h-1-y}else{y};let src=offset(x,sy,w,!linear,bpp);let dst=offset(x,y,ow,tiled,obpp);
-            let value=input.get(src..src+bpp as usize).ok_or("native transfer source layout invalid")?;
+        let decode=|value:&[u8]|->[u8;4]{
+            if format==0{[value[3],value[2],value[1],value[0]]}
+            else if format==1{[value[2],value[1],value[0],255]}
+            else{let v=u16::from_le_bytes([value[0],value[1]])as u32;let expand=|v:u32,bits:u32|((v*255)/((1<<bits)-1))as u8;
+                match format{2=>[expand(v>>11,5),expand((v>>5)&63,6),expand(v&31,5),255],3=>[expand(v>>11,5),expand((v>>6)&31,5),expand((v>>1)&31,5),if v&1!=0{255}else{0}],_=>[expand(v>>12,4),expand((v>>8)&15,4),expand((v>>4)&15,4),expand(v&15,4)]}}
+        };
+        let encode=|target:&mut[u8],rgba:[u8;4]|{
+            match out_format{0=>target.copy_from_slice(&[rgba[3],rgba[2],rgba[1],rgba[0]]),1=>target.copy_from_slice(&[rgba[2],rgba[1],rgba[0]]),_=>{
+                let[r,g,b,a]=rgba.map(u16::from);let v=match out_format{2=>(r>>3)<<11|(g>>2)<<5|(b>>3),3=>(r>>3)<<11|(g>>3)<<6|(b>>3)<<1|u16::from(a>=128),_=>(r>>4)<<12|(g>>4)<<8|(b>>4)<<4|(a>>4)};target.copy_from_slice(&v.to_le_bytes());
+            }}
+        };
+        let mut hs=if scaling!=0{2u32}else{1};let mut vs=if scaling==2{2u32}else{1};
+        // Some titles set the scaling bits on transfers whose declared extents
+        // cannot supply a box filter; fall back to nearest so the copy still
+        // completes instead of aborting the GSP queue.
+        if ow.saturating_mul(hs)>w{hs=1;}if oh.saturating_mul(vs)>h{vs=1;}
+        for y in 0..oh{for x in 0..ow{
+            let dst=offset(x,y,ow,tiled,obpp);
             let target=output.get_mut(dst..dst+obpp as usize).ok_or("native transfer destination layout invalid")?;
-            if format==out_format{target.copy_from_slice(value);}else{
-                let v=if bpp==2{u16::from_le_bytes([value[0],value[1]])as u32}else{0};
-                let expand=|v:u32,bits:u32|((v*255)/((1<<bits)-1))as u8;
-                let rgba=match format{0=>[value[3],value[2],value[1],value[0]],1=>[value[2],value[1],value[0],255],2=>[expand(v>>11,5),expand((v>>5)&63,6),expand(v&31,5),255],3=>[expand(v>>11,5),expand((v>>6)&31,5),expand((v>>1)&31,5),if v&1!=0{255}else{0}],_=>[expand(v>>12,4),expand((v>>8)&15,4),expand((v>>4)&15,4),expand(v&15,4)]};
-                match out_format{0=>target.copy_from_slice(&[rgba[3],rgba[2],rgba[1],rgba[0]]),1=>target.copy_from_slice(&[rgba[2],rgba[1],rgba[0]]),_=>{
-                    let [r,g,b,a]=rgba.map(u16::from);let v=match out_format{2=>(r>>3)<<11|(g>>2)<<5|(b>>3),3=>(r>>3)<<11|(g>>3)<<6|(b>>3)<<1|u16::from(a>=128),_=>(r>>4)<<12|(g>>4)<<8|(b>>4)<<4|(a>>4)};target.copy_from_slice(&v.to_le_bytes());
-                }}
+            if format==out_format&&hs==1&&vs==1{
+                if x>=w||y>=h{continue;}
+                let sy=if flags&1!=0{h-1-y}else{y};let src=offset(x,sy,w,!linear,bpp);
+                let value=input.get(src..src+bpp as usize).ok_or("native transfer source layout invalid")?;
+                target.copy_from_slice(value);continue;
             }
+            let mut acc=[0u32;4];let mut count=0u32;
+            for j in 0..vs{for i in 0..hs{
+                let px=x*hs+i;let py=y*vs+j;if px>=w||py>=h{continue;}
+                let sy=if flags&1!=0{h-1-py}else{py};let src=offset(px,sy,w,!linear,bpp);
+                let value=input.get(src..src+bpp as usize).ok_or("native transfer source layout invalid")?;
+                let rgba=decode(value);for channel in 0..4{acc[channel]+=rgba[channel]as u32;}count+=1;
+            }}
+            if count==0{continue;}
+            let rgba=[(acc[0]/count)as u8,(acc[1]/count)as u8,(acc[2]/count)as u8,(acc[3]/count)as u8];
+            encode(target,rgba);
         }}
         if !memory.write_gpu(words[1],&output){return Err("native transfer destination unwritable".into());}Ok(())
     }

@@ -1,0 +1,42 @@
+[
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/mipmap-xhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/mipmap-mdpi_ic_launcher.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/mipmap-mdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/mipmap-hdpi_ic_launcher.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/mipmap-hdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/drawable-nodpi_nebby_brand.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/drawable-nodpi/nebby_brand.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "com.nebby.moon.launcher-main-0:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/mipmap-xxxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/drawable-nodpi_moon_cover.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/drawable-nodpi/moon_cover.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/drawable_ic_launcher_foreground.xml.flat",
+        "source": "com.nebby.moon.launcher-main-0:/drawable/ic_launcher_foreground.xml"
+    },
+    {
+        "merged": "com.nebby.moon.launcher-debug-5:/drawable-nodpi_moon_hero.png.flat",
+        "source": "com.nebby.moon.launcher-main-0:/drawable-nodpi/moon_hero.png"
+    }
+]

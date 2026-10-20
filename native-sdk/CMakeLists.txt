@@ -4,10 +4,16 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 find_package(SDL2 REQUIRED)
-find_package(Vulkan REQUIRED)
 get_filename_component(WORK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 set(DONOR "${WORK_ROOT}/tools/external/triaevum")
 set(NEBBY_VENDOR "${WORK_ROOT}/static-recomp-work/native-renderer/vendor")
+# Packaged fallback: use vendored Vulkan headers when the system SDK
+# (e.g. Arch without vulkan-headers) provides libvulkan but no vulkan.h.
+# FindVulkan honours the Vulkan_INCLUDE_DIR cache hint.
+if((NOT DEFINED Vulkan_INCLUDE_DIR OR "${Vulkan_INCLUDE_DIR}" STREQUAL "" OR "${Vulkan_INCLUDE_DIR}" MATCHES "NOTFOUND") AND EXISTS "${NEBBY_VENDOR}/vulkan_headers/include/vulkan/vulkan.h")
+  set(Vulkan_INCLUDE_DIR "${NEBBY_VENDOR}/vulkan_headers/include" CACHE PATH "Packaged Vulkan headers fallback")
+endif()
+find_package(Vulkan REQUIRED)
 if(EXISTS "${NEBBY_VENDOR}/nri/CMakeLists.txt")
   set(THREE_DS_RECOMP_NRI_SOURCE_DIR "${NEBBY_VENDOR}/nri" CACHE PATH "Packaged patched NRI source" FORCE)
 endif()

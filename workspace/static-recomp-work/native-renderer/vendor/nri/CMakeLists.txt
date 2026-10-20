@@ -429,6 +429,12 @@ target_compile_options(NRI_Shared
             $<$<NOT:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>>:
                 -Wextra
                 -Werror
+                # GCC 16 promotes maybe-uninitialized/uninitialized false
+                # positives on reference members (e.g. MemoryVK::m_Device,
+                # ObjectVal::m_Device) to errors; keep -Werror but exempt
+                # those two warnings.
+                -Wno-error=maybe-uninitialized
+                -Wno-error=uninitialized
                 -fvisibility=hidden
             >
             -Wno-missing-field-initializers

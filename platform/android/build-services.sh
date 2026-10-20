@@ -12,4 +12,8 @@ cmake -S "$HERE/services" -B "$BUILD" -G Ninja \
     -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-29 \
     -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
 cmake --build "$BUILD" --parallel "$JOBS"
+STAGE="$HERE/_deps/staged-libs/$ABI"
+mkdir -p "$STAGE"
+cp "$BUILD/gsp/libctr_native_gsp.so" "$BUILD/filesystem/libctr_native_filesystem.so" "$STAGE/"
+"$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$STAGE/libctr_native_gsp.so" "$STAGE/libctr_native_filesystem.so"
 echo "services built: $BUILD (ABI $ABI)"

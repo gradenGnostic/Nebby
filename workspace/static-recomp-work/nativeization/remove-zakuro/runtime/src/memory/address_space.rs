@@ -22,6 +22,13 @@ fn fill_pattern(output:&mut[u8],value:u32,width:usize){
         }}
     }
 }
+/// Temporary diagnostic for the Alpha Sapphire font/flag handshake. It fires on
+/// every guest write inside a few hot ranges, so it stays off unless
+/// NEBBY_NATIVE_WATCH is set.
+fn native_watch_enabled()->bool{
+    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ENABLED.get_or_init(||std::env::var_os("NEBBY_NATIVE_WATCH").is_some())
+}
 #[cfg(test)]mod alias_tests{
     use super::*;
     use crate::process::svc::AllocationMemory;
@@ -202,6 +209,9 @@ impl AddressSpace {
     }
     pub fn write_bytes(&mut self,address:u32,bytes:&[u8])->bool {
         if !self.check_span(address,bytes.len(),true){return false;}
+        if (0x10001000..0x10009000).contains(&address)||(0x617280..0x617290).contains(&address)||(0x989680..0x9896c0).contains(&address){
+            if native_watch_enabled(){eprintln!("NATIVE_WATCH_WRITE {:08x}+{:x} first={:02x?}",address,bytes.len(),&bytes[..bytes.len().min(8)]);}
+        }
         let mut copied=0;
         while copied<bytes.len(){
             let position=address+copied as u32;let offset=(position&4095)as usize;

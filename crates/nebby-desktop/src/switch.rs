@@ -162,7 +162,7 @@ pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<
     let cached_matches=fs::read_to_string(cached.join("code.sha256")).is_ok_and(|s|s.trim()==game.code_sha256);
     let runtime=if cached_matches{cached.join("runtime/bin/nemo")}else{PathBuf::from(&settings.runtime)};
     let executable=runtime.canonicalize().map_err(|_|"Select a built Nemo executable in Switch settings or Build Recomp")?;
-    let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
+    let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into()),("SUYU_RECOMP_STRICT".into(),"0".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
     settings.mouse_look.apply(&checked.title_id,&mut plan)?;
     Ok(plan)
 }
@@ -190,7 +190,8 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
       .arg(format!("-DCPM_SOURCE_CACHE={}",source.join("external/deps/cpm").display()))
       .arg(format!("-DNEMO_RECOMP_DIR={}",generated.display()));
     for lib in ["va","va-drm"]{let path=source.join(format!("external/deps/libva-install/lib/lib{lib}.so"));if path.is_file(){configure.arg(format!("-DNEMO_{lib}_LIBRARY={}",path.display()));}}
-    run(&mut configure)?;run(Command::new(cmake).arg("--build").arg(cache.join("runtime")).args(["--target","nemo","-j2"]))?;
+    run(&mut configure)?;let jobs=std::thread::available_parallelism().map(|n|n.get().min(16)).unwrap_or(4);
+    run(Command::new(cmake).arg("--build").arg(cache.join("runtime")).args(["--target","nemo",]) .arg(format!("-j{jobs}")))?;
     fs::write(cache.join("code.sha256"),game.code_sha256).map_err(|e|e.to_string())?;Ok(())
 }
 

@@ -127,6 +127,12 @@ struct ServicesRuntime {
             if(bytes.size()>std::numeric_limits<ULONG>::max())return false;
             return BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(bytes.data()),
                 static_cast<ULONG>(bytes.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)>=0;
+#elif defined(__ANDROID__) && __ANDROID_API__ < 28
+            auto* random=std::fopen("/dev/urandom","rb");
+            if(!random)return false;
+            const bool complete=std::fread(bytes.data(),1,bytes.size(),random)==bytes.size();
+            std::fclose(random);
+            return complete;
 #else
             while(!bytes.empty()){
                 const auto n=::getrandom(bytes.data(),bytes.size(),0);

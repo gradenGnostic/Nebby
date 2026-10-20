@@ -38,6 +38,31 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
+extern "C" void* SDL_AndroidGetJNIEnv();
+extern "C" void* SDL_AndroidGetActivity();
+static jobject audio_activity = nullptr;
+
+// Use the NDK's typed JNI functions, never hard-coded function-table slots.
+// Called on SDL's game thread; the global activity outlives the audio stream.
+extern "C" bool moon_android_audio_context(void** vm_out, void** activity_out) {
+    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (!env || !vm_out || !activity_out) return false;
+    JavaVM* vm = nullptr;
+    if (env->GetJavaVM(&vm) != JNI_OK) return false;
+    auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    if (!activity) return false;
+    if (!audio_activity) audio_activity = env->NewGlobalRef(activity);
+    env->DeleteLocalRef(activity);
+    if (!audio_activity) return false;
+    *vm_out = vm; *activity_out = audio_activity;
+    return true;
+}
+extern "C" void moon_android_release_audio_context() {
+    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (env && audio_activity) env->DeleteGlobalRef(audio_activity);
+    audio_activity = nullptr;
+}
+
 namespace {
 
 // ---------------------------------------------------------------- state

@@ -1,0 +1,38 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Pure Android launcher for older/32-bit devices; no native runtime bundled.
+android {
+    namespace = "com.nebby.moon"
+    compileSdk = 34
+    defaultConfig {
+        applicationId = "com.nebby.moon"
+        minSdk = 21
+        targetSdk = 28
+        versionCode = 2
+        versionName = "0.1.0-launcher"
+    }
+    buildTypes { debug { applicationIdSuffix ".debug" } }
+    sourceSets {
+        main {
+            java.srcDirs = []
+            res.srcDirs = ["../app/src/main/res"]
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    sourceSets {
+        main {
+            kotlin.srcDirs = ["../app/src/main/java"]
+            kotlin.exclude("**/MoonGameActivity.kt", "**/VioletGameActivity.kt")
+        }
+    }
+}

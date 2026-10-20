@@ -188,9 +188,10 @@ extern "C" std::uint64_t oot3d_host_target_system_tick() {
     const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
     const auto nanoseconds =
         std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-    return static_cast<std::uint64_t>(
-        (static_cast<unsigned __int128>(nanoseconds) *
-         Oot3dSourceRuntime::kCtrSystemTickFrequency) / 1000000000ULL);
+    const auto ns = static_cast<std::uint64_t>(nanoseconds);
+    constexpr auto frequency = Oot3dSourceRuntime::kCtrSystemTickFrequency;
+    return (ns / 1000000000ULL) * frequency +
+           ((ns % 1000000000ULL) * frequency) / 1000000000ULL;
 }
 
 extern "C" void* oot3d_host_owner_actor_global_resolve(std::uint32_t address) {

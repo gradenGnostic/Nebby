@@ -40,51 +40,47 @@ class MoonGameActivity : SDLActivity() {
         addOverlay()
     }
 
-    private var overlayButtons: Int = 0
+    private lateinit var controls: GameControlsView
+    private var recoveryLayout = 0
 
-    /** Touch gamepad: taps latch as press edges in the shared PcInputState
-     * pipeline (see runtime input.rs), which is what menus need. */
     private fun addOverlay() {
-        val bar = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-        }
-        val bits = listOf(
-            "A" to MoonActivity.Hid.BUTTON_A,
-            "B" to MoonActivity.Hid.BUTTON_B,
-            "X" to MoonActivity.Hid.BUTTON_X,
-            "Y" to MoonActivity.Hid.BUTTON_Y,
-            "ST" to MoonActivity.Hid.BUTTON_START,
-            "SE" to MoonActivity.Hid.BUTTON_SELECT,
-            "◀" to MoonActivity.Hid.BUTTON_LEFT,
-            "▶" to MoonActivity.Hid.BUTTON_RIGHT,
-            "▲" to MoonActivity.Hid.BUTTON_UP,
-            "▼" to MoonActivity.Hid.BUTTON_DOWN,
-            "L" to MoonActivity.Hid.BUTTON_L,
-            "R" to MoonActivity.Hid.BUTTON_R,
-        )
-        for ((label, bit) in bits) {
-            val b = android.widget.Button(this).apply { text = label }
-            b.setOnTouchListener { _, e ->
-                when (e.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        overlayButtons = overlayButtons or bit
-                        Engine.pushInput(overlayButtons)
-                    }
-                    android.view.MotionEvent.ACTION_UP,
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        overlayButtons = overlayButtons and bit.inv()
-                        Engine.pushInput(overlayButtons)
-                    }
+        controls = GameControlsView(this) { showGameMenu() }
+        addContentView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun showGameMenu() {
+        controls.release()
+        android.app.AlertDialog.Builder(this).setTitle("Nebby")
+            .setItems(arrayOf("Resume", "Touch controls", "Mods (next launch)",
+                "Recenter camera", if(recoveryLayout==1)"Restore single screen" else "Original dual screens",
+                if(recoveryLayout==2)"Hide touch panel" else "Show touch panel", "Return to library")) { _, item ->
+                when (item) {
+                    1 -> ControlSettings.show(this) { controls.reload() }
+                    2 -> ModSettings.show(this)
+                    3 -> Engine.recenterCamera()
+                    4 -> { recoveryLayout=if(recoveryLayout==1)0 else 1;Engine.layout(recoveryLayout) }
+                    5 -> { recoveryLayout=if(recoveryLayout==2)0 else 2;Engine.layout(recoveryLayout) }
+                    6 -> finish()
                 }
-                true
-            }
-            bar.addView(b, android.widget.LinearLayout.LayoutParams(
-                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        addContentView(bar, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-            android.view.Gravity.BOTTOM))
+            }.setNegativeButton("Close", null).show()
+    }
+
+    override fun onPause() {
+        if (::controls.isInitialized) controls.release()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Mod adapters cache their settings. End only this app's isolated
+        // game process so the next Play starts with fresh native state.
+        if(isFinishing) android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    override fun setOrientationBis(w:Int,h:Int,resizable:Boolean,hint:String) {
+        if(getSharedPreferences("nebby_mods",MODE_PRIVATE).getBoolean("single_screen",true))
+            requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else super.setOrientationBis(w,h,resizable,hint)
     }
 
     override fun createSDLSurface(context: Context): SDLSurface {
@@ -111,6 +107,7 @@ class MoonGameActivity : SDLActivity() {
             return "$libDir/lib/$name"
         }
         val saveRoot = extra(EXTRA_SAVE_ROOT).ifEmpty { "$files/moon-saves" }
+        val mods = getSharedPreferences("nebby_mods",MODE_PRIVATE)
         return arrayOf(
             "moon",
             "--cxi", extra(EXTRA_CXI),
@@ -121,6 +118,11 @@ class MoonGameActivity : SDLActivity() {
             "--fs-root", extra(EXTRA_FS_ROOT).ifEmpty { "$files/moon-fs" },
             "--save-root", saveRoot,
             "--log", extra(EXTRA_LOG).ifEmpty { "$files/moon-boot.log" },
+            "--modern-camera", if(mods.getBoolean("modern_camera",true))"1" else "0",
+            "--single-screen", if(mods.getBoolean("single_screen",true))"1" else "0",
+            "--camera-invert-x", if(mods.getBoolean("invert_x",false))"1" else "0",
+            "--camera-invert-y", if(mods.getBoolean("invert_y",true))"1" else "0",
+            "--camera-sensitivity", (mods.getInt("sensitivity",100)/100f).toString(),
         )
     }
 

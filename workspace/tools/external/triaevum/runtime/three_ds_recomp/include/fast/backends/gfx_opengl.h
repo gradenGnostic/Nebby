@@ -76,6 +76,8 @@ struct TextureInfo {
 class GfxRenderingAPIOGL final : public GfxRenderingAPI {
   public:
     struct NativePicaState;
+    void SetPicaPresentationExtent(int width, int height) { mPicaWindowWidth=width; mPicaWindowHeight=height; }
+    int mPicaWindowWidth=0, mPicaWindowHeight=0;
 
     GfxRenderingAPIOGL();
     ~GfxRenderingAPIOGL() override;

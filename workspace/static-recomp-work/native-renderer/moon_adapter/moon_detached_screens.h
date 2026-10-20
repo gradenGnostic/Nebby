@@ -28,16 +28,23 @@ class MoonDetachedScreens {
 public:
     ~MoonDetachedScreens(){Close();}
     void Open(){
-        if(!MoonSingleScreen::Detached())return;
+        if(!MoonSingleScreen::Detached()||window)return;
         // Do not let SDL emulate its software window surface using GL on the
-        // same weak driver/device used by the primary Vulkan swapchain.
-        SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
+        // same weak driver/device used by the primary Vulkan swapchain. Skip it
+        // on Wayland: there the hint makes the software render driver refuse to
+        // match ("no matching driver"), and this renderer never touches GL.
+        const char* driver=SDL_GetCurrentVideoDriver();
+        if(!driver||std::strcmp(driver,"wayland")!=0)SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
         const char* title=std::getenv("POKEMON3DS_WINDOW_TITLE");
         const std::string touchTitle=std::string(title&&*title?title:"Pokémon Moon")+" — Touch Screen";
         window=SDL_CreateWindow(touchTitle.c_str(),SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,640,480,SDL_WINDOW_RESIZABLE);
-        if(!window)throw std::runtime_error(SDL_GetError());
+        if(!window){std::fprintf(stderr,"MOON_DETACHED_DISABLED reason=window %s\n",SDL_GetError());return;}
         renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
-        if(!renderer)throw std::runtime_error(SDL_GetError());
+        if(!renderer)renderer=SDL_CreateRenderer(window,-1,0);
+        if(!renderer){
+            std::fprintf(stderr,"MOON_DETACHED_DISABLED reason=renderer %s\n",SDL_GetError());
+            SDL_DestroyWindow(window);window=nullptr;return;
+        }
         MoonSingleScreen::DetachedWindowId=SDL_GetWindowID(window);
         SDL_AddEventWatch(Event,this);
         std::fprintf(stderr,"MOON_DETACHED_SCREENS=1 bottom_refresh_hz=10 Alt+Enter=fullscreen F8=restore_touch_window\n");

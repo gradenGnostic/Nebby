@@ -1,0 +1,7 @@
+com.nebby.moon.launcher-main-0 /home/granddijay/Nebby/platform/android/app/src/main/res
+com.nebby.moon.launcher-pngs-1 /home/granddijay/Nebby/platform/android/launcher/build/generated/res/pngs/debug
+com.nebby.moon.launcher-resValues-2 /home/granddijay/Nebby/platform/android/launcher/build/generated/res/resValues/debug
+com.nebby.moon.launcher-packageDebugResources-3 /home/granddijay/Nebby/platform/android/launcher/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.nebby.moon.launcher-packageDebugResources-4 /home/granddijay/Nebby/platform/android/launcher/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.nebby.moon.launcher-debug-5 /home/granddijay/Nebby/platform/android/launcher/build/intermediates/merged_res/debug/mergeDebugResources
+com.nebby.moon.launcher-debug-6 /home/granddijay/Nebby/platform/android/launcher/src/debug/res

@@ -36,7 +36,9 @@ build_abi() {
     "$cc" -O2 -ffp-contract=off -fno-math-errno -w -fPIC -pipe \
         -I"$CODE_DIR" -c "$MN/scene_projection.c" -o "$dir/scene_projection.o"
     "$cc" -O2 -ffp-contract=off -fno-math-errno -w -fPIC -pipe \
-        -I"$CODE_DIR" -c "$MN/ui_projection_probe.c" -o "$dir/ui_projection_probe.o"
+        -I"$CODE_DIR" -c "$MN/ui_projection.c" -o "$dir/ui_projection.o"
+    "$cc" -O2 -ffp-contract=off -fno-math-errno -w -fPIC -pipe \
+        -I"$CODE_DIR" -c "$MN/battle_ui.c" -o "$dir/battle_ui.o"
     "$cxx" -std=c++20 -O2 -ffp-contract=off -fno-math-errno -w -fPIC -pipe \
         -fno-exceptions -fno-rtti -I"$MN" -I"$TRIAEUM_INC" \
         -c "$MN/scene_projection_policy.cpp" -o "$dir/scene_projection_policy.o"
@@ -47,7 +49,7 @@ build_abi() {
     # Hand-written game input definitions the override shims wrap onto.
     "$cc" -O2 -ffp-contract=off -fno-math-errno -w -fPIC -pipe \
         -I"$CODE_DIR" -c "$CODE_DIR/hand/native_input.c" -o "$dir/native_input.o" || return 1
-    [ "$(ls "$dir"/*.o 2>/dev/null | wc -l)" -ge "$(( ${#SOURCES[@]} + 7 ))" ] || return 1
+    [ "$(ls "$dir"/*.o 2>/dev/null | wc -l)" -ge "$(( ${#SOURCES[@]} + 8 ))" ] || return 1
     "$ar" rcs "$dir/librecomp_android.a" "$dir"/*.o || return 1
     rm -f "$dir"/*.o
     echo "$abi: $(du -h "$dir/librecomp_android.a" | cut -f1)"

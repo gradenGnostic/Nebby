@@ -1,0 +1,10 @@
+R_DEF: Internal format may change without notice
+local
+color nebby_background
+drawable ic_launcher_foreground
+drawable moon_cover
+drawable moon_hero
+drawable nebby_brand
+mipmap ic_launcher
+string app_name
+style Theme.NebbyMoon

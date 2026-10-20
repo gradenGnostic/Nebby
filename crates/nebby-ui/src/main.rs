@@ -5,6 +5,32 @@ use std::{path::PathBuf, process::Child};
 mod build_progress;
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
+/// File pickers are drawn by a helper process (zenity, or the desktop portal)
+/// that inherits this process's environment. The launcher exports
+/// LD_LIBRARY_PATH with the bundle's own lib/, whose OpenSSL predates the host's
+/// libssl, so that helper dies with
+///   libcrypto.so.3: version `OPENSSL_3.3.0' not found
+/// and no picker ever appears. Hide just the bundled directory for the call;
+/// the UI's own libraries are already mapped by the time a dialog opens.
+fn picker<T>(dialog:impl FnOnce()->T)->T{
+    let saved=std::env::var_os("LD_LIBRARY_PATH");
+    let bundled=nebby_desktop::app_root().join("lib");
+    let kept:Vec<PathBuf>=saved.as_ref().map(|value|std::env::split_paths(value).filter(|path|*path!=bundled).collect()).unwrap_or_default();
+    unsafe{
+        match std::env::join_paths(kept.iter()){
+            Ok(value)if !kept.is_empty()=>std::env::set_var("LD_LIBRARY_PATH",value),
+            _=>std::env::remove_var("LD_LIBRARY_PATH"),
+        }
+    }
+    let result=dialog();
+    unsafe{
+        match saved{
+            Some(value)=>std::env::set_var("LD_LIBRARY_PATH",value),
+            None=>std::env::remove_var("LD_LIBRARY_PATH"),
+        }
+    }
+    result
+}
 fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool,art:Option<&egui::TextureHandle>)->bool{
     let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),54.),egui::Sense::click());
     let background=if selected{Color32::from_rgb(43,35,77)}else if response.hovered(){Color32::from_rgb(30,30,51)}else{Color32::from_rgb(20,21,39)};
@@ -424,7 +450,7 @@ impl eframe::App for Nebby {
                                 ui.small(progress.timing()).on_hover_text("Approximate ETA from elapsed time, build stages and compiler progress. Cache hits and linking can change it.");
                             }
                             if ui.add_enabled(self.job.is_none(),egui::Button::new("Choose existing build…")).clicked(){
-                                if let Some(path)=rfd::FileDialog::new().pick_file(){
+                                if let Some(path)=picker(||rfd::FileDialog::new().pick_file()){
                                     self.config.runtime_executables.insert(self.config.title.clone(),path.to_string_lossy().into_owned());
                                     self.dirty=true;
                                     self.status="Existing build selected. No recompilation needed.".into();
@@ -437,9 +463,9 @@ impl eframe::App for Nebby {
                             ui.add_space(12.);
                             egui::CollapsingHeader::new("Mods").show(ui,|ui|{
                             if ui.button("Import mod descriptor…").clicked() {
-                                if let Some(p) = rfd::FileDialog::new()
+                                if let Some(p) = picker(||rfd::FileDialog::new()
                                     .add_filter("Nebby mod", &["json"])
-                                    .pick_file()
+                                    .pick_file())
                                 {
                                     match self.desktop.install_mod(&p) {
                                         Ok(m) => {
@@ -481,6 +507,35 @@ impl eframe::App for Nebby {
                                         .size(11.)
                                         .color(Color32::from_rgb(159, 153, 180)),
                                 );
+                                if m.id==nebby_core::presence::MOD_ID && enabled {
+                                    let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
+                                    let settings=self.config.presence.entry(key).or_default();
+                                    let mut changed=false;
+                                    ui.horizontal(|ui|{changed|=ui.radio_value(&mut settings.host,true,"Host").changed();changed|=ui.radio_value(&mut settings.host,false,"Join").changed();});
+                                    if settings.host {changed|=ui.add(egui::DragValue::new(&mut settings.port).range(1..=65535).prefix("UDP port ")).changed();}
+                                    else {ui.label("Host IP:port");changed|=ui.text_edit_singleline(&mut settings.peer).changed();}
+                                    ui.label("Room (same on both PCs)");changed|=ui.text_edit_singleline(&mut settings.room).changed();
+                                    ui.label("Both players must be in the same area. Movement, outfits and body animation sync; independent battles, NPCs and saves.");
+                                    self.dirty|=changed;
+                                }
+                                if m.id==nebby_core::trainer::MOD_ID && enabled {
+                                    let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
+                                    let settings=self.config.trainer.entry(key).or_default();
+                                    let mut changed=false;
+                                    changed|=ui.checkbox(&mut settings.free_camera,"Free camera").changed();
+                                    changed|=ui.checkbox(&mut settings.infinite_hp,"Infinite player HP").changed();
+                                    changed|=ui.add(egui::Slider::new(&mut settings.exp_multiplier,1..=100).text("EXP multiplier")).changed();
+                                    if ui.small_button("10× EXP").clicked(){settings.exp_multiplier=10;changed=true;}
+                                    changed|=ui.checkbox(&mut settings.walk_through_walls,"Walk through walls").changed();
+                                    let mut replace=settings.model_override.is_some();
+                                    if ui.checkbox(&mut replace,"Override player model").changed(){settings.model_override=replace.then_some(0);changed=true;}
+                                    if let Some(model)=&mut settings.model_override {
+                                        changed|=ui.add(egui::DragValue::new(model).range(0..=9999).prefix("Model ID ")).changed();
+                                    }
+                                    if ui.small_button("Reset trainer").clicked(){*settings=Default::default();changed=true;}
+                                    ui.label("Trainer settings are saved per game and profile. Apply next launch.");
+                                    self.dirty|=changed;
+                                }
                                 if m.id=="modern-camera" && enabled {
                                     let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
                                     let alpha=self.config.title=="000400000011C500";
@@ -576,9 +631,9 @@ impl eframe::App for Nebby {
             ui.add(egui::TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY));
             ui.horizontal(|ui|{
                 if ui.button("Browse…").clicked(){
-                    if let Some(path)=rfd::FileDialog::new().add_filter("Game dumps",&["cxi","3ds","cci","nsp","xci","nca"]).pick_file(){self.import_path=path.to_string_lossy().into_owned();}
+                    if let Some(path)=picker(||rfd::FileDialog::new().add_filter("Game dumps",&["cxi","3ds","cci","nsp","xci","nca"]).pick_file()){self.import_path=path.to_string_lossy().into_owned();}
                 }
-                if ui.button("Switch folder…").clicked(){if let Some(path)=rfd::FileDialog::new().pick_folder(){self.import_path=path.to_string_lossy().into_owned();}}
+                if ui.button("Switch folder…").clicked(){if let Some(path)=picker(||rfd::FileDialog::new().pick_folder()){self.import_path=path.to_string_lossy().into_owned();}}
                 if ui.add_enabled(self.job.is_none()&&self.switch_import.is_none()&&!self.import_path.trim().is_empty(),egui::Button::new("Import")).clicked(){
                     imported=self.import_dump(&PathBuf::from(self.import_path.trim()));
                 }
@@ -594,7 +649,7 @@ impl eframe::App for Nebby {
             ui.horizontal(|ui|{
                 self.dirty |= ui.text_edit_singleline(&mut self.config.workspace).changed();
                 if ui.button("Browse…").clicked(){
-                    if let Some(path)=rfd::FileDialog::new().pick_folder(){
+                    if let Some(path)=picker(||rfd::FileDialog::new().pick_folder()){
                         self.config.workspace=path.to_string_lossy().into_owned();self.dirty=true;
                     }
                 }
@@ -603,7 +658,7 @@ impl eframe::App for Nebby {
             ui.horizontal(|ui|{
                 self.dirty |= ui.text_edit_singleline(&mut self.config.save_root).changed();
                 if ui.button("Choose…").clicked(){
-                    if let Some(path)=rfd::FileDialog::new().pick_folder(){
+                    if let Some(path)=picker(||rfd::FileDialog::new().pick_folder()){
                         self.config.save_root=path.to_string_lossy().into_owned();self.dirty=true;
                     }
                 }

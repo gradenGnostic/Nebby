@@ -13,8 +13,18 @@ static struct { float x,y; uint32_t recenter; double seconds; } host_input;
 static float mouse_x,mouse_y;
 static double last_camera_time;
 static int camera_active;
+extern void moon_trainer_camera_motion(float out[3]) __attribute__((weak));
+static int trainer_free_camera(void) {
+    const char *enabled=getenv("NEBBY_TRAINER_ENABLED"),*free=getenv("NEBBY_TRAINER_FREE_CAMERA");
+    return enabled&&free&&!strcmp(enabled,"1")&&!strcmp(free,"1");
+}
+
 static uint32_t field_manager;
 static uint32_t field_player;
+extern void moon_presence_field(Context*,uint32_t) __attribute__((weak));
+extern void moon_presence_resume(Context*) __attribute__((weak));
+static int presence_enabled(void){const char*v=getenv("NEBBY_PRESENCE_ENABLED");return v&&!strcmp(v,"1");}
+
 static uint32_t recenter_pending;
 void modern_camera_host_recenter(uint32_t held) {
     static uint32_t previous;
@@ -33,7 +43,7 @@ uint32_t modern_camera_enabled(void) {
     static int mode=-1;
     if (mode<0) {
         const char *value=getenv("NEBBY_MODERN_CAMERA_FOLLOW_PROBE");
-        mode=value && !strcmp(value,"1");
+        mode=(value && !strcmp(value,"1")) || trainer_free_camera();
     }
     return mode;
 }
@@ -165,9 +175,11 @@ static void follow_probe(Context *ctx) {
     static uint32_t camera;
     static McFollow state;
     static double previous_time;
+    static McVec3 free_focus;
+    static int free_initialized;
     if (!modern_camera_enabled() || ctx->r[15] != 0x0040D2F8 || !m040_base ||
         ctx->r[14] != m040_base + 0x33AFC) return;
-    if (!free_field(ctx)) { camera_active=0;recenter_pending=0;previous_time=0;mc_follow_reset(&state);return; }
+    if (!free_field(ctx)) { free_initialized=0;camera_active=0;recenter_pending=0;previous_time=0;mc_follow_reset(&state);return; }
     camera_active=1;last_camera_time=host_input.seconds;
     float focus[3];
     if (!vector(ctx, ctx->r[2], focus) || !ctx->write_pages) return;
@@ -179,7 +191,7 @@ static void follow_probe(Context *ctx) {
         for (unsigned i = 0; i < 12; ++i)
             if (!ctx->write_pages[(address + i) >> 12]) return;
     }
-    if (camera != ctx->r[0]) { mc_follow_reset(&state); camera = ctx->r[0]; }
+    if (camera != ctx->r[0]) { free_initialized=0;mc_follow_reset(&state); camera = ctx->r[0]; }
     /* ~606 units observed retail camera distance in the field trace. */
     static McFollowConfig config = {600, 0, 0.22f, 0.5f, 0.08f, 0};
     static int configured,invert,invert_x,collision;
@@ -220,9 +232,18 @@ static void follow_probe(Context *ctx) {
         if (field_word(ctx,ctx->r[0],0xAC,&bits)) memcpy(&state.pose.fov_y,&bits,4);
         state.initialized=1;
     }
+    if(trainer_free_camera()) {
+        if(!free_initialized){free_focus=(McVec3){focus[0],focus[1],focus[2]};free_initialized=1;}
+        float motion[3]={0};if(moon_trainer_camera_motion)moon_trainer_camera_motion(motion);
+        float speed=300.0f*seconds;
+        free_focus.x+=(cosf(config.yaw)*motion[0]-sinf(config.yaw)*motion[1])*speed;
+        free_focus.z+=(-sinf(config.yaw)*motion[0]-cosf(config.yaw)*motion[1])*speed;
+        free_focus.y+=motion[2]*speed;
+        focus[0]=free_focus.x;focus[1]=free_focus.y;focus[2]=free_focus.z;
+    }
     McPose pose;
     if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, seconds, &pose)) return;
-    if (collision) {
+    if (collision && !trainer_free_camera()) {
         /* Contract immediately against walls; follow smoothing provides slow
          * recovery. Never swing the user's yaw90/180 degrees to escape a wall.
          * Edge rays protect the near plane, unlike the old center-only ray. */
@@ -338,15 +359,20 @@ void __wrap_m040_f_00035DEC(Context *ctx) {
 }
 extern void __real_f_0040D2F8(Context *);
 void __wrap_f_0040D2F8(Context *ctx) {
+    if(moon_presence_resume)moon_presence_resume(ctx);
     trace(ctx, 0x0040D2F8, "BaseCamera.SetupCameraLookAt");
     if (enabled() && ctx->r[15]==0x0040D2F8 && ctx->r[14]==m040_base+0x33AFC) (void)free_field(ctx);
+    if(presence_enabled()&&moon_presence_field&&ctx->r[15]==0x0040D2F8&&m040_base&&ctx->r[14]==m040_base+0x33AFC) {
+        int safe=free_field(ctx);moon_presence_field(ctx,safe?field_player:0);
+        if(ctx->exit)return;
+    }
     follow_probe(ctx);
     __real_f_0040D2F8(ctx);
 }
 extern void __real_m040_f_000338B0(Context *);
 void __wrap_m040_f_000338B0(Context *ctx) {
     static unsigned samples;
-    if (modern_camera_enabled() && ctx->r[15]==m040_base+0x338B0 && ctx->r[14]==m040_base+0x36604)
+    if ((modern_camera_enabled()||presence_enabled()) && ctx->r[15]==m040_base+0x338B0 && ctx->r[14]==m040_base+0x36604)
         field_manager=ctx->r[5];
     if (enabled() && ctx->r[15] == m040_base+0x338B0 && samples++ < 3)
         fprintf(stderr,"CAMERA_AREA_UPDATE controller=%08x camera=%08x caller=%08x r4=%08x r5=%08x r6=%08x\n",ctx->r[0],ctx->r[1],ctx->r[14],ctx->r[4],ctx->r[5],ctx->r[6]);

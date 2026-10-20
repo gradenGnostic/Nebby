@@ -1,5 +1,5 @@
 //! Managed native build orchestration. Child-process mode keeps egui responsive.
-use std::{path::{Path,PathBuf},process::Command};
+use std::{path::{Path,PathBuf}};
 use sha2::{Digest,Sha256};
 use std::io::Read;
 
@@ -68,8 +68,28 @@ fn stamp_archive(generated:&Path,identity:&str)->Result<(),String>{
     std::fs::write(generated.join("nebby-recomp.json"),serde_json::to_vec(&stamp).map_err(|e|e.to_string())?).map_err(|e|e.to_string())
 }
 
+fn sanitized_build_command(program:&Path,args:&[String],root:&Path)->std::process::Command{
+    let mut command=std::process::Command::new(program);
+    command.args(args).env("RECOMP3DS_JOBS","2").current_dir(root);
+    // Defense in depth: the UI/launcher exports LD_LIBRARY_PATH pointing at
+    // the bundled runtime lib/ (old OpenSSL 3.0). System cmake links against
+    // /usr/lib/libssl.so.3 which needs OPENSSL_3.2/3.3/3.4/3.6, so it aborts
+    // before configuring when the bundled libcrypto.so.3 shadows the system
+    // one. Strip the bundled dir; keep any unrelated user entries.
+    let bundled=crate::app_root().join("lib");
+    if let Some(existing)=std::env::var_os("LD_LIBRARY_PATH"){
+        let kept: Vec<PathBuf> = std::env::split_paths(&existing).filter(|p| *p != bundled).collect();
+        command.env_remove("LD_LIBRARY_PATH");
+        if !kept.is_empty(){
+            if let Ok(value)=std::env::join_paths(kept){command.env("LD_LIBRARY_PATH",value);}
+        }
+    }else{
+        command.env_remove("LD_LIBRARY_PATH");
+    }
+    command
+}
 fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
-    let mut command=Command::new(program);
+    let mut command=sanitized_build_command(program,args,root);
     if cfg!(windows)&&program.file_stem().is_some_and(|name|name=="cmake"){
         // Recomp overrides use GNU --wrap. Avoid silently selecting Visual
         // Studio/MSVC, whose linker cannot consume the generated archive ABI.
@@ -77,7 +97,7 @@ fn run(program:&Path,args:&[String],root:&Path)->Result<(),String>{
         command.env("CC",std::env::var_os("CC").unwrap_or("gcc".into()));
         command.env("CXX",std::env::var_os("CXX").unwrap_or("g++".into()));
     }
-    let status=command.args(args).env("RECOMP3DS_JOBS","2").current_dir(root).status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
+    let status=command.status().map_err(|e|format!("Cannot start {}: {e}",program.display()))?;
     if !status.success(){return Err(format!("{} failed ({status}); view build log",program.display()));}
     Ok(())
 }
@@ -86,14 +106,33 @@ fn build_renderer_sdk(workspace: &Path,title:&nebby_core::Title) -> Result<(), S
     if !source.join("CMakeLists.txt").is_file() { return Ok(()); }
     println!("STAGE Building native renderer SDK");
     let build = std::env::var_os("NEBBY_RENDERER_BUILD_DIR").map(PathBuf::from).unwrap_or_else(||workspace.join(if title.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build"}else{"static-recomp-work/native-renderer/build-sdk"}));
-    run(Path::new("cmake"), &[
+    let mut configure_args = vec![
         "-S".into(), source.to_string_lossy().into_owned(),
         "-B".into(), build.to_string_lossy().into_owned(),
         "-DCMAKE_BUILD_TYPE=Release".into(),
         "-DCMAKE_BUILD_RPATH=$ORIGIN/../../../../lib".into(),
         "-DCMAKE_INSTALL_RPATH=$ORIGIN/../../../../lib".into(),
         "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON".into(),
-    ], workspace)?;
+    ];
+    // Prefer system Vulkan headers; fall back to packaged vendor headers so
+    // machines without vulkan-headers (e.g. minimal Arch) still configure.
+    // Also clears a stale CMakeCache that cached Vulkan_INCLUDE_DIR-NOTFOUND
+    // from a previous failed configure.
+    let system_include = Path::new("/usr/include/vulkan/vulkan.h");
+    let vendored_include = workspace.join("static-recomp-work/native-renderer/vendor/vulkan_headers/include");
+    let hint = if system_include.is_file() {
+        Some(Path::new("/usr/include").to_owned())
+    } else if vendored_include.join("vulkan/vulkan.h").is_file() {
+        Some(vendored_include)
+    } else { None };
+    if let Some(dir) = hint {
+        configure_args.push(format!("-DVulkan_INCLUDE_DIR={}", dir.display()));
+        let cache = build.join("CMakeCache.txt");
+        if std::fs::read_to_string(&cache).is_ok_and(|text| text.contains("Vulkan_INCLUDE_DIR-NOTFOUND")) {
+            let _ = std::fs::remove_file(&cache);
+        }
+    }
+    run(Path::new("cmake"), &configure_args, workspace)?;
     run(Path::new("cmake"), &[
         "--build".into(), build.to_string_lossy().into_owned(),
         "--target".into(), "moon_triaevum_frontend_native".into(),
@@ -195,19 +234,20 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     build_renderer_sdk(workspace,&native_title)?;
     println!("STAGE Building native runtime");
     let target_dir=workspace.join("static-recomp-work/native-renderer/moon-target");
-    let mut command=Command::new("cargo");
-    command.args(["build","--release","-j2","--manifest-path"]).arg(manifest);
+    let mut cargo=sanitized_build_command(Path::new("cargo"),&["build".into(),"--release".into(),"-j2".into(),"--manifest-path".into(),manifest.to_string_lossy().into_owned()],workspace);
     if cfg!(windows){
         // An MSVC-host rustup installation must still produce the GNU ABI
         // required by generated MinGW code and the --wrap mod overrides.
-        command.args(["--target","x86_64-pc-windows-gnu"]);
-        command.env("CC",std::env::var_os("CC").unwrap_or("gcc".into()));
-        command.env("CXX",std::env::var_os("CXX").unwrap_or("g++".into()));
+        cargo.args(["--target","x86_64-pc-windows-gnu"]);
+        cargo.env("CC",std::env::var_os("CC").unwrap_or("gcc".into()));
+        cargo.env("CXX",std::env::var_os("CXX").unwrap_or("g++".into()));
     }
-    let status=command
-        .env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
+    cargo.env("NEBBY_RECOMP_CODE_DIR",generated.join("code"))
         .env("NEBBY_MODERN_CAMERA_ROOT",crate::app_root().join("mods/modern-camera"))
-        .env("CARGO_TARGET_DIR",&target_dir).current_dir(workspace).status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
+        .env("NEBBY_TRAINER_ROOT",crate::app_root().join("mods/pokemon-trainer"))
+        .env("NEBBY_PRESENCE_ROOT",crate::app_root().join("mods/overworld-presence"))
+        .env("CARGO_TARGET_DIR",&target_dir);
+    let status=cargo.status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
     if !status.success(){return Err("Native build failed; view build log".into());}
     if cfg!(windows){
         let destination=workspace.join(nebby_core::executable_path(&native_title.executable));
@@ -224,6 +264,8 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     if let Some(profile)=&native_title.native_profile{artifacts.push(workspace.join(profile));}
     if let Some(path)=&overrides{artifacts.extend(override_files(path)?);}
     sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;
+    sdk_source_files(&crate::app_root().join("mods/pokemon-trainer"),&mut artifacts)?;
+    sdk_source_files(&crate::app_root().join("mods/overworld-presence"),&mut artifacts)?;
     for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/nativeization/remove-zakuro/runtime", "static-recomp-work/nativeization/remove-zakuro/moon-native", "static-recomp-work/alpha-sapphire/native", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }
