@@ -158,6 +158,12 @@ Nemo source is included as the pinned `runtimes/nemo/source` submodule. After pu
 
 Import your game, then choose Build / Update Switch Recomp. On a fresh checkout this prepares pinned open-source runtime dependencies and creates a separate per-title build from your own game data. CMake 3.31+, Ninja and the development packages listed in Nemo's README are required. Games, keys and precompiled retail game code are not included. An existing Nemo executable/source can still be selected in Switch settings. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
 
+## Nemo graphics settings
+
+For Switch titles, expand **Graphics & display** below Switch settings. Each game saves its own internal resolution (25–200%), texture detail, anisotropic filtering, anti-aliasing, upscaling filter, VSync and shader-cache settings. Restart the game to apply changes. Older Nemo builds are rejected when advanced overrides are selected rather than silently ignoring them.
+
+Texture detail selects existing mipmaps; it does not replace textures or reduce their allocations. Render distance remains controlled by the game and is not adjustable yet. Lower graphics settings do not resolve CPU recompilation bottlenecks.
+
 ## Project Goals
 
 Nebby is starting with Nintendo 3DS Pokémon games, with plans to support Nintendo DS and Nintendo Switch Pokémon games in the future.

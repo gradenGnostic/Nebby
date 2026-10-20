@@ -397,3 +397,17 @@ PE game archives/executables, portable compiler/tool packaging and real
 import/build/play gates remain. Exact commands/artifacts/remainder recorded in
 ignored data/windows-port/STATE.md. No game ROM/generated game code published,
 no pushes. Existing unrelated staged work remains untouched.
+
+2026-10-20 Advanced Nemo graphics panel, saved separately per Switch title:
+internal resolution25..200%, native/medium/low mip detail, anisotropic filtering,
+AA, upscaling, VSync and disk shader cache. Restart required; reset available.
+Switch content now scrolls so expanded settings remain reachable. Render
+distance explicitly unavailable rather than a fake control; needs title LOD hook.
+Mip detail uses existing mips, not asset replacement or allocation reduction.
+Legacy configs/defaults preserved; inherited options cleared, invalid values
+rejected and old runtimes fail capability check instead of ignoring overrides.
+Desktop33tests + real Nemo capability/launch-plan integration1test PASS;
+Linux UI builds and expanded panel visually verified. Evidence (local):
+evidence/advanced-nemo-graphics.png. Nemo76c32ac built; real Violet house renders
+with75%/+1mip/FXAA/4xAF/bicubic/FIFO/cache, actual JIT0. Runtime source pin
+fast-forwarded locally to that commit; no donor/reset/generated code or pushes.

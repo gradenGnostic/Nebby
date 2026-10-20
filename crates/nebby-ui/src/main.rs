@@ -57,6 +57,33 @@ fn cosmic_hero(ui:&mut egui::Ui,name:&str,subtitle:&str,art:Option<&egui::Textur
     p.text(egui::pos2(left,rect.top()+57.),egui::Align2::LEFT_TOP,name,egui::FontId::proportional(if rect.width()>700.{42.}else{30.}),Color32::from_rgb(232,237,255));
     p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,subtitle,egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
 }
+fn graphics_number(ui:&mut egui::Ui,label:&str,value:&mut u32,choices:&[(u32,&str)])->bool{
+    let mut changed=false;
+    ui.horizontal(|ui|{ui.label(label);egui::ComboBox::from_id_salt(label)
+        .selected_text(choices.iter().find(|(n,_)|*n==*value).map(|(_,s)|*s).unwrap_or("Custom"))
+        .show_ui(ui,|ui|{for(n,text)in choices{changed|=ui.selectable_value(value,*n,*text).changed();}});});changed
+}
+fn graphics_text(ui:&mut egui::Ui,label:&str,value:&mut String,choices:&[(&str,&str)])->bool{
+    let mut changed=false;
+    ui.horizontal(|ui|{ui.label(label);egui::ComboBox::from_id_salt(label)
+        .selected_text(choices.iter().find(|(n,_)|*n==value.as_str()).map(|(_,s)|*s).unwrap_or("Custom"))
+        .show_ui(ui,|ui|{for(n,text)in choices{changed|=ui.selectable_value(value,(*n).into(),*text).changed();}});});changed
+}
+fn switch_graphics_ui(ui:&mut egui::Ui,g:&mut nebby_desktop::switch::graphics::Settings)->bool{
+    let mut changed=false;
+    changed|=graphics_number(ui,"Internal resolution",&mut g.render_percent,&[(25,"25%"),(50,"50%"),(75,"75%"),(100,"100% · native"),(125,"125%"),(150,"150%"),(200,"200%")]);
+    changed|=graphics_number(ui,"Texture detail",&mut g.texture_detail,&[(0,"Native"),(1,"Medium · +1 mip"),(2,"Low · +2 mips")]);
+    ui.small("Texture detail uses the game's mipmaps. It does not replace assets or reduce texture allocations; textures without mipmaps stay unchanged.");
+    changed|=graphics_number(ui,"Anisotropic filtering",&mut g.anisotropy,&[(0,"Automatic"),(1,"Off"),(2,"2×"),(4,"4×"),(8,"8×"),(16,"16×")]);
+    changed|=graphics_text(ui,"Anti-aliasing",&mut g.antialiasing,&[("none","Off"),("fxaa","FXAA"),("smaa","SMAA")]);
+    changed|=graphics_text(ui,"Upscaling filter",&mut g.scaling_filter,&[("nearest","Nearest"),("bilinear","Bilinear"),("bicubic","Bicubic"),("fsr","FSR")]);
+    changed|=graphics_text(ui,"VSync",&mut g.vsync,&[("fifo","On"),("mailbox","Mailbox"),("immediate","Off · may tear")]);
+    changed|=ui.checkbox(&mut g.shader_cache,"Disk shader cache").changed();
+    ui.add_enabled(false,egui::Label::new("Render distance: game-controlled · not supported yet"));
+    ui.small("Saved separately for this game. Restart the game to apply. Requires an updated Nemo build. Lower graphics settings won't fix CPU bottlenecks.");
+    if ui.button("Reset graphics").clicked(){*g=Default::default();changed=true;}
+    changed
+}
 struct Nebby {
     desktop: Desktop,
     titles: Vec<Title>,
@@ -322,6 +349,7 @@ impl eframe::App for Nebby {
         egui::CentralPanel::default().show(ui, |ui| {
             let selected=self.library.catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
             if selected.backend==nebby_core::library::RuntimeBackend::Nemo{
+                egui::ScrollArea::vertical().id_salt("switch-content").show(ui,|ui|{
                 ui.add_space(20.);cosmic_hero(ui,&selected.name,"SWITCH · NEMO · HYBRID AOT + JIT",self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
                 ui.label("Violet is verified in Nemo; other Switch titles are unverified. Updates/DLC alone cannot boot.");
                 let idle=self.job.is_none()&&self.switch_import.is_none();
@@ -340,6 +368,10 @@ impl eframe::App for Nebby {
                 }
                 ui.separator();ui.heading("Switch settings");
                 let mut changed=false;
+                ui.collapsing("Graphics & display",|ui|{
+                    let graphics=self.switch_settings.graphics.entry(selected.title_id.clone()).or_default();
+                    changed|=switch_graphics_ui(ui,graphics);
+                });
                 if selected.title_id=="01008F6008C5E000" {
                     egui::CollapsingHeader::new("Mods").show(ui,|ui|{
                         let camera=&mut self.switch_settings.mouse_look;
@@ -361,6 +393,7 @@ impl eframe::App for Nebby {
                 ui.small("Rights-encrypted content also needs your own title.keys in ~/.switch (hactool default). Keys and games are never downloaded; keys are never logged.");
                 ui.small("Nemo currently keeps saves in its executable's portable user/ folder. Existing saves are not imported or overwritten by Nebby.");
                 if changed{match serde_json::to_vec_pretty(&self.switch_settings).map_err(|e|e.to_string()).and_then(|bytes|std::fs::write(self.desktop.root.join("configs/switch.json"),bytes).map_err(|e|e.to_string())){Ok(())=>{},Err(e)=>self.status=e}}
+                });
                 return;
             }
             if selected.backend==nebby_core::library::RuntimeBackend::Zakuro{
