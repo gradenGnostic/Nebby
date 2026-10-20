@@ -124,6 +124,7 @@ struct Nebby {
     build_state_cache:Option<(String,std::time::Instant,nebby_core::library::BuildState)>,
     dirty: bool,
     library: nebby_core::library::Library,
+    import_issues: std::collections::BTreeMap<String,String>,
     selected: String,
     log_open: bool,
     log_category: String,
@@ -167,7 +168,8 @@ impl Nebby {
             desktop.save(&c)?;
             c
         };
-        let library=desktop.resolve_titles(&config,&mut titles)?;
+        let (library,import_issues)=desktop.resolve_titles_with_issues(&config,&mut titles)?;
+        let import_status=import_issues.values().cloned().collect::<Vec<_>>().join("\n");
         let selected=config.title.clone();
         let image=brand_pixels();
         let size=[128,128];
@@ -199,13 +201,14 @@ impl Nebby {
             config,
             icon,
             artwork,
-            status: String::new(),
+            status: import_status,
             job: None,
             job_title: None,
             build_progress: None,
             build_state_cache:None,
             dirty: false,
             library,
+            import_issues,
             selected,
             log_open:false,
             log_category:"launch".into(),
@@ -236,6 +239,7 @@ impl Nebby {
             }
             match nebby_desktop::import::inspect(path){
                 Ok(game)=>{
+                    self.import_issues.remove(&game.title_id);
                     self.selected=game.title_id.clone();
                     if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.select_title(title);self.dirty=true;}
                     self.library.games.insert(game.title_id.clone(),game);
@@ -245,6 +249,9 @@ impl Nebby {
             }
     }
     fn start(&mut self, build: bool) {
+        if let Some(error)=self.import_issues.get(&self.config.title){
+            self.status=error.clone();return;
+        }
         if self.job.is_some() {
             return;
         }

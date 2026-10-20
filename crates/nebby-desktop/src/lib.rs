@@ -90,23 +90,46 @@ impl Desktop {
     /// Both frontends must resolve imported content before planning, checking,
     /// or building. Manifest input paths are development fallbacks only.
     pub fn resolve_titles(&self,config:&Config,titles:&mut[Title])->Result<nebby_core::library::Library,String>{
+        let (library,issues)=self.resolve_titles_with_issues(config,titles)?;
+        if let Some(error)=issues.into_values().next(){return Err(error);}
+        Ok(library)
+    }
+    /// Library browsing must survive an incompatible import in another title.
+    /// Invalid entries stay visible, but must not be launched or built by the UI.
+    pub fn resolve_titles_with_issues(&self,config:&Config,titles:&mut[Title])->Result<(nebby_core::library::Library,std::collections::BTreeMap<String,String>),String>{
         let mut library=self.load_library()?;
-        let mut discovered=false;
+        let mut changed=false;
+        let mut issues=std::collections::BTreeMap::new();
         for title in titles {
-            if let Some(game)=library.games.get(&title.id){
-                if game.title_id!=title.id{return Err(format!("Library identity mismatch for {}",title.id));}
-                let policy=nebby_core::library::catalog().into_iter().find(|entry|entry.title_id==title.id)
-                    .ok_or("Imported title has no compatibility policy")?;
-                policy.validate_import(game)?;
-                title.input=game.content_path.clone();
+            if let Some(game)=library.games.get(&title.id).cloned(){
+                if game.title_id!=title.id{
+                    issues.insert(title.id.clone(),format!("Library identity mismatch for {}",title.id));
+                    continue;
+                }
+                let Some(policy)=nebby_core::library::catalog().into_iter().find(|entry|entry.title_id==title.id) else{
+                    issues.insert(title.id.clone(),"Imported title has no compatibility policy".into());continue;
+                };
+                let game=if let Err(error)=policy.validate_import(&game){
+                    // Older imports stored unknown labels and hashes of compressed code.
+                    // Reinspect actual content; never infer compatibility from its filename.
+                    match crate::import::inspect(Path::new(&game.content_path)){
+                        Ok(mut refreshed) if policy.validate_import(&refreshed).is_ok()=>{
+                            refreshed.last_played=game.last_played;
+                            library.games.insert(title.id.clone(),refreshed.clone());changed=true;
+                            refreshed
+                        }
+                        _=>{issues.insert(title.id.clone(),format!("{}: {error}. Re-import a supported dump.",title.name));continue;}
+                    }
+                }else{game};
+                title.input=game.content_path;
             }else if let Ok(game)=crate::import::inspect(Path::new(&join(&config.workspace,&title.input))){
                 if game.title_id!=title.id{continue;}
                 title.input=game.content_path.clone();
-                library.games.insert(game.title_id.clone(),game);discovered=true;
+                library.games.insert(game.title_id.clone(),game);changed=true;
             }
         }
-        if discovered{self.save_library(&library)?;}
-        Ok(library)
+        if changed{self.save_library(&library)?;}
+        Ok((library,issues))
     }
     pub fn install_mod(&self, path: &Path) -> Result<ModDescriptor, String> {
         let m: ModDescriptor = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)

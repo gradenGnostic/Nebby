@@ -378,3 +378,16 @@ before integration. Generated Android caches remain on disk and are ignored.
 Validation: root workspace tests 66 passed/4 ignored, independent native runtime
 69 passed/5 ignored, presence transport 3 passed, recording launcher dry-run
 passed with unchanged original save hash. No gameplay or Android redeployment.
+
+### 2026-10-20 — Keep incompatible imports from blocking UI startup
+
+An old Alpha Sapphire library entry had unknown region/revision and a legacy
+code hash. Strict all-title resolution made AppCreation fail before Moon could
+be selected. UI resolution now collects per-title compatibility errors, keeps
+the library usable, and blocks build/play for the affected title. Re-import
+clears its error. Legacy metadata is refreshed only by inspecting and validating
+the actual dump; failed inspection leaves saved metadata unchanged. Strict
+resolver callers retain rejection behavior.
+
+Validated 33 desktop tests (4 ignored), both import-resolution regressions,
+UI build and actual UI startup with this existing library (stayed open).
