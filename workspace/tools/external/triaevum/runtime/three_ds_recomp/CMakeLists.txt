@@ -157,7 +157,7 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
 		)
 		if(WIN32)
 			find_file(THREE_DS_RECOMP_SHADERC_RUNTIME
-				NAMES shaderc_shared.dll
+				NAMES shaderc_shared.dll libshaderc_shared.dll
 				HINTS "$ENV{VULKAN_SDK}"
 				PATH_SUFFIXES Bin bin
 				REQUIRED

@@ -2,6 +2,7 @@ use eframe::egui::{self, Color32, RichText};
 use nebby_core::*;
 use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
+mod build_progress;
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
 fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,imported:bool,selected:bool,art:Option<&egui::TextureHandle>)->bool{
@@ -56,6 +57,33 @@ fn cosmic_hero(ui:&mut egui::Ui,name:&str,subtitle:&str,art:Option<&egui::Textur
     p.text(egui::pos2(left,rect.top()+57.),egui::Align2::LEFT_TOP,name,egui::FontId::proportional(if rect.width()>700.{42.}else{30.}),Color32::from_rgb(232,237,255));
     p.text(egui::pos2(left,rect.top()+121.),egui::Align2::LEFT_TOP,subtitle,egui::FontId::proportional(14.),Color32::from_rgb(135,213,230));
 }
+fn graphics_number(ui:&mut egui::Ui,label:&str,value:&mut u32,choices:&[(u32,&str)])->bool{
+    let mut changed=false;
+    ui.horizontal(|ui|{ui.label(label);egui::ComboBox::from_id_salt(label)
+        .selected_text(choices.iter().find(|(n,_)|*n==*value).map(|(_,s)|*s).unwrap_or("Custom"))
+        .show_ui(ui,|ui|{for(n,text)in choices{changed|=ui.selectable_value(value,*n,*text).changed();}});});changed
+}
+fn graphics_text(ui:&mut egui::Ui,label:&str,value:&mut String,choices:&[(&str,&str)])->bool{
+    let mut changed=false;
+    ui.horizontal(|ui|{ui.label(label);egui::ComboBox::from_id_salt(label)
+        .selected_text(choices.iter().find(|(n,_)|*n==value.as_str()).map(|(_,s)|*s).unwrap_or("Custom"))
+        .show_ui(ui,|ui|{for(n,text)in choices{changed|=ui.selectable_value(value,(*n).into(),*text).changed();}});});changed
+}
+fn switch_graphics_ui(ui:&mut egui::Ui,g:&mut nebby_desktop::switch::graphics::Settings)->bool{
+    let mut changed=false;
+    changed|=graphics_number(ui,"Internal resolution",&mut g.render_percent,&[(25,"25%"),(50,"50%"),(75,"75%"),(100,"100% · native"),(125,"125%"),(150,"150%"),(200,"200%")]);
+    changed|=graphics_number(ui,"Texture detail",&mut g.texture_detail,&[(0,"Native"),(1,"Medium · +1 mip"),(2,"Low · +2 mips")]);
+    ui.small("Texture detail uses the game's mipmaps. It does not replace assets or reduce texture allocations; textures without mipmaps stay unchanged.");
+    changed|=graphics_number(ui,"Anisotropic filtering",&mut g.anisotropy,&[(0,"Automatic"),(1,"Off"),(2,"2×"),(4,"4×"),(8,"8×"),(16,"16×")]);
+    changed|=graphics_text(ui,"Anti-aliasing",&mut g.antialiasing,&[("none","Off"),("fxaa","FXAA"),("smaa","SMAA")]);
+    changed|=graphics_text(ui,"Upscaling filter",&mut g.scaling_filter,&[("nearest","Nearest"),("bilinear","Bilinear"),("bicubic","Bicubic"),("fsr","FSR")]);
+    changed|=graphics_text(ui,"VSync",&mut g.vsync,&[("fifo","On"),("mailbox","Mailbox"),("immediate","Off · may tear")]);
+    changed|=ui.checkbox(&mut g.shader_cache,"Disk shader cache").changed();
+    ui.add_enabled(false,egui::Label::new("Render distance: game-controlled · not supported yet"));
+    ui.small("Saved separately for this game. Restart the game to apply. Requires an updated Nemo build. Lower graphics settings won't fix CPU bottlenecks.");
+    if ui.button("Reset graphics").clicked(){*g=Default::default();changed=true;}
+    changed
+}
 struct Nebby {
     desktop: Desktop,
     titles: Vec<Title>,
@@ -65,6 +93,9 @@ struct Nebby {
     artwork: std::collections::BTreeMap<String,egui::TextureHandle>,
     status: String,
     job: Option<(Child, String)>,
+    job_title: Option<String>,
+    build_progress: Option<build_progress::BuildProgress>,
+    build_state_cache:Option<(String,std::time::Instant,nebby_core::library::BuildState)>,
     dirty: bool,
     library: nebby_core::library::Library,
     selected: String,
@@ -78,6 +109,9 @@ struct Nebby {
 }
 impl Nebby {
     fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
+        // The launcher uses dark custom panels; Windows' default light theme
+        // must not replace their foreground/widget contrast after startup.
+        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         let mut v = egui::Visuals::dark();
         v.panel_fill = Color32::from_rgb(18, 18, 36);
         v.window_fill = Color32::from_rgb(31, 27, 51);
@@ -107,12 +141,7 @@ impl Nebby {
             desktop.save(&c)?;
             c
         };
-        let mut library=desktop.load_library()?;
-        for title in &mut titles {
-            if let Some(game)=library.games.get(&title.id){title.input=game.content_path.clone();}
-            else if let Ok(game)=nebby_desktop::import::inspect(std::path::Path::new(&join(&config.workspace,&title.input))){library.games.insert(game.title_id.clone(),game);}
-        }
-        desktop.save_library(&library)?;
+        let library=desktop.resolve_titles(&config,&mut titles)?;
         let selected=config.title.clone();
         let image=brand_pixels();
         let size=[128,128];
@@ -146,6 +175,9 @@ impl Nebby {
             artwork,
             status: String::new(),
             job: None,
+            job_title: None,
+            build_progress: None,
+            build_state_cache:None,
             dirty: false,
             library,
             selected,
@@ -179,7 +211,7 @@ impl Nebby {
             match nebby_desktop::import::inspect(path){
                 Ok(game)=>{
                     self.selected=game.title_id.clone();
-                    if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.title=title.id.clone();self.dirty=true;}
+                    if let Some(title)=self.titles.iter_mut().find(|t|t.id==game.title_id){title.input=game.content_path.clone();self.config.select_title(title);self.dirty=true;}
                     self.library.games.insert(game.title_id.clone(),game);
                     self.status=match self.desktop.save_library(&self.library){Ok(())=>"Game imported.".into(),Err(e)=>e};
                     self.status=="Game imported."
@@ -190,6 +222,7 @@ impl Nebby {
         if self.job.is_some() {
             return;
         }
+        let progress=build.then(||build_progress::BuildProgress::new(&self.desktop.root.join("logs/build.log")));
         let result = if build {
             let plan=CommandPlan{
                 executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),
@@ -209,6 +242,8 @@ impl Nebby {
                     self.desktop.root.join("logs").display()
                 );
                 self.job = Some((child, name));
+                self.job_title=Some(self.config.title.clone());
+                self.build_progress=progress;
             }
             Err(e) => self.status = e,
         }
@@ -217,6 +252,13 @@ impl Nebby {
         if let Err(e) = self.desktop.open_folder(&p) {
             self.status = e;
         }
+    }
+    fn cached_build_state(&mut self)->nebby_core::library::BuildState{
+        if let Some((title,time,state))=&self.build_state_cache{
+            if title==&self.config.title&&time.elapsed()<std::time::Duration::from_secs(2){return state.clone();}
+        }
+        let state=self.desktop.native_build_state(&self.config,self.title());
+        self.build_state_cache=Some((self.config.title.clone(),std::time::Instant::now(),state.clone()));state
     }
 }
 impl eframe::App for Nebby {
@@ -236,15 +278,23 @@ impl eframe::App for Nebby {
                 Ok(Some(s)) => {
                     self.status = if s.success(){format!("{name} finished")}else{format!("{name} failed ({s}) · View log")};
                     self.job = None;
+                    self.job_title=None;
+                    self.build_state_cache=None;
+                    self.build_progress=None;
                 }
                 Err(e) => {
                     self.status = e.to_string();
                     self.job = None;
+                    self.job_title=None;
+                    self.build_state_cache=None;
+                    self.build_progress=None;
                 }
                 _ => {
                     if name=="Build"{
-                        let text=log_tail(&self.desktop.root.join("logs/build.log"));
-                        if let Some(stage)=text.lines().rev().find_map(|line|line.strip_prefix("STAGE ")){self.status=format!("Build · {stage}");}
+                        if let Some(progress)=&mut self.build_progress {
+                            progress.update(&self.desktop.root.join("logs/build.log"));
+                            self.status=format!("Build · {}",progress.label);
+                        }
                     }
                 }
             }
@@ -288,7 +338,7 @@ impl eframe::App for Nebby {
                         let key=format!("{}-grids{}",t.title_id,if imported{""}else{"-dim"});
                         if library_card(ui,&t,imported,self.selected==t.title_id,self.artwork.get(&key)){
                             self.selected=t.title_id.clone();
-                            if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.title=native.id.clone();self.config.features=native.features.iter().map(|f|(f.id.clone(),f.default)).collect();self.dirty=true;}
+                            if let Some(native)=self.titles.iter().find(|n|n.id==t.title_id){self.config.select_title(native);self.dirty=true;}
                         }
                     }
                 }
@@ -299,6 +349,7 @@ impl eframe::App for Nebby {
         egui::CentralPanel::default().show(ui, |ui| {
             let selected=self.library.catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
             if selected.backend==nebby_core::library::RuntimeBackend::Nemo{
+                egui::ScrollArea::vertical().id_salt("switch-content").show(ui,|ui|{
                 ui.add_space(20.);cosmic_hero(ui,&selected.name,"SWITCH · NEMO · HYBRID AOT + JIT",self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
                 ui.label("Violet is verified in Nemo; other Switch titles are unverified. Updates/DLC alone cannot boot.");
                 let idle=self.job.is_none()&&self.switch_import.is_none();
@@ -317,12 +368,32 @@ impl eframe::App for Nebby {
                 }
                 ui.separator();ui.heading("Switch settings");
                 let mut changed=false;
+                ui.collapsing("Graphics & display",|ui|{
+                    let graphics=self.switch_settings.graphics.entry(selected.title_id.clone()).or_default();
+                    changed|=switch_graphics_ui(ui,graphics);
+                });
+                if selected.title_id=="01008F6008C5E000" {
+                    egui::CollapsingHeader::new("Mods").show(ui,|ui|{
+                        let camera=&mut self.switch_settings.mouse_look;
+                        changed|=ui.checkbox(&mut camera.enabled,"Native Mouse Look (experimental)").changed();
+                        ui.small("F8: capture/toggle mouse · Esc: release. Requires updated Nemo.");
+                        ui.small("House camera remains fixed. Outdoor visuals are not yet verified.");
+                        ui.add_enabled_ui(camera.enabled,|ui|{
+                            ui.horizontal(|ui|{
+                                ui.label("Sensitivity (radians/count)");
+                                changed|=ui.add(egui::DragValue::new(&mut camera.sensitivity).speed(0.0001).range(0.00001..=0.1)).changed();
+                            });
+                            changed|=ui.checkbox(&mut camera.invert_y,"Invert Y").changed();
+                        });
+                    });
+                }
                 for(label,value)in[("Nemo executable",&mut self.switch_settings.runtime),("Prepared Nemo source checkout",&mut self.switch_settings.source),("hactool executable",&mut self.switch_settings.extractor),("Your prod.keys (optional for plaintext input)",&mut self.switch_settings.keys)]{
                     ui.label(label);changed|=ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY)).changed();
                 }
                 ui.small("Rights-encrypted content also needs your own title.keys in ~/.switch (hactool default). Keys and games are never downloaded; keys are never logged.");
                 ui.small("Nemo currently keeps saves in its executable's portable user/ folder. Existing saves are not imported or overwritten by Nebby.");
                 if changed{match serde_json::to_vec_pretty(&self.switch_settings).map_err(|e|e.to_string()).and_then(|bytes|std::fs::write(self.desktop.root.join("configs/switch.json"),bytes).map_err(|e|e.to_string())){Ok(())=>{},Err(e)=>self.status=e}}
+                });
                 return;
             }
             if selected.backend==nebby_core::library::RuntimeBackend::Zakuro{
@@ -374,7 +445,7 @@ impl eframe::App for Nebby {
                                         if ui.selectable_label(selected,format!("{w}×{h}")).clicked(){self.config.graphics.window_width=w;self.config.graphics.window_height=h;self.dirty=true;}
                                     }
                                 });
-                            ui.small("Applies on next launch.");
+                            ui.small("Saved per game. Applies on next launch.");
                             ui.add_space(10.);
                             ui.label(RichText::new("Runtime · Native").color(LILAC));
                         });
@@ -384,11 +455,29 @@ impl eframe::App for Nebby {
                         .inner_margin(16.)
                         .show(&mut cols[0], |ui| {
                             ui.heading("Play & build");
-                            let build_state=if self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.desktop.native_build_state(&self.config,self.title())};
+                            let build_state=if self.job_title.as_deref()==Some(self.config.title.as_str())&&self.job.as_ref().is_some_and(|(_,name)|name=="Build"){nebby_core::library::BuildState::Building}else{self.cached_build_state()};
                             ui.label(RichText::new(format!("Build: {}",build_state.label())).color(LILAC));
-                            let ready=build_state==nebby_core::library::BuildState::Ready&&self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
+                            let ready=self.library.games.contains_key(&self.config.title)&&self.desktop.verify(&self.config,self.title()).iter().all(|(_,ok)|*ok);
+                            if ready&&build_state!=nebby_core::library::BuildState::Ready{
+                                ui.label("Existing build available. Updating is optional.");
+                            }
                             if ui.add_enabled(ready&&self.job.is_none(),egui::Button::new(RichText::new("▶  Play").size(18.)).fill(Color32::from_rgb(90,66,211))).clicked(){self.start(false);}
                             if ui.add_enabled(self.job.is_none()&&self.library.games.contains_key(&self.config.title)&&std::env::var("NEBBY_PORTABLE").as_deref()!=Ok("1"),egui::Button::new("Build / Update Recomp")).clicked(){self.start(true);}
+                            if let Some(progress)=self.build_progress.as_ref().filter(|_|self.job_title.as_deref()==Some(self.config.title.as_str())) {
+                                ui.add(egui::ProgressBar::new(progress.fraction()).animate(true).text(format!("{} · estimated {:.0}%",progress.label,progress.fraction()*100.)));
+                                ui.small(progress.timing()).on_hover_text("Approximate ETA from elapsed time, build stages and compiler progress. Cache hits and linking can change it.");
+                            }
+                            if ui.add_enabled(self.job.is_none(),egui::Button::new("Choose existing build…")).clicked(){
+                                if let Some(path)=rfd::FileDialog::new().pick_file(){
+                                    self.config.runtime_executables.insert(self.config.title.clone(),path.to_string_lossy().into_owned());
+                                    self.dirty=true;
+                                    self.status="Existing build selected. No recompilation needed.".into();
+                                }
+                            }
+                            if self.config.runtime_executables.contains_key(&self.config.title)&&ui.button("Use default build").clicked(){
+                                self.config.runtime_executables.remove(&self.config.title);
+                                self.dirty=true;
+                            }
                             ui.add_space(12.);
                             egui::CollapsingHeader::new("Mods").show(ui,|ui|{
                             if ui.button("Import mod descriptor…").clicked() {
@@ -422,6 +511,13 @@ impl eframe::App for Nebby {
                                     .changed()
                                 {
                                     self.config.mods.insert(m.id.clone(), enabled);
+                                    if enabled{
+                                        for other in &self.mods{
+                                            if other.id!=m.id&&(m.conflicts.contains(&other.id)||other.conflicts.contains(&m.id)){
+                                                self.config.mods.insert(other.id.clone(),false);
+                                            }
+                                        }
+                                    }
                                     self.dirty = true;
                                 }
                                 ui.label(
@@ -431,7 +527,9 @@ impl eframe::App for Nebby {
                                 );
                                 if m.id=="modern-camera" && enabled {
                                     let key=nebby_core::modern_camera::profile_key(&self.config.title,&self.config.profile);
-                                    let settings=self.config.modern_camera.entry(key).or_default();
+                                    let alpha=self.config.title=="000400000011C500";
+                                    let defaults=nebby_core::modern_camera::Settings::for_title(&self.config.title);
+                                    let settings=self.config.modern_camera.entry(key).or_insert(defaults);
                                     let mut changed=false;
                                     ui.add_enabled_ui(self.job.is_none(),|ui|{
                                         for (label,value,min,max) in [
@@ -441,12 +539,13 @@ impl eframe::App for Nebby {
                                             ("Height",&mut settings.height,-100.,300.),
                                             ("FOV",&mut settings.fov_degrees,25.,85.),
                                             ("Smoothing",&mut settings.smoothing,0.,0.5)] {
-                                            changed|=ui.add(egui::Slider::new(value,min..=max).text(label)).changed();
+                                            changed|=ui.add_enabled(!alpha||label!="FOV",egui::Slider::new(value,min..=max).text(label)).changed();
                                         }
                                         changed|=ui.checkbox(&mut settings.invert_x,"Invert X").changed();
                                         changed|=ui.checkbox(&mut settings.invert_y,"Invert Y").changed();
                                         changed|=ui.checkbox(&mut settings.camera_relative,"Camera-relative movement").changed();
-                                        changed|=ui.checkbox(&mut settings.collision,"Camera collision").changed();
+                                        changed|=ui.checkbox(&mut settings.collision,if alpha{"Ground clipping guard"}else{"Camera collision"}).changed();
+                                        if alpha{ui.label("Alpha: retail FOV. Ground guard uses the player's local height; walls and uneven terrain are not covered. Recenter restores the retail viewing direction.");}
                                         egui::ComboBox::from_id_salt("modern-camera-recenter").selected_text(format!("Recenter: {} / R3",settings.recenter_key)).show_ui(ui,|ui|{
                                             for key in ["R","T","F","Space","F7","F8"] {changed|=ui.selectable_value(&mut settings.recenter_key,key.into(),key).changed();}
                                         });
@@ -532,10 +631,10 @@ impl eframe::App for Nebby {
         });
         self.import_open=import_open&&!imported;
         egui::Window::new("Settings").open(&mut self.settings_open).default_width(560.).show(ui.ctx(),|ui|{
-            ui.label("Profile");
+            ui.label("Profile · selected game");
             self.dirty |= ui.text_edit_singleline(&mut self.config.profile).changed();
             ui.add_space(8.);
-            ui.label("Native SDK / build workspace");
+            ui.label("Native SDK / build workspace · shared");
             ui.horizontal(|ui|{
                 self.dirty |= ui.text_edit_singleline(&mut self.config.workspace).changed();
                 if ui.button("Browse…").clicked(){
@@ -544,7 +643,7 @@ impl eframe::App for Nebby {
                     }
                 }
             });
-            ui.label("Save directory · existing saves are never imported automatically");
+            ui.label("Save directory · selected game; existing saves are not moved");
             ui.horizontal(|ui|{
                 self.dirty |= ui.text_edit_singleline(&mut self.config.save_root).changed();
                 if ui.button("Choose…").clicked(){
@@ -558,6 +657,7 @@ impl eframe::App for Nebby {
             ui.label("Native build cache is stored in the selected SDK workspace.");
         });
         if self.dirty {
+            self.build_state_cache=None;
             match self.desktop.save(&self.config) {
                 Ok(()) => {
                     self.dirty = false;

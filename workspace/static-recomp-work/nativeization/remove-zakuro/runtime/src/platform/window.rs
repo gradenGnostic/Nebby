@@ -1,7 +1,6 @@
 //! Production SDL/PICA host window lifecycle; no emulator shell dependency.
 use std::{ffi::{c_char,c_void,CString},path::Path};
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(path:*const c_char,flags:i32)->*mut c_void;fn dlsym(handle:*mut c_void,name:*const c_char)->*mut c_void;fn dlclose(handle:*mut c_void)->i32;}
+use super::dynamic::{dlopen,dlsym,dlclose,library_path};
 pub struct HostWindow {
     library:*mut c_void,running:unsafe extern "C" fn()->u32,
     shutdown:unsafe extern "C" fn()->u32,closed:bool,
@@ -53,8 +52,11 @@ impl RelativeMouse {
 #[derive(Default,Clone,Copy)]
 pub struct HostInput{pub buttons:u32,pub circle_x:f32,pub circle_y:f32,pub touch_x:i32,pub touch_y:i32,pub touch_down:u32,pub pressed_buttons:u32,pub pressed_circle:u32}
 impl HostWindow {
+    pub fn install_error_presenter(&self,router:&mut crate::services::router::ServiceRouter)->Result<(),String>{
+        unsafe{router.set_error_presenter(self.library,present_error)}
+    }
     pub fn open(path:&Path)->Result<Self,String> {
-        let path=CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_|"invalid host renderer path")?;
+        let path=library_path(path)?;
         let library=unsafe{dlopen(path.as_ptr(),2)};
         if library.is_null(){return Err("native renderer library unavailable".into());}
         let running=unsafe{dlsym(library,c"pokemon3ds_host_window_running".as_ptr())};
@@ -71,6 +73,15 @@ impl HostWindow {
     pub fn camera_recenter(&self)->bool{self.mouse.as_ref().is_some_and(RelativeMouse::recenter)}
     pub fn scene_aspect(&self)->f32{self.scene_aspect.map_or(5./3.,|get|unsafe{get()})}
     pub fn scene_projection_observer(&self)->Option<unsafe extern "C" fn(f32)>{self.scene_observer}
+    /// Optional title-owned presentation contract; absent on older backends.
+    pub fn title_observer_u32(&self,name:&std::ffi::CStr)->Option<unsafe extern "C" fn(u32)>{
+        let symbol=unsafe{dlsym(self.library,name.as_ptr())};
+        if symbol.is_null(){None}else{Some(unsafe{std::mem::transmute(symbol)})}
+    }
+    pub fn title_query_u32(&self,name:&std::ffi::CStr)->Option<unsafe extern "C" fn()->u32>{
+        let symbol=unsafe{dlsym(self.library,name.as_ptr())};
+        if symbol.is_null(){None}else{Some(unsafe{std::mem::transmute(symbol)})}
+    }
     pub fn input(&self)->HostInput{let mut value=HostInput::default();unsafe{(self.input)(&mut value);let edges=(self.edges)();value.pressed_buttons=edges as u32;value.pressed_circle=(edges>>32)as u32;}
         if std::env::var_os("NEBBY_REMOTE_INPUT").is_some_and(|v|v=="1") {
             let mut ages=self.remote_taps.get();
@@ -89,6 +100,16 @@ impl HostWindow {
 }
 impl Drop for HostWindow {
     fn drop(&mut self){if let Err(error)=self.shutdown(){log::error!("{error}");}unsafe{dlclose(self.library);}}
+}
+unsafe extern "C" fn present_error(library:*mut c_void,kind:u32,code:i32,text:*const u16,length:usize)->bool {
+    if kind>1 || length>1900 || (length!=0&&text.is_null()){return false;}
+    let show=unsafe{dlsym(library,c"SDL_ShowSimpleMessageBox".as_ptr())};
+    if show.is_null(){return false;}
+    let show:unsafe extern "C" fn(u32,*const c_char,*const c_char,*mut c_void)->i32=unsafe{std::mem::transmute(show)};
+    let message=if length==0{String::new()}else{String::from_utf16_lossy(unsafe{std::slice::from_raw_parts(text,length)})};
+    log::warn!("NATIVE_ERROR_APPLET type={kind} code={:08x} message={message:?}",code as u32);
+    let Ok(message)=CString::new(format!("{message}\n\nError code: 0x{:08X}",code as u32))else{return false;};
+    unsafe{show(0x10,c"Nintendo 3DS message".as_ptr(),message.as_ptr(),std::ptr::null_mut())==0}
 }
 // Remote desktops can deliver down+up between guest samples. Retain a brief
 // held level as well as the edge; some retail menus only sample held state.

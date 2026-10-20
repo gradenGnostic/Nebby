@@ -1,0 +1,30 @@
+; Public host/runtime C ABI only. Do not export unrelated donor application
+; internals: auto-export roots otherwise-dead title-specific helper code.
+EXPORTS
+    moon_native_battle_enabled
+    moon_native_battle_route
+    moon_triaevum_wanted_scene_aspect
+    moon_triaevum_observe_scene_projection
+    pokemon3ds_host_window_running
+    pokemon3ds_pica_save_vram
+    pokemon3ds_pica_restore_vram
+    pokemon3ds_host_shutdown
+    moon_battle_root_state
+    moon_battle_root_click
+    moon_battle_page_observed
+    moon_battle_touch_observed
+    moon_single_screen_context
+    moon_single_screen_command
+    moon_single_screen_input
+    moon_single_screen_press_edges
+    moon_single_screen_layout_enabled
+    moon_triaevum_submit_pica
+    moon_triaevum_resolved_draws
+    moon_triaevum_rejected_draws
+    moon_triaevum_pica_views
+    moon_triaevum_rejected_plans
+    moon_triaevum_vertex_buffers
+    moon_triaevum_index_buffers
+    moon_triaevum_textures
+    moon_triaevum_display_transfer
+    moon_triaevum_memory_fill

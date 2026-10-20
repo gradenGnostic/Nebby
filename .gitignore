@@ -29,6 +29,10 @@ __pycache__/
 /assets/nebby-original.jpg
 /ANDROID_PORT_STATE.md
 /workspace/**/target/
+/workspace/static-recomp-work/native-renderer/moon-target/
+/workspace/static-recomp-work/alpha-sapphire/renderer-build/
+/workspace/static-recomp-work/alpha-sapphire/services-build/
+/workspace/static-recomp-work/alpha-sapphire/filesystem-build/
 /workspace/**/build*/
 /workspace/**/*.log
 /workspace/**/field-*.png

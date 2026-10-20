@@ -1,14 +1,16 @@
 // Native title composition, independent of any Zakuro application/runtime crate.
 use pokemon3ds_runtime::{process::{image::{NativeProcessImage,TitleProfile},owner::{NativeProcess,ProcessLayout,ProcessServices},pages::KernelPages},execution::aot::{Linked,Stop},scheduler::ThreadProfile,services::{directory::ServiceNamespace,objects::ServiceObjects,router::ServiceRouter,hid::HidSession,dsp::DspSession,gsp::GspSession}};
 use std::{ffi::c_void,ptr::addr_of,path::Path};
+#[cfg(nebby_scene_projection)]
+mod screen_policy;
 unsafe extern "C"{static recomp_abi:u32;static recomp_entry_count:u32;static recomp_entries:u8;static recomp_module_count:u32;static recomp_modules:u8;}
 fn console_identity(root:&Path)->std::io::Result<u64>{
-    use std::io::{Read,Write};
+    use std::io::Write;
     std::fs::create_dir_all(root)?;let path=root.join(".ctr-console-identity");
     let bytes=match std::fs::read(&path){
         Ok(bytes)=>bytes,
         Err(error)if error.kind()==std::io::ErrorKind::NotFound=>{
-            let mut random=[0;8];std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+            let mut random=[0;8];pokemon3ds_runtime::platform::entropy::random_bytes(&mut random)?;
             let bytes=(u64::from_le_bytes(random)&0xffff0003ffffffff).to_le_bytes();
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&path){
                 Ok(mut file)=>{file.write_all(&bytes)?;file.sync_all()?;bytes.to_vec()},
@@ -24,7 +26,7 @@ fn main(){
     if std::env::args().nth(1).as_deref()==Some("--capabilities") {
         println!("modern_camera={}",cfg!(nebby_modern_camera));
         println!("modern_camera_axes={}",cfg!(nebby_modern_camera));
-        println!("scene_projection={}",cfg!(nebby_scene_projection));return;
+        println!("scene_projection={}",cfg!(nebby_scene_projection)||cfg!(nebby_alpha_mods));return;
     }
     env_logger::init();
     let args:Vec<_>=std::env::args().collect();assert_eq!(args.len(),4,"pokemoon-native <game> <profile> <native CTR library>");
@@ -37,28 +39,76 @@ fn main(){
     process.attach_linked(&linked).unwrap();
     let save_root=std::path::PathBuf::from(std::env::var_os("POKEMOON_NATIVE_FS_ROOT").expect("native save profile required"));
     let identity=console_identity(&save_root).expect("native persistent console identity");
-    process.services=Some(ProcessServices{directory:ServiceNamespace::new(["cfg:u","cfg:s","cfg:i","APT:A","APT:U","APT:S","ndm:u","fs:USER","hid:USER","hid:SPVR","gsp::Gpu","dsp::DSP","y2r:u","frd:u","ssl:C","nwm::UDS","ldr:ro","boss:U"]),objects:ServiceObjects::new(ServiceRouter::new(Path::new(&args[3]),2,1,0,identity).unwrap()),hid:HidSession::open(&args[3]).unwrap(),dsp:DspSession::open(&args[3]).unwrap(),gsp:GspSession::open(&args[3]).unwrap()});
+    process.services=Some(ProcessServices{directory:ServiceNamespace::new(["cfg:u","cfg:s","cfg:i","APT:A","APT:U","APT:S","ndm:u","fs:USER","hid:USER","hid:SPVR","gsp::Gpu","dsp::DSP","y2r:u","frd:u","ssl:C","nwm::UDS","ldr:ro","boss:U","ptm:u"]),objects:ServiceObjects::new(ServiceRouter::new(Path::new(&args[3]),2,1,0,identity).unwrap()),hid:HidSession::open(&args[3]).unwrap(),dsp:DspSession::open(&args[3]).unwrap(),gsp:GspSession::open(&args[3]).unwrap()});
     pokemon3ds_runtime::platform::input::configure();
     let frontend=std::env::var("POKEMOON_TRIAEVUM_FRONTEND_LIB").expect("native PICA frontend library required");
     process.gpu=Some(pokemon3ds_runtime::platform::gpu::NativeGpu::new(pokemon3ds_runtime::platform::pica::PicaFrontend::open(Path::new(&frontend)).unwrap()));
     let window=pokemon3ds_runtime::platform::HostWindow::open(Path::new(&frontend)).unwrap();
+    window.install_error_presenter(&mut process.services.as_mut().unwrap().objects.router).unwrap();
+    #[cfg(nebby_alpha_mods)]
+    unsafe extern "C" {fn alpha_mod_host_frame(aspect:f32);fn alpha_mod_observer(observer:Option<unsafe extern "C" fn(f32)>);fn alpha_mod_field_module(base:u32,size:u32);}
+    #[cfg(nebby_alpha_mods)]
+    unsafe{alpha_mod_observer(window.scene_projection_observer());}
+    #[cfg(nebby_alpha_mods)]
+    unsafe extern "C" {
+        fn alpha_battle_observers(route:Option<unsafe extern "C" fn(u32)>,page:Option<unsafe extern "C" fn(u32)>,policy:Option<unsafe extern "C" fn()->u32>);
+        fn alpha_battle_module(base:u32,size:u32);
+    }
+    #[cfg(nebby_alpha_mods)]
+    unsafe{alpha_battle_observers(window.title_observer_u32(c"moon_native_battle_route"),window.title_observer_u32(c"moon_battle_page_observed"),window.title_query_u32(c"moon_native_battle_enabled"));}
     #[cfg(nebby_scene_projection)]
     unsafe extern "C" {
         fn moon_scene_projection_host_aspect(aspect:f32);
         fn moon_scene_projection_observer(observer:Option<unsafe extern "C" fn(f32)>);
+        fn moon_battle_module(base:u32,size:u32);
+        fn moon_battle_observer(observer:Option<unsafe extern "C" fn(u32)>);
+        fn moon_battle_policy_query(query:Option<unsafe extern "C" fn()->u32>);
+        fn moon_battle_page_observer(observer:Option<unsafe extern "C" fn(u32)>);
+        fn moon_battle_touch_observer(observer:Option<unsafe extern "C" fn(u32)>);
     }
     #[cfg(nebby_scene_projection)]
     unsafe{moon_scene_projection_observer(window.scene_projection_observer());}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_observer(window.title_observer_u32(c"moon_native_battle_route"));}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_policy_query(window.title_query_u32(c"moon_native_battle_enabled"));}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_page_observer(window.title_observer_u32(c"moon_battle_page_observed"));}
+    #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_touch_observer(window.title_observer_u32(c"moon_battle_touch_observed"));}
+    #[cfg(nebby_scene_projection)]
+    let screen_context=window.title_observer_u32(c"moon_single_screen_context");
     let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).unwrap();
     let started=std::time::Instant::now();
+    let mut host_pacer=pokemon3ds_runtime::execution::pump::HostPacer::default();
+    let profiling=std::env::var_os("NEBBY_PROFILE_RUNTIME").is_some();
+    let mut profile_since=std::time::Instant::now();
+    let(mut phase_ns,mut profile_frames,mut profile_tick)=([0u128;4],0u64,0u64);
     let mut gamepads=pokemon3ds_runtime::platform::gamepad::Gamepads::new();
     let mut timing=pokemon3ds_runtime::execution::pump::ProcessTiming::new(pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ/60,160*8192,8192);
     eprintln!("MOON_NATIVE_BOOTSTRAP zakuro_runtime_libraries=0 {}",process.recompiled.as_ref().unwrap().describe());
     loop{
         let tick=process.cpu.cycles;
         if tick>=timing.frame{
+            let frame_sample=profiling.then(std::time::Instant::now);
+            #[cfg(nebby_scene_projection)]
+            {
+                let battle=process.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("battle.cro")||m.name.eq_ignore_ascii_case("battle"));
+                let (base,size)=battle.map_or((0,0),|m|(m.base,m.size));
+                unsafe{moon_battle_module(base,size);}
+                if let Some(publish)=screen_context { unsafe{publish(screen_policy::context(&process));} }
+            }
             let p=&mut *process;let services=p.services.as_mut().unwrap();
             let mut input=window.input();gamepads.sample(&mut input);
+            #[cfg(nebby_alpha_mods)]
+            {
+                let module=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("DllField"));
+                let(base,size)=module.map_or((0,0),|m|(m.base,m.size));
+                unsafe{alpha_mod_field_module(base,size);alpha_mod_host_frame(window.scene_aspect());}
+                let battle=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("DllBattle")||m.name.eq_ignore_ascii_case("DllBattle.cro"));
+                let(base,size)=battle.map_or((0,0),|m|(m.base,m.size));
+                unsafe{alpha_battle_module(base,size);}
+            }
             #[cfg(nebby_scene_projection)]
             unsafe{moon_scene_projection_host_aspect(window.scene_aspect());}
             #[cfg(nebby_modern_camera)]
@@ -78,6 +128,13 @@ fn main(){
                 unsafe { modern_camera_host_recenter(u32::from(window.camera_recenter())); }
                 }
             }
+            #[cfg(all(nebby_alpha_mods,nebby_modern_camera))]
+            unsafe {
+                use pokemon3ds_runtime::execution::aot::AotMemory;
+                unsafe extern "C" { fn alpha_camera_movement(pages:*const *mut u8,x:*mut f32,y:*mut f32); }
+                let (pages,_)=p.memory.page_tables();
+                alpha_camera_movement(pages,&mut input.circle_x,&mut input.circle_y);
+            }
             pokemon3ds_runtime::platform::input::update(pokemon3ds_runtime::platform::input::PcInputState::new(input.buttons,input.circle_x,input.circle_y).with_press_edges(input.pressed_buttons,input.pressed_circle));
             services.hid.sample(pokemon3ds_runtime::services::hid::HidInput{buttons:input.buttons,circle_x:input.circle_x,circle_y:input.circle_y,touch:(input.touch_down!=0).then_some((input.touch_x.clamp(0,319)as u16,input.touch_y.clamp(0,239)as u16))},tick,&mut p.memory,&mut p.kernel).unwrap();
             services.gsp.vblank(&mut pokemon3ds_runtime::platform::gpu::GpuHost{memory:&mut p.memory,gpu:p.gpu.as_mut().unwrap()},&mut p.kernel).unwrap();
@@ -85,18 +142,35 @@ fn main(){
             timing.frame_done(tick);
             if !window.running(){eprintln!("MOON_NATIVE_RUNTIME interpreter_fallback_entries={} aot_fallback_instructions={} native_svc_calls={} missing_svc_calls={}",process.interpreter_fallback_entries,process.recompiled.as_ref().unwrap().fallbacks(),pokemon3ds_runtime::process::svc::counters().0,pokemon3ds_runtime::process::svc::counters().1);return;}
             let elapsed=std::time::Duration::from_secs_f64(tick as f64/pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ as f64);
-            let delay=elapsed.saturating_sub(started.elapsed());if !delay.is_zero(){std::thread::sleep(delay);}
+            if let Some(sample)=frame_sample{phase_ns[3]+=sample.elapsed().as_nanos();}
+            let delay=host_pacer.delay(elapsed,started.elapsed());if !delay.is_zero(){std::thread::sleep(delay);}
+            if profiling {
+                profile_frames+=1;
+                let wall=profile_since.elapsed().as_secs_f64();
+                if wall>=2. {
+                    eprintln!("MOON_PERF host_vblanks_per_s={:.2} guest_speed={:.3} execute_ms={:.1} ipc_ms={:.1} kernel_ms={:.1} frame_ms={:.1} pacing_rebases={}",
+                        profile_frames as f64/wall,(tick-profile_tick)as f64/pokemon3ds_runtime::scheduler::CPU_CLOCK_HZ as f64/wall,
+                        phase_ns[0]as f64/1e6,phase_ns[1]as f64/1e6,phase_ns[2]as f64/1e6,phase_ns[3]as f64/1e6,host_pacer.rebases);
+                    profile_since=std::time::Instant::now();phase_ns=[0;4];profile_frames=0;profile_tick=tick;
+                }
+            }
         }
         while timing.audio_due(tick){let p=&mut *process;let pcm=p.services.as_mut().unwrap().dsp.frame(&mut p.memory,&mut p.kernel).unwrap();audio.push(&pcm);}
         if timing.preempt_due(tick){process.kernel.reschedule_pending=true;}
         let audio_running=process.services.as_ref().unwrap().dsp.running;
         if !pokemon3ds_runtime::execution::pump::prepare(&mut process.cpu,&mut process.kernel,&timing,None,audio_running){continue;}
         let budget=timing.execution_limit(None).saturating_sub(process.cpu.cycles).max(1);
-        match process.execute_slice(budget){
+        let execute_sample=profiling.then(std::time::Instant::now);
+        let stop=process.execute_slice(budget);
+        if let Some(sample)=execute_sample{phase_ns[0]+=sample.elapsed().as_nanos();}
+        let service_sample=profiling.then(std::time::Instant::now);
+        let phase=if matches!(&stop,Stop::Svc(0x32)){1}else{2};
+        match stop{
             Stop::Svc(0x32)=>{process.send_sync_request().unwrap();}
             Stop::Svc(number)=>{let tick=process.cpu.cycles;if !process.dispatch_kernel(number,tick){panic!("native process syscall hook missing: svc={number:02x} pc={:08x} registers={:08x?}",process.cpu.regs[15],&process.cpu.regs[..5]);}}
             Stop::Left=>{},Stop::Exit(exit)=>panic!("native process exit: {exit:?}"),
         }
+        if let Some(sample)=service_sample{phase_ns[phase]+=sample.elapsed().as_nanos();}
         if process.exited{return;}
     }
 }

@@ -1,17 +1,22 @@
 #pragma once
 #include "fast/renderer3ds/screen_composition.h"
+#include "fast/renderer3ds/single_screen_layout.h"
 #include "moon_battle_root.h"
+#include "battle_canvas.h"
+#include "battle_command_layout.h"
 #include <SDL2/SDL.h>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <filesystem>
+#include <fstream>
 
 namespace MoonSingleScreen {
 enum Mode:uint32_t { DualScreen=0,NormalSingleScreen=1,BottomPanel=2,BattleOverlay=3,NativePage=4,BattleRoot=5 };
 inline bool Enabled(){static bool enabled=[](){const char*v=std::getenv("NEBBY_MOD_SINGLE_SCREEN");return v&&std::strcmp(v,"1")==0;}();return enabled;}
-inline std::atomic<uint32_t> Context{BottomPanel};
+inline std::atomic<uint32_t> Context{NormalSingleScreen};
 inline std::atomic<bool> DebugDual{false},ManualPanel{false};
 inline std::atomic<uint32_t> Held{0};
 // Retain short host presses even when down/up happen between guest frames.
@@ -20,6 +25,41 @@ inline std::atomic<uint64_t> SamplePressEdges{0};
 inline std::atomic<int> MouseX{0},MouseY{0};
 inline std::atomic<bool> MouseDown{false};
 inline std::atomic<bool> BattleRootActive{false};
+// The title routes native battle layout primitives into the top render target.
+// This is NOT a bottom-framebuffer overlay. Retail owns selection/actions.
+inline std::atomic<bool> NativeBattlePass{false};
+inline std::atomic<uint32_t> NativeBattlePage{0};
+inline std::array<std::atomic<uint32_t>,4> NativeCommandTouches{};
+inline unsigned BattleUiLanguage(){
+ static const unsigned language=[](){
+  // Read-only SM MyStatus language: block 0x1200, field +0x35.
+  // PKHeX SaveBlockAccessor7SM/MyStatus7 document these format facts.
+  const char*root=std::getenv("POKEMOON_NATIVE_FS_ROOT");unsigned value=2;
+  if(root){auto path=std::filesystem::path(root)/"savedata/0004000000175E00/main";
+   std::error_code error;if(std::filesystem::file_size(path,error)==0x6be00&&!error){
+    std::ifstream file(path,std::ios::binary);file.seekg(0x1235);char byte=0;
+    if(file.get(byte))value=static_cast<unsigned char>(byte);
+   }
+  }
+  std::fprintf(stderr,"MOON_BATTLE_UI_LANGUAGE=%u source=read-only-profile-or-default\n",value);return value;
+ }();return language;
+}
+inline bool CompactCommands(){
+ const char*original=std::getenv("NEBBY_BATTLE_ORIGINAL_ART");
+ const unsigned language=BattleUiLanguage();
+ return Enabled()&&!(original&&!std::strcmp(original,"1"))&&
+     (language==2||language==3||language==4||language==5||language==7);
+}
+inline bool CompactCommandsReady(){
+ if(!CompactCommands()||NativeBattlePage!=1||DebugDual||ManualPanel)return false;
+ unsigned points[4]={};unsigned count=0;
+ for(const auto&touch:NativeCommandTouches){const auto value=touch.load();if(!(value&(1u<<25)))return false;
+  const unsigned point=(value>>8)&0x1ffff;
+  for(unsigned i=0;i<count;i++)if(points[i]==point)return false;
+  points[count++]=point;
+ }
+ return true;
+}
 inline std::array<std::atomic<int>,4> BattleCommands{{-1,-1,-1,-1}};
 inline std::atomic<int> BattleClick{-1};
 inline std::atomic<uint32_t> WindowWidth{1280},WindowHeight{720},WindowId{0};
@@ -27,7 +67,8 @@ inline bool Detached(){static bool enabled=[](){const char*v=std::getenv("NEBBY_
 inline std::atomic<uint32_t> DetachedWindowId{0},DetachedWidth{640},DetachedHeight{480};
 inline std::atomic<uint32_t> MouseWindow{0};
 inline bool InputWindow(uint32_t id){return id==WindowId||(Detached()&&DetachedWindowId.load()!=0&&id==DetachedWindowId);}
-inline Mode Current(){if(!Enabled()||DebugDual)return DualScreen;if(ManualPanel)return BottomPanel;return static_cast<Mode>(Context.load());}
+inline bool ManualOnly(){static const bool value=[](){const char*v=std::getenv("NEBBY_SINGLE_SCREEN_MANUAL");return v&&!std::strcmp(v,"1");}();return value;}
+inline Mode Current(){if(!Enabled()||DebugDual)return DualScreen;if(ManualPanel)return BottomPanel;if(ManualOnly())return NormalSingleScreen;return static_cast<Mode>(Context.load());}
 inline float WantedSceneAspect(){
  static const bool wide=[](){const char*v=std::getenv("NEBBY_SCENE_ASPECT");return v&&!std::strcmp(v,"16:9");}();
  return wide&&!(Enabled()&&DebugDual.load())?16.f/9.f:5.f/3.f;
@@ -78,6 +119,23 @@ inline void Attach(SDL_Window*w){WindowId=SDL_GetWindowID(w);int width,height;SD
 struct HostInput{uint32_t Buttons;float CircleX,CircleY;int32_t TouchX,TouchY;uint32_t TouchDown;};
 static_assert(sizeof(HostInput)==24,"Keep the original input snapshot ABI; edges use the optional export");
 inline HostInput Input(){const auto pressedCircle=PendingCircle.exchange(0),pressedButtons=PendingButtons.exchange(0);SamplePressEdges=uint64_t(pressedButtons)|(uint64_t(pressedCircle)<<32);const auto c=Circle.load()|pressedCircle;HostInput i{Held.load()|pressedButtons,float(bool(c&8))-float(bool(c&4)),float(bool(c&1))-float(bool(c&2)),0,0,0};
+ if(NativeBattlePass&&!Detached()){
+  if(MouseDown&&MouseWindow==WindowId){
+   using namespace Fast::Renderer3ds;
+   auto top=FitScreenSurface(WindowWidth,WindowHeight,400,240,{});
+   if(CompactCommandsReady()){
+    const int id=battle_command_hit((MouseX-top.X)/top.Width,(MouseY-top.Y)/top.Height);
+    if(id>=0){const auto native=NativeCommandTouches[unsigned(id)].load();
+     i.TouchX=(native>>8)&511;i.TouchY=(native>>17)&255;i.TouchDown=1;
+    }return i;
+   }
+   const auto canvas=NativeBattlePage==2?battle_moves_canvas():(NativeBattlePage==1||NativeBattlePage==7)?battle_canvas():BattleCanvas{0,0,1,1};
+   const SingleScreenElement element{1,{0,0,320,240},{canvas.x,canvas.y,canvas.width,canvas.height},0,true,true,false};
+   const SingleScreenPage page{std::span<const SingleScreenElement>(&element,1)};
+   auto hit=page.HitTest(MouseX-top.X,MouseY-top.Y,top.Width,top.Height);
+   if(hit){i.TouchX=int(hit->NativePoint.X);i.TouchY=int(hit->NativePoint.Y);i.TouchDown=1;}
+  }return i;
+ }
  if(Detached()){
   if(MouseDown&&MouseWindow==DetachedWindowId&&DetachedWindowId!=0){
    auto r=Fast::Renderer3ds::FitScreenSurface(DetachedWidth,DetachedHeight,320,240,{});

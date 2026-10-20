@@ -1,13 +1,12 @@
 //! Production native CTR DSP owner. Memory is borrowed only during calls.
 use super::router::ServiceMemory;
-use std::ffi::{c_char,c_void,CString};
+use std::ffi::{c_void,CString};
+use crate::platform::dynamic::{dlopen,dlsym,dlclose};
 type Read=unsafe extern "C" fn(*mut c_void,u32,*mut u8,usize)->bool;
 type Write=unsafe extern "C" fn(*mut c_void,u32,*const u8,usize)->bool;
 type Physical=unsafe extern "C" fn(*mut c_void,u32)->*const u8;
 type Dispatch=unsafe extern "C" fn(*mut c_void,*mut u32,usize,u32,u32,*mut c_void,Read,Write,*mut u32,usize,*mut u32)->i32;
 type Frame=unsafe extern "C" fn(*mut c_void,*mut c_void,Read,Write,Physical,*mut i16,usize,*mut u32,usize)->i32;
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(p:*const c_char,f:i32)->*mut c_void;fn dlsym(h:*mut c_void,p:*const c_char)->*mut c_void;fn dlclose(h:*mut c_void)->i32;}
 /// Physical sample backing must remain stable throughout a synchronous frame.
 ///
 /// # Safety

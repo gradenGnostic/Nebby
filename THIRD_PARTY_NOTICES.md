@@ -17,11 +17,13 @@ Nebby's original launcher is MIT (LICENSE). This does not relicense games, chara
 | --- | --- | --- |
 | fearkov/3dsrecomp | MIT | LICENSE and copyright notices |
 | fearkov/zakuro | MIT | LICENSE and source notices; explicit experimental backend only |
+| Nemo source and generic nemo-recomp tool | GPL-3.0-or-later, component-specific donor notices | Pinned runtimes/nemo/source submodule, tools/nemo/LICENSE and Nemo's THIRD_PARTY_NOTICES.md; no retail-generated runtime bundled |
 | coccofresco/TriAevum | GPL-3.0-or-later, mixed provenance | LICENSE, LICENSE_SCOPE.md, LICENSES and source-file notices |
 | Azahar-derived TriAevum portions | GPL-2.0-or-later | Original donor notices; see TriAevum's combined-product license scope |
 | NRI | MIT | TriAevum LICENSES/NRI-MIT.txt and copyrights |
 | Prism | MIT | Exported `vendor/prism/LICENSE`, source notices and local changes |
 | Dear ImGui | MIT | Exported `vendor/imgui/LICENSE.txt` and separately licensed example dependencies |
+| stb_image | MIT / public-domain alternative | Verbatim dual-license text in `vendor/stb/stb_image.h`; pinned revision and SHA-256 in `PROVENANCE.json` |
 | Monocypher | BSD-2-Clause / CC0 dual-license | Exported `vendor/monocypher/LICENCE.md` and individual file notices |
 | BS thread-pool | MIT | Exported `vendor/threadpool/LICENSE.txt` and source notices |
 | Vulkan Memory Allocator | MIT | Exported `vendor/vma/LICENSE.txt` and source notices |

@@ -197,6 +197,10 @@ bool BuildOot3dPicaTextureCopyPlan(
     return true;
 }
 
+// External-memory frontends use the portable transfer plans but own memory
+// access themselves. Do not pull an unrelated NativeA32Memory owner into that
+// library merely because COFF retains the optional convenience overloads.
+#ifndef TRIAEVUM_PICA_EXTERNAL_MEMORY_ONLY
 bool ExecuteOot3dPicaTextureCopy(
     const Oot3dPicaTextureCopyPlan& plan, NativeA32Memory& memory,
     std::string* error) {
@@ -406,4 +410,5 @@ bool ExecuteOot3dPicaDisplayTransfer(
     return true;
 }
 
+#endif // TRIAEVUM_PICA_EXTERNAL_MEMORY_ONLY
 } // namespace Oot3dNativeGame

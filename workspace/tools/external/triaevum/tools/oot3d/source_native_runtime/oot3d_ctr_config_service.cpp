@@ -99,6 +99,9 @@ bool CtrConfigService::WriteConfigBlock(std::uint32_t blockId,
     } else if (blockId == 0x00090000U) {
         source = &mProfile.CurrentLocalFriendCode;
         sourceSize = sizeof(mProfile.CurrentLocalFriendCode);
+    } else if (blockId == 0x000D0000U) {
+        source = mProfile.AcceptedEulaVersion.data();
+        sourceSize = mProfile.AcceptedEulaVersion.size();
     } else if (blockId == kLanguageBlockId) {
         source = &mProfile.SystemLanguage;
         sourceSize = sizeof(mProfile.SystemLanguage);

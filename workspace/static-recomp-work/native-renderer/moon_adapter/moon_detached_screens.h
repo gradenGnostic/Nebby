@@ -1,5 +1,6 @@
 #pragma once
 #include "moon_single_screen.h"
+#include "moon_host_text.h"
 #include "fast/oot3d/pica_surface_coordinates.h"
 #include <chrono>
 
@@ -32,7 +33,8 @@ public:
         // Do not let SDL emulate its software window surface using GL on the
         // same weak driver/device used by the primary Vulkan swapchain.
         SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
-        window=SDL_CreateWindow("Pokémon Moon — Touch Screen",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,640,480,SDL_WINDOW_RESIZABLE);
+        const std::string touchTitle=MoonHost::WindowTitle()+" — Touch Screen";
+        window=SDL_CreateWindow(touchTitle.c_str(),SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,640,480,SDL_WINDOW_RESIZABLE);
         if(!window)throw std::runtime_error(SDL_GetError());
         renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
         if(!renderer)throw std::runtime_error(SDL_GetError());

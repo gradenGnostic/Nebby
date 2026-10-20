@@ -8,7 +8,7 @@ fn main() {
 }
 fn run() -> Result<(), String> {
     let desktop = Desktop::new(default_root())?;
-    let (titles, mods) = manifests()?;
+    let (mut titles, mods) = manifests()?;
     let c = if desktop.root.join("configs/settings.json").exists() {
         desktop.load()?
     } else {
@@ -24,12 +24,14 @@ fn run() -> Result<(), String> {
         desktop.save(&c)?;
         c
     };
+    desktop.resolve_titles(&c,&mut titles)?;
     let t = titles
         .iter()
         .find(|t| t.id == c.title)
         .ok_or("Selected title missing")?;
     match std::env::args().nth(1).as_deref().unwrap_or("status") {
         "status" => {
+            println!("Build state: {}",desktop.native_build_state(&c,t).label());
             for (n, ok) in desktop.verify(&c, t) {
                 println!("{n}: {}", if ok { "found" } else { "missing" });
             }

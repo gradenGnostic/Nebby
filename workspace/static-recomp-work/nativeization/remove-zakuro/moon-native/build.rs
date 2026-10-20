@@ -1,4 +1,5 @@
 fn main(){
+    println!("cargo:rustc-check-cfg=cfg(nebby_alpha_mods)");
     println!("cargo:rustc-check-cfg=cfg(nebby_scene_projection)");
     println!("cargo:rustc-cfg=nebby_scene_projection");
     println!("cargo:rustc-check-cfg=cfg(nebby_modern_camera)");
@@ -35,15 +36,27 @@ fn main(){
     println!("cargo:rerun-if-changed={}",policy.display());
     println!("cargo:rerun-if-changed={}",policy.with_extension("h").display());
     println!("cargo:rustc-link-arg={}",policy_object.display());
-    let ui_probe=projection.with_file_name("ui_projection_probe.c");
-    let ui_object=projection_object.with_file_name("ui_projection_probe.o");
+    let ui_probe=projection.with_file_name("ui_projection.c");
+    let ui_object=projection_object.with_file_name("ui_projection.o");
     let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
         .args(["-O2","-fPIC","-Wall","-Wextra","-c"])
-        .arg(&ui_probe).arg("-I").arg(&code).arg("-o").arg(&ui_object).status().expect("compile UI provenance probe");
+        .arg(&ui_probe).arg("-I").arg(&code).arg("-o").arg(&ui_object).status().expect("compile native HUD projection adapter");
     assert!(status.success());
     println!("cargo:rerun-if-changed={}",ui_probe.display());
     println!("cargo:rustc-link-arg={}",ui_object.display());
-    for symbol in ["f_003113F4","f_00350018"] {println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
+    for symbol in ["f_003113F4","f_00350018","f_001091B0","f_002A79B8","f_002A0850","f_002A0900"] {println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
+    let battle=projection.with_file_name("battle_ui.c");
+    let battle_object=projection_object.with_file_name("battle_ui.o");
+    let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+        .args(["-O2","-fPIC","-Wall","-Wextra","-c"])
+        .arg(&battle).arg("-I").arg(&code).arg("-o").arg(&battle_object).status().expect("compile native battle UI routing");
+    assert!(status.success());
+    println!("cargo:rerun-if-changed={}",battle.display());
+    println!("cargo:rerun-if-changed={}",battle.with_extension("h").display());
+    println!("cargo:rerun-if-changed={}",battle.with_file_name("battle_pane.h").display());
+    println!("cargo:rerun-if-changed={}",root.join("native-renderer/moon_adapter/battle_canvas.h").display());
+    println!("cargo:rustc-link-arg={}",battle_object.display());
+    for symbol in ["f_002E6C68","f_002E6D24","f_0030B5D0"] {println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
     if let Some(mod_root)=std::env::var_os("NEBBY_MODERN_CAMERA_ROOT") {
         println!("cargo:rustc-cfg=nebby_modern_camera");
         let mod_root=std::path::PathBuf::from(mod_root);
@@ -64,5 +77,12 @@ fn main(){
         println!("cargo:rerun-if-changed={}",source.display());
         println!("cargo:rustc-link-arg={}",object.display());
         for symbol in ["f_0040D03C","f_0040D2F8","f_004A3CF4","f_004A5674","f_0036C140","m040_f_000338B0","m040_f_0005BCD0","m040_f_00035DEC","m040_f_0006FC94"] { println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}"); }
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows") {
+        // Explicit mod objects are emitted after Rust's default CRT libraries.
+        // Rescan the game/override archive and CRT after late object imports.
+        for arg in ["-Wl,--start-group","-lrecomp","-lmingwex","-lmsvcrt","-lkernel32","-Wl,--end-group"] {
+            println!("cargo:rustc-link-arg={arg}");
+        }
     }
 }

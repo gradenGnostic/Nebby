@@ -223,14 +223,27 @@ static void follow_probe(Context *ctx) {
     McPose pose;
     if (!mc_follow_step(&state, &config, (McVec3){focus[0],focus[1],focus[2]}, seconds, &pose)) return;
     if (collision) {
-        int resolved=mc_resolve_collision_orbit(&pose,0,20,180,moon_collision,ctx);
-        if (resolved<0) {
-            camera_active=0;
+        /* Contract immediately against walls; follow smoothing provides slow
+         * recovery. Never swing the user's yaw90/180 degrees to escape a wall.
+         * Edge rays protect the near plane, unlike the old center-only ray. */
+        /* Retail focus can be at the feet. Starting a camera boom on that
+         * point falsely collides with nearby floor/steps. Query from a raised
+         * shoulder anchor without changing the game's actual look-at target. */
+        McPose boom=pose;boom.target.y+=40;
+        int resolved=mc_resolve_collision_volume(&boom,8,20,moon_collision,ctx);
+        if(resolved>=0)pose.position=boom.position;
+        const float remaining=hypotf(hypotf(pose.position.x-pose.target.x,
+            pose.position.y-pose.target.y),pose.position.z-pose.target.z);
+        /* A clear point inside the character is not a usable third-person
+         * camera. Retain the authored retail view while still accepting orbit
+         * input, so the user can rotate back into available space. */
+        const int fallback=resolved<0||remaining<100;
+        static unsigned reports;
+        if(reports++<4)fprintf(stderr,"MODERN_CAMERA_COLLISION_GUARD result=%d distance=%g retail_fallback=%d edge_probes=5\n",resolved,remaining,fallback);
+        if (fallback) {
             mc_follow_reset(&state);
             return;
         }
-        if (resolved==2) config.yaw=atan2f(pose.position.x-pose.target.x,
-                                         pose.position.z-pose.target.z);
         state.pose=pose;
     }
     if (fov>0) {

@@ -4,13 +4,17 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <unistd.h>
+#include <chrono>
 using namespace triaevum::module;
 int main() {
-  char temporary[] = "/tmp/ctr-native-fs-test-XXXXXX";
-  auto directory = ::mkdtemp(temporary);
-  assert(directory);
-  const std::filesystem::path base(directory);
+  std::filesystem::path base;
+  bool created=false;
+  for(unsigned attempt=0;attempt<32&&!created;attempt++){
+    base=std::filesystem::temp_directory_path()/
+        ("ctr-native-fs-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(attempt));
+    created=std::filesystem::create_directory(base);
+  }
+  assert(created);
   RootedFilesystemConfigV1 config;
   config.saveRoot = base / "save";
   std::ofstream(base / "outside") << "untouched";
@@ -58,12 +62,31 @@ int main() {
   assert(fs->Close(file.handle) == 0);
   for (const auto *path : {"../outside", "/tmp/escape", "a/../../outside", "a\\b"})
     assert(fs->Open(save, path, flags, &file) != 0);
-  std::filesystem::create_symlink(base / "outside", config.saveRoot / "escape");
-  assert(fs->Open(save, "escape", flags, &file) != 0);
-  std::filesystem::create_directory_symlink(base, config.saveRoot / "escape-dir");
-  assert(fs->Open(save, "escape-dir/outside", flags, &file) != 0);
+  unsigned symlinkChecks=0;
+  std::error_code symlinkError;
+  std::filesystem::create_symlink(base / "outside", config.saveRoot / "escape",symlinkError);
+  if(!symlinkError){assert(fs->Open(save,"escape",flags,&file)!=0);++symlinkChecks;}
+  else {
+#ifdef _WIN32
+    assert(symlinkError==std::errc::function_not_supported||symlinkError==std::errc::permission_denied||symlinkError==std::errc::operation_not_permitted);
+    std::cout<<"SKIP file-symlink creation: "<<symlinkError.message()<<'\n';
+#else
+    assert(!symlinkError);
+#endif
+  }
+  symlinkError.clear();
+  std::filesystem::create_directory_symlink(base,config.saveRoot/"escape-dir",symlinkError);
+  if(!symlinkError){assert(fs->Open(save,"escape-dir/outside",flags,&file)!=0);++symlinkChecks;}
+  else {
+#ifdef _WIN32
+    assert(symlinkError==std::errc::function_not_supported||symlinkError==std::errc::permission_denied||symlinkError==std::errc::operation_not_permitted);
+    std::cout<<"SKIP directory-symlink creation: "<<symlinkError.message()<<'\n';
+#else
+    assert(!symlinkError);
+#endif
+  }
   bool removed = false;
   assert(fs->RemoveFile(save, "renamed", &removed) == 0 && removed);
-  std::cout << "PASS durable write/reopen/resize/remove/traversal/final-symlink/parent-symlink\n";
+  std::cout << "PASS durable write/reopen/resize/remove/traversal; symlink checks="<<symlinkChecks<<"/2\n";
   std::cout << "Test artifacts retained: " << base << '\n';
 }

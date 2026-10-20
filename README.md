@@ -42,7 +42,7 @@ Current native targets:
 | Game | Compatible version | Status |
 | --- | --- | --- |
 | Pokémon Moon | EUR base v1.0 | Native runtime; gameplay and save/load working |
-| Pokémon Alpha Sapphire | EUR Rev2 | Native preview; intro/title rendering tested, field and saves not yet verified |
+| Pokémon Alpha Sapphire | EUR Rev2 | Native preview; intro, moving-truck field movement, menus and save/reload verified |
 
 Other listed titles use the experimental Zakuro backend. Listing a game does not guarantee that it boots or plays correctly.
 
@@ -77,6 +77,8 @@ cargo run --release -p nebby-ui
 ```
 
 The bundled `workspace/` supplies the native SDK. Managed tools live in `tools/3dsrecomp/` and `runtimes/zakuro/`. `NEBBY_DATA_DIR` selects another data directory; `NEBBY_APP_ROOT` overrides the application resource root.
+
+For development checks, run `bash scripts/check-rust.sh`. This tests both the launcher workspace and the separate native 3DS runtime with all host features enabled. A root-only `cargo test --workspace` does not cover that nested runtime. These tests do not require game data or a GPU; hardware/game integration tests remain separate.
 
 ## Mods
 
@@ -118,7 +120,7 @@ Current Pokémon Moon work includes:
 - Resolution configuration and Nebby launcher integration
 - Mod infrastructure
 
-Alpha Sapphire is being brought up on the shared runtime. Other titles may be experimented with through Zakuro before they receive native implementations.
+Alpha Sapphire uses the shared native runtime with its own title profile and isolated renderer/service builds. Import the compatible EUR Rev2 dump, choose Build / Update Recomp, then Play. Moon's renderer and existing saves are not replaced. The tested checkpoint reaches the moving-truck interior, permits movement and saves/reloads successfully; battles and later areas remain unverified. Unrecompiled ARM paths use the independent portable interpreter. Controls use native CTR HID/shared memory, not Moon's direct game-side input wrapper; neither path requires Zakuro. Audio underruns remain. Offline startup may show a native “Communication failed” dialog; acknowledge it to continue. Other titles may be experimented with through Zakuro before they receive native implementations.
 
 ## Requirements
 
@@ -136,6 +138,8 @@ Older distributions require a source build. Bundled libraries do not replace gli
 
 Building native game code also requires a C/C++ compiler, Rust/Cargo, CMake 3.30 or newer, and Vulkan/SDL development dependencies. Bundled recompilation tools do not replace these build dependencies.
 
+On Ubuntu/Debian, native renderer development packages include `libsdl2-dev`, `libvulkan-dev`, `libshaderc-dev`, `libzip-dev`, `nlohmann-json3-dev`, `libspdlog-dev` and `zlib1g-dev`, plus `build-essential` and `ninja-build`. Install a sufficiently recent CMake separately if your distribution ships an older version.
+
 ## Saves and Troubleshooting
 
 Saves use separate profiles; existing saves are never imported automatically. Select the native profile root containing `savedata/` and `secure-values/`, not the individual `main` file.
@@ -150,7 +154,15 @@ Import an existing extracted title folder containing `exefs/` and `romfs/`, or a
 
 Imports validate NPDM title identity and NSO metadata. Original dumps are left untouched; extracted files go into Nebby's private data directory. Updates/DLC alone and NSZ/XCZ are unsupported. Encrypted retail-container extraction still needs end-to-end testing with compatible user data.
 
-Set the Nemo executable and source directory in Switch settings. Play uses that executable; Build / Update Switch Recomp creates a separate per-title build and requires the source checkout's built `build/nemo-recomp` tool plus its development dependencies. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
+Nemo source is included as the pinned `runtimes/nemo/source` submodule. After pulling, run `git submodule update --init --recursive`; for a fresh clone use `git clone --recurse-submodules`. Nebby detects it automatically. The Linux x86_64 `nemo-recomp` tool is included under `tools/nemo/`.
+
+Import your game, then choose Build / Update Switch Recomp. On a fresh checkout this prepares pinned open-source runtime dependencies and creates a separate per-title build from your own game data. CMake 3.31+, Ninja and the development packages listed in Nemo's README are required. Games, keys and precompiled retail game code are not included. An existing Nemo executable/source can still be selected in Switch settings. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
+
+## Nemo graphics settings
+
+For Switch titles, expand **Graphics & display** below Switch settings. Each game saves its own internal resolution (25–200%), texture detail, anisotropic filtering, anti-aliasing, upscaling filter, VSync and shader-cache settings. Restart the game to apply changes. Older Nemo builds are rejected when advanced overrides are selected rather than silently ignoring them.
+
+Texture detail selects existing mipmaps; it does not replace textures or reduce their allocations. Render distance remains controlled by the game and is not adjustable yet. Lower graphics settings do not resolve CPU recompilation bottlenecks.
 
 ## Project Goals
 

@@ -29,7 +29,11 @@ struct NativeMemory {
     }
     ~NativeMemory(){std::fprintf(stderr,"NATIVE_MEMORY_COUNTERS zakuro_memory_calls=0 native_memory_calls=%llu mappings=%zu\n",(unsigned long long)calls,mappings.size());}
 };
+#ifdef _WIN32
+#define API extern "C" __declspec(dllexport)
+#else
 #define API extern "C" __attribute__((visibility("default")))
+#endif
 API void* ctr_native_memory_create(uint32_t total,uint32_t application) noexcept {try{return new NativeMemory(total,application);}catch(...){return nullptr;}}
 API void ctr_native_memory_destroy(void* p) noexcept {delete static_cast<NativeMemory*>(p);}
 API uint8_t* ctr_native_memory_physical(void* p,uint32_t address,uint32_t size) noexcept {
@@ -51,17 +55,32 @@ API bool ctr_native_memory_free(void* p,uint32_t address,uint32_t size) noexcept
     const auto first=(address-0x20000000U)/0x1000U,count=size/0x1000U;
     if(uint64_t(first)+count>r.allocated.size())return false;std::fill(r.allocated.begin()+first,r.allocated.begin()+first+count,0);return true;
 }
+static void RemoveMappingRange(NativeMemory& r,uint32_t base,uint32_t size) {
+    const uint64_t end=uint64_t(base)+size;
+    std::vector<Mapping> retained;
+    for(auto it=r.mappings.begin();it!=r.mappings.end();) {
+        const auto mapping=it->second;const uint64_t oldEnd=uint64_t(mapping.base)+mapping.size;
+        if(oldEnd<=base||mapping.base>=end){++it;continue;}
+        it=r.mappings.erase(it);
+        if(mapping.base<base)retained.push_back({mapping.base,base-mapping.base,mapping.physical,mapping.permission,mapping.state});
+        if(oldEnd>end)retained.push_back({uint32_t(end),uint32_t(oldEnd-end),mapping.physical+uint32_t(end-mapping.base),mapping.permission,mapping.state});
+    }
+    for(const auto& mapping:retained)r.mappings[mapping.base]=mapping;
+}
 API bool ctr_native_memory_map(void* p,uint32_t base,uint32_t physical,uint32_t size,uint32_t permission,uint32_t state) noexcept {
     try{auto& r=*static_cast<NativeMemory*>(p);++r.calls;
         if(base%0x1000U || physical%0x1000U || size%0x1000U || uint64_t(base)+size>0x100000000ULL || r.stores.ResolveRead(physical,size).size()!=size)return false;
+        RemoveMappingRange(r,base,size);
         r.mappings[base]={base,size,physical,permission,state};
         if(r.mappings.size()==1)std::fprintf(stderr,"NATIVE_MEMORY_COUNTERS zakuro_memory_calls=0 native_memory_calls=%llu mappings=1\n",(unsigned long long)r.calls);
         return true;
     }catch(...){return false;}
 }
 API bool ctr_native_memory_unmap(void* p,uint32_t base,uint32_t size) noexcept {
-    auto& r=*static_cast<NativeMemory*>(p);++r.calls;const auto end=uint64_t(base)+size;
-    for(auto it=r.mappings.begin();it!=r.mappings.end();){if(it->second.base>=base && uint64_t(it->second.base)+it->second.size<=end)it=r.mappings.erase(it);else ++it;}return true;
+    try{auto& r=*static_cast<NativeMemory*>(p);++r.calls;
+        if(base%0x1000U||size%0x1000U||uint64_t(base)+size>0x100000000ULL)return false;
+        RemoveMappingRange(r,base,size);return true;
+    }catch(...){return false;}
 }
 API bool ctr_native_memory_query(void* p,uint32_t address,Mapping* output) noexcept {
     auto& r=*static_cast<NativeMemory*>(p);++r.calls;if(!output)return false;auto after=r.mappings.upper_bound(address);

@@ -15,6 +15,8 @@ pub fn run(application:&mut impl HostApplication,period:std::time::Duration)->Re
 #[cfg(feature="host-audio")]
 pub mod audio;
 pub mod window;
+pub(crate) mod dynamic;
+pub mod entropy;
 #[cfg(feature="host-gamepad")]
 pub mod gamepad;
 pub use window::HostWindow;

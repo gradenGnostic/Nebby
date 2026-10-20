@@ -1,6 +1,7 @@
 //! Native CTR GSP service owner, independent of any application/process shell.
 use super::router::ServiceMemory;
-use std::ffi::{c_void,c_char,CString};
+use std::ffi::{c_void,CString};
+use crate::platform::dynamic::{dlopen,dlsym,dlclose};
 pub trait GspHost:ServiceMemory {
     /// Synchronous PICA/display/memory work from the production GSP frontend.
     fn gpu_action(&mut self,operation:u32,argument:u32,words:&[u32])->bool;
@@ -9,8 +10,6 @@ type Read=unsafe extern "C" fn(*mut c_void,u32,*mut u8,usize)->bool;
 type Write=unsafe extern "C" fn(*mut c_void,u32,*const u8,usize)->bool;
 type Action=unsafe extern "C" fn(*mut c_void,u32,u32,*const u32,usize)->bool;
 type Dispatch=unsafe extern "C" fn(*mut c_void,*mut u32,usize,u32,u32,*mut c_void,Read,Write,Action,*mut u32)->i32;
-#[link(name="dl")]
-unsafe extern "C"{fn dlopen(p:*const c_char,f:i32)->*mut c_void;fn dlsym(h:*mut c_void,p:*const c_char)->*mut c_void;fn dlclose(h:*mut c_void)->i32;}
 unsafe extern "C" fn read<H:GspHost>(owner:*mut c_void,address:u32,out:*mut u8,size:usize)->bool {
     let host=unsafe{&mut *owner.cast::<H>()};
     if !host.check_span(address,size,false){return false;}
@@ -77,7 +76,8 @@ impl GspSession {
     }
     pub fn dispatch<C:crate::scheduler::ExecutionContext,R,H:GspHost>(&mut self,words:&mut[u32;64],host:&mut H,kernel:&mut crate::scheduler::NativeScheduler<C,R>)->Result<(),String>{
         let relay=words[0]>>16==0x13;let mapped=self.mapped(kernel);
-        let signals=self.runtime.dispatch(words,mapped,false,host).map_err(|result|format!("native GSP IPC rejected: {result}"))?;
+        let request=*words;
+        let signals=self.runtime.dispatch(words,mapped,false,host).map_err(|result|format!("native GSP IPC rejected: {result}; request={:08x?}",&request[..(1+crate::ipc::message::Header(request[0]).normal_params()+crate::ipc::message::Header(request[0]).translate_params()).min(64)as usize]))?;
         self.calls+=1;
         if relay{words[4]=kernel.handles.create(&mut kernel.objects,self.shared.ok_or("native GSP relay resources not prepared")?,"native GSP shared memory");}
         if signals!=0{if let Some(event)=self.interrupt{kernel.signal_event(event);}}

@@ -7,9 +7,10 @@ pub struct NativeGpu {
     registers:BTreeMap<u32,u32>,
     pub framebuffers:[[u32;6];2],pub force_black:bool,
     pub rejected:u64,pub last_error:Option<String>,
+    vram_backup:Option<Vec<u8>>,
 }
 impl NativeGpu {
-    pub fn new(frontend:PicaFrontend)->Self{Self{frontend,registers:BTreeMap::new(),framebuffers:[[0;6];2],force_black:false,rejected:0,last_error:None}}
+    pub fn new(frontend:PicaFrontend)->Self{Self{frontend,registers:BTreeMap::new(),framebuffers:[[0;6];2],force_black:false,rejected:0,last_error:None,vram_backup:None}}
     fn action(&mut self,memory:&mut AddressSpace,operation:u32,argument:u32,words:&[u32])->Result<(),String>{
         match operation {
             0|1=>{
@@ -32,8 +33,7 @@ impl NativeGpu {
                     if start==0||end<=start{continue;}
                     let size=(end-start)as usize;if size>16<<20{return Err("GPU fill exceeds limit".into());}
                     let control=words[6]>>(bank*16);let width=if control&(1<<9)!=0{4}else if control&(1<<8)!=0{3}else{2};
-                    let pattern=value.to_le_bytes();let bytes:Vec<_>=(0..size).map(|index|pattern[index%width]).collect();
-                    if !memory.write_gpu(start,&bytes){return Err("GPU fill backing unavailable".into());}
+                    if !memory.fill_gpu(start,size,value,width){return Err("GPU fill backing unavailable".into());}
                     self.frontend.memory_fill(start,end,value,width as u32);
                 },
                 3=>{if !self.frontend.display_transfer(words[0],words[1],words[2],words[3],words[4],memory){self.cpu_transfer(memory,words)?;}}
@@ -44,6 +44,18 @@ impl NativeGpu {
             },
             3 if words.len()==6&&argument<2=>self.framebuffers[argument as usize].copy_from_slice(words),
             4=>self.force_black=argument!=0,
+            5 if words.is_empty()=>{
+                let mut bytes=vec![0;0x600000];
+                if !memory.read_gpu(0x18000000,&mut bytes){return Err("native VRAM backup backing unavailable".into());}
+                if !self.frontend.save_vram_state(){return Err("native PICA VRAM capture failed".into());}
+                self.vram_backup=Some(bytes);
+            }
+            6 if words.is_empty()=>{
+                if let Some(bytes)=self.vram_backup.as_ref(){
+                    if !self.frontend.restore_vram_state(){return Err("native PICA VRAM restore failed".into());}
+                    if !memory.write_gpu(0x18000000,bytes){return Err("native VRAM restore backing unavailable".into());}
+                }
+            }
             _=>return Err(format!("invalid native GPU operation {operation}")),
         }
         Ok(())
@@ -96,6 +108,7 @@ impl NativeGpu {
 }
 pub struct GpuHost<'a>{pub memory:&'a mut AddressSpace,pub gpu:&'a mut NativeGpu}
 impl ServiceMemory for GpuHost<'_>{
+    fn allocate_shared(&mut self,size:u32)->Option<u32>{self.memory.allocate(2,size)}
     fn check_span(&self,address:u32,size:usize,writable:bool)->bool{self.memory.check_span(address,size,writable)}
     fn read_span(&mut self,address:u32,bytes:&mut[u8])->bool{AddressSpace::read_bytes(self.memory,address,bytes)}
     fn write_span(&mut self,address:u32,bytes:&[u8])->bool{self.memory.write_bytes(address,bytes)}

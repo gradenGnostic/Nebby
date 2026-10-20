@@ -12,6 +12,17 @@ static int wall(void *user,McVec3 start,McVec3 end,float radius,float *fraction)
     if (end.z>50) {*fraction=50/end.z;return 1;}
     return 0;
 }
+static int edge_wall(void*user,McVec3 start,McVec3 end,float radius,float*fraction){
+    (void)start;assert(radius==0);++*(int*)user;
+    if(end.x>5){*fraction=.5f;return 1;}return 0;
+}
+static int unknown_edge(void*user,McVec3 start,McVec3 end,float radius,float*fraction){
+    (void)start;(void)end;(void)radius;(void)fraction;
+    return ++*(int*)user==2?-1:0;
+}
+static int unknown(void*user,McVec3 start,McVec3 end,float radius,float*fraction){
+    (void)start;(void)end;(void)radius;(void)fraction;++*(int*)user;return -1;
+}
 int main(void) {
     McFollow state = {0}; McPose pose;
     McFollowConfig config = {600, 0, 0, 0, 0.1f, 0.8f};
@@ -73,5 +84,26 @@ int main(void) {
     assert(queries<=6);
     assert(hypotf(pose.position.x,pose.position.z)>=100);
     assert(pose.position.z<=50);
+    pose=(McPose){.position={0,0,600},.target={0,0,0}};queries=0;
+    assert(mc_resolve_collision_volume(&pose,8,20,edge_wall,&queries)==1);
+    close_to(pose.position.z,280);assert(queries==5);
+    // Unknown geometry must never trigger a blind orbit around an obstruction.
+    McPose saved=pose;queries=0;
+    assert(mc_resolve_collision_orbit(&pose,0,20,100,unknown,&queries)==-1);
+    assert(queries==1&&pose.position.z==saved.position.z);
+    queries=0;assert(mc_resolve_collision_volume(&pose,8,20,unknown_edge,&queries)==-1);
+    assert(pose.position.x==saved.position.x&&pose.position.z==saved.position.z);
+    // Zero radius degenerates to exactly one thin ray.
+    queries=0;assert(mc_resolve_collision_volume(&pose,0,20,edge_wall,&queries)==0&&queries==1);
+    pose.position=(McVec3){0,600,0};queries=0;
+    assert(mc_resolve_collision_volume(&pose,8,20,edge_wall,&queries)==1);
+    close_to(pose.position.y,280);assert(queries==5);
+    assert(mc_resolve_collision_volume(&pose,NAN,20,edge_wall,&queries)==-1);
+    McFollowConfig ground={180,0,-1.2f,0,0,.7f};
+    assert(mc_limit_ground_pitch(&ground,(McVec3){0,22,0},2,32)==1);
+    McFollow grounded={0};assert(mc_follow_step(&grounded,&ground,(McVec3){0,22,0},0,&pose));
+    close_to(pose.position.y,34);close_to(hypotf(pose.position.z,pose.position.y-22),180);
+    assert(mc_limit_ground_pitch(&ground,(McVec3){0,22,0},2,32)==0);
+    ground.height=-1000;assert(mc_limit_ground_pitch(&ground,(McVec3){0,22,0},2,32)==-1);
     return 0;
 }

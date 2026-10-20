@@ -2,6 +2,16 @@
 #include <math.h>
 
 void mc_follow_reset(McFollow *state) { state->initialized = 0; }
+int mc_limit_ground_pitch(McFollowConfig*c,McVec3 focus,float ground_y,float clearance){
+    if(!c||!isfinite(c->distance)||c->distance<=0||!isfinite(c->height)||
+       !isfinite(c->pitch)||!isfinite(focus.y)||!isfinite(ground_y)||
+       !isfinite(clearance)||clearance<0)return -1;
+    const float ratio=(ground_y+clearance-focus.y-c->height)/c->distance;
+    if(!isfinite(ratio)||ratio>sinf(1.3f))return -1;
+    const float minimum=asinf(fmaxf(-1,fminf(1,ratio)));
+    if(c->pitch<minimum){c->pitch=minimum;return 1;}
+    return 0;
+}
 static float pose_distance(const McPose *pose) {
     return hypotf(hypotf(pose->position.x-pose->target.x,
                          pose->position.y-pose->target.y),
@@ -17,7 +27,7 @@ int mc_resolve_collision_orbit(McPose *pose,float radius,float clearance,
         *pose=best;return result;
     }
     /* Unknown geometry is not permission to rotate around an obstruction. */
-    if (result<0 && pose_distance(&requested)<=minimum_distance) return -1;
+    if (result<0) return -1;
     const float angles[]={0.7853981634f,-0.7853981634f,
                            1.5707963268f,-1.5707963268f,3.1415926536f};
     float dx=requested.position.x-requested.target.x;
@@ -57,6 +67,39 @@ int mc_resolve_collision(McPose *pose,float radius,float clearance,
     pose->position=(McVec3){pose->target.x+delta.x*scale,
                             pose->target.y+delta.y*scale,
                             pose->target.z+delta.z*scale};
+    return 1;
+}
+int mc_resolve_collision_volume(McPose *pose,float radius,float clearance,
+                                McCollisionQuery query,void *user){
+    if(!pose||!query||!isfinite(radius)||radius<0||!isfinite(clearance)||clearance<0)return -1;
+    const McVec3 d={pose->position.x-pose->target.x,pose->position.y-pose->target.y,pose->position.z-pose->target.z};
+    const float length=hypotf(hypotf(d.x,d.y),d.z);
+    if(!isfinite(length))return -1;
+    if(length<=.00001f)return 0;
+    const McVec3 n={d.x/length,d.y/length,d.z/length};
+    McVec3 right={n.z,0,-n.x};float norm=hypotf(right.x,right.z);
+    if(norm<.00001f){right=(McVec3){1,0,0};norm=1;}
+    right.x/=norm;right.z/=norm;
+    const McVec3 up={n.y*right.z-n.z*right.y,n.z*right.x-n.x*right.z,n.x*right.y-n.y*right.x};
+    const McVec3 offsets[5]={{0,0,0},{right.x*radius,right.y*radius,right.z*radius},
+        {-right.x*radius,-right.y*radius,-right.z*radius},
+        {up.x*radius,up.y*radius,up.z*radius},{-up.x*radius,-up.y*radius,-up.z*radius}};
+    float nearest=1;int blocked=0;
+    for(unsigned i=0;i<(radius>0?5u:1u);i++){
+        const McVec3 o=offsets[i];
+        const McVec3 start={pose->target.x+o.x,pose->target.y+o.y,pose->target.z+o.z};
+        const McVec3 end={pose->position.x+o.x,pose->position.y+o.y,pose->position.z+o.z};
+        float fraction=NAN;int hit=query(user,start,end,0,&fraction);
+        if(hit!=0&&hit!=1)return -1;
+        if(hit==1){
+            if(!isfinite(fraction)||fraction<0||fraction>1)return -1;
+            nearest=fminf(nearest,fraction);blocked=1;
+        }
+    }
+    if(!blocked)return 0;
+    const float scale=fmaxf(0,nearest-clearance/length);
+    if(scale*length<=.00001f)return -1;
+    pose->position=(McVec3){pose->target.x+d.x*scale,pose->target.y+d.y*scale,pose->target.z+d.z*scale};
     return 1;
 }
 void mc_orbit_input(McFollowConfig *c, float x, float y,

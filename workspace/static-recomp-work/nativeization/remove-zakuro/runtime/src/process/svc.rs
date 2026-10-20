@@ -14,6 +14,9 @@ pub trait ThreadMemory{fn map_tls(&mut self,tls:u32)->Result<(),u32>;}
 pub struct MemoryInfo{pub base:u32,pub size:u32,pub permission:u32,pub state:u32}
 pub trait QueryMemory{fn query_memory(&self,address:u32)->MemoryInfo;}
 pub trait AllocationMemory<R>{
+    fn protect_pages(&mut self,_address:u32,_size:u32,_permission:u32)->Result<(),u32>{Err(INVALID_ENUM)}
+    fn unmap_alias(&mut self,_destination:u32,_source:u32,_size:u32)->Result<(),u32>{Err(INVALID_ENUM)}
+    fn map_alias(&mut self,_destination:u32,_source:u32,_size:u32,_permission:u32)->Result<(),u32>{Err(INVALID_ENUM)}
     fn allocate_region(&mut self,region:&R,size:u32)->Result<u32,u32>;
     fn install_allocation(&mut self,address:u32,physical:u32,size:u32,permission:u32,linear:bool);
 }
@@ -21,6 +24,18 @@ pub fn control_memory<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,reg
     NATIVE.fetch_add(1,Relaxed);
     let operation=registers[0];let size=registers[3];let permission=registers[4];
     if size==0||size&4095!=0{registers[0]=0xe0e01bf2;return;}
+    if operation==6{
+        let address=registers[1];
+        registers[0]=memory.protect_pages(address,size,permission).err().unwrap_or(0);
+        return;
+    }
+    if operation==4||operation==5{
+        let destination=registers[1];let source=registers[2];
+        if destination&4095!=0||source&4095!=0{registers[0]=0xe0e01bf1;return;}
+        registers[0]=if operation==4{memory.map_alias(destination,source,size,permission)}else{memory.unmap_alias(destination,source,size)}.err().unwrap_or(0);
+        log::info!("NATIVE_MEMORY_ALIAS destination={destination:08x} source={source:08x} size={size:x} permission={permission} result={:08x}",registers[0]);
+        return;
+    }
     if operation&255!=3||operation&!0x100ff!=0{log::warn!("native ControlMemory unsupported operation=0x{operation:x}");registers[0]=INVALID_ENUM;return;}
     let linear=operation&0x10000!=0;
     let requested=registers[1];
@@ -40,6 +55,7 @@ pub fn query_memory(registers:&mut [u32;16],memory:&impl QueryMemory){
 }
 pub trait SharedBacking{fn shared_backing(&mut self,address:u32,size:u32)->Result<u32,u32>;}
 pub trait SharedMapping{fn map_shared(&mut self,address:u32,physical:u32,size:u32,permission:u32)->Result<u32,u32>;}
+pub trait SharedUnmapping{fn unmap_shared(&mut self,address:u32,size:u32)->Result<(),u32>;}
 pub fn resource_current_values<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],names:&[u32],committed_bytes:u64)->Result<Vec<u64>,u32>{
     NATIVE.fetch_add(1,Relaxed);
     let object=kernel.resolve(registers[1]).ok_or(INVALID_HANDLE)?;
@@ -78,6 +94,18 @@ pub fn create_memory_block<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R
     let paddr=match memory.shared_backing(address,size){Ok(paddr)=>paddr,Err(result)=>{registers[0]=result;return;}};
     let object=kernel.objects.insert(KObject::SharedMemory(crate::kernel::SharedMemory{name:format!("MemoryBlock@{address:08x}"),address,size,paddr,mapped_at:None}));
     let handle=kernel.handles.create(&mut kernel.objects,object,"MemoryBlock");registers[0]=0;registers[1]=handle;
+}
+pub fn unmap_memory_block<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],memory:&mut impl SharedUnmapping){
+    NATIVE.fetch_add(1,Relaxed);
+    let Some(object)=kernel.resolve(registers[0])else{registers[0]=INVALID_HANDLE;return;};
+    let Some(KObject::SharedMemory(block))=kernel.objects.get(object)else{registers[0]=INVALID_HANDLE;return;};
+    let address=registers[1];let size=block.size;
+    if address==0||address%4096!=0||block.mapped_at!=Some(address){registers[0]=0xe0e01bf5;return;}
+    if let Err(result)=memory.unmap_shared(address,size){registers[0]=result;return;}
+    // Remove the guest alias only. The object, its handle aliases and physical
+    // backing remain owned and can be mapped again by the applet lifecycle.
+    if let Some(KObject::SharedMemory(block))=kernel.objects.get_mut(object){block.mapped_at=None;}
+    registers[0]=0;
 }
 pub fn create_thread<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16],memory:&mut impl ThreadMemory){
     NATIVE.fetch_add(1,Relaxed);
@@ -275,6 +303,31 @@ pub fn dispatch_objects<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,r
         assert!(matches!(k.objects.get(object),Some(KObject::SharedMemory(b))if b.mapped_at.is_none()));
         r[0]=handle;assert_eq!(map_memory_block(&mut k,&mut r,&mut Mapping(true)),Some(("HID".into(),0x8000,0x20000000)));assert_eq!(r[0],0);
     }
+    #[test]fn shared_unmapping_preserves_handles_and_backing(){
+        struct Unmapping{fail:bool,calls:u32}
+        impl SharedUnmapping for Unmapping {
+            fn unmap_shared(&mut self,address:u32,size:u32)->Result<(),u32>{
+                assert_eq!((address,size),(0x10004000,0x9c000));self.calls+=1;
+                if self.fail{Err(0xe0e01bf5)}else{Ok(())}
+            }
+        }
+        let mut k=kernel();
+        let object=k.objects.insert(KObject::SharedMemory(crate::kernel::SharedMemory{
+            name:"applet capture".into(),address:0,size:0x9c000,paddr:0x20100000,mapped_at:Some(0x10004000)}));
+        let handle=k.handles.create(&mut k.objects,object,"capture");
+        let alias=k.handles.create(&mut k.objects,object,"capture alias");
+        let mut memory=Unmapping{fail:true,calls:0};let mut r=[0;16];
+        r[0]=0xdeadbeef;r[1]=0x10004000;
+        unmap_memory_block(&mut k,&mut r,&mut memory);assert_eq!(r[0],INVALID_HANDLE);
+        r[0]=handle;r[1]=0x10005000;unmap_memory_block(&mut k,&mut r,&mut memory);
+        assert_ne!(r[0],0);assert_eq!(memory.calls,0);
+        r[0]=handle;r[1]=0x10004000;unmap_memory_block(&mut k,&mut r,&mut memory);
+        assert_ne!(r[0],0);assert!(matches!(k.objects.get(object),Some(KObject::SharedMemory(b))if b.mapped_at.is_some()));
+        memory.fail=false;r[0]=alias;unmap_memory_block(&mut k,&mut r,&mut memory);
+        assert_eq!(r[0],0);assert_eq!(k.resolve(handle),Some(object));assert_eq!(k.resolve(alias),Some(object));
+        assert!(matches!(k.objects.get(object),Some(KObject::SharedMemory(b))if b.mapped_at.is_none()&&b.paddr==0x20100000));
+        r[0]=handle;unmap_memory_block(&mut k,&mut r,&mut memory);assert_ne!(r[0],0);assert_eq!(memory.calls,2);
+    }
     #[test]fn event_handle_alias_and_last_close(){
         let mut k=kernel();let mut r=[0;16];r[1]=1;
         assert!(dispatch_objects(&mut k,&mut r,0x17));assert_eq!(r[0],0);let a=r[1];let object=k.resolve(a).unwrap();
@@ -325,6 +378,17 @@ pub fn dispatch_objects<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,r
         control_memory(&mut k,&mut r,&mut memory);assert_eq!((r[0],r[1],k.heap_top),(0,0x8000,0x9000));
         r[0]=0x10003;r[1]=0;control_memory(&mut k,&mut r,&mut memory);assert_eq!((r[0],r[1],k.linear_top),(0,0x14004000,0x14005000));assert_eq!(memory.calls.len(),2);
         r[0]=3;r[3]=1;control_memory(&mut k,&mut r,&mut memory);assert_eq!(r[0],0xe0e01bf2);assert_eq!(memory.calls.len(),2);
+    }
+    #[test]fn memory_alias_uses_source_without_new_allocation(){
+        struct Memory{calls:u32}
+        impl AllocationMemory<()> for Memory{
+            fn allocate_region(&mut self,_:&(),_:u32)->Result<u32,u32>{panic!("alias must not allocate");}
+            fn install_allocation(&mut self,_:u32,_:u32,_:u32,_:u32,_:bool){panic!("alias must not allocate");}
+            fn map_alias(&mut self,d:u32,s:u32,n:u32,p:u32)->Result<(),u32>{assert_eq!((d,s,n,p),(0x8000,0x9000,4096,3));self.calls+=1;Ok(())}
+        }
+        let mut k=kernel();let mut memory=Memory{calls:0};let mut r=[0;16];r[..5].copy_from_slice(&[4,0x8000,0x9000,4096,3]);
+        control_memory(&mut k,&mut r,&mut memory);assert_eq!((r[0],r[1],memory.calls),(0,0x8000,1));
+        r[0]=4;r[2]=0x9001;control_memory(&mut k,&mut r,&mut memory);assert_ne!(r[0],0);assert_eq!(memory.calls,1);
     }
     #[test]fn bad_type_and_unhandled_are_not_success(){
         let mut k=kernel();let mut r=[0;16];let object=k.objects.insert(KObject::Process);

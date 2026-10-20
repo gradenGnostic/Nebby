@@ -52,6 +52,7 @@ try:
     for block, size, expected in [(0xB0000, 4, bytes([0,0,0,110])),
                                   (0x30001, 8, bytes(8)),
                                   (0xC0001, 20, bytes(20)),
+                                  (0xD0000, 4, bytes(4)),
                                   (0xA0002, 1, bytes([1]))]:
         result, words = dispatch(0, [0x10082, size, block, (size<<4)|0xC, 0x1000])
         assert result == 0 and memory[:size] == expected
@@ -77,6 +78,27 @@ try:
     assert result == 0 and words[0] == 0x100C2 and words[5]
     result, words = dispatch(2, [0x20080, 0x300, 0])
     assert result == 0 and words[0] == 0x20043 and words[3] != words[4]
+    result, words = dispatch(2, [0x3E0080, 0x300, 0])
+    assert result == 0 and words[:2] == [0x3E0040, 0]
+    result, words = dispatch(2, [0x3F0040, 0x300])
+    assert result == 0 and words[:2] == [0x3F0040, 0]
+    assert dispatch(2, [0x3E0080, 0x301, 0])[0] < 0
+    assert dispatch(2, [0x3E0080, 0x300, 2])[0] < 0
+    assert dispatch(2, [0x3F0040, 0x301])[0] < 0
+    assert dispatch(2, [0x90040, 0x406])[1][2] == 0
+    assert dispatch(2, [0x180040, 0x401])[0] < 0
+    assert dispatch(2, [0x180040, 0x406])[1][:2] == [0x180040, 0]
+    assert dispatch(2, [0x90040, 0x406])[1][2] == 1
+    assert dispatch(2, [0x90040, 0x300])[1][2] == 1
+    assert dispatch(2, [0x90040, 0x401])[1][2] == 0
+    capture = bytes(range(32))
+    memory[0x300:0x320] = capture
+    assert dispatch(2, [0x400042, 32, (32<<14)|2, 0x1300])[1][:2] == [0x400040, 0]
+    memory[0x100:0x108] = ((32<<14)|2).to_bytes(4,'little') + (0x1200).to_bytes(4,'little')
+    result, words = dispatch(2, [0x410040, 32])
+    assert result == 0 and words[:5] == [0x410082, 0, 32, (32<<14)|2, 0x1200]
+    assert memory[0x200:0x220] == capture
+    assert dispatch(2, [0x400042, 32, (16<<14)|2, 0x1300])[0] < 0
     memory[0x100:0x108] = (16<<14|2).to_bytes(4,'little') + (0x1200).to_bytes(4,'little')
     memory[0x200:0x210] = b'\xA5' * 16
     for request in [[0xE0080,0x300,16], [0xE0080,0x300,16], [0xD0080,0x300,16]]:
@@ -84,6 +106,24 @@ try:
         assert result == 0 and words[1:5] == [0,0,1,0] and words[7:9] == [2,0x1200]
         assert memory[0x200:0x210] == b'\xA5' * 16
     assert dispatch(2, [0xD0080,0x300,16])[1][1] == 0xC8A0CFFC
+    memory[0x200:0x220] = (0x40000).to_bytes(4, 'little') + bytes(28)
+    capture = [0xC0104,0x300,0x406,2,32,0,0,0x80002,0x1200]
+    assert dispatch(2,capture)[1][:2] == [0xC0040,0]
+    result, words = dispatch(2,[0xE0080,0x300,16])
+    assert result == 0 and words[2:5] == [0x406,3,0] and words[6] != 0
+    lib.ctr_native_services_object.argtypes = [c.c_void_p,c.c_uint32,c.POINTER(c.c_uint32)]
+    metadata = (c.c_uint32 * 3)()
+    assert lib.ctr_native_services_object(runtime,words[6],metadata) == 0
+    assert list(metadata) == [3,0,0x40000]
+    capture_handle=words[6]
+    # Capture Response=3 is ordinary applet traffic, not DSP sleep/wakeup.
+    # Repeated glance must retain it for the later ReceiveParameter call.
+    result, words = dispatch(2,[0xE0080,0x300,16])
+    assert result == 0 and words[2:5] == [0x406,3,0] and words[6] == capture_handle
+    result, words = dispatch(2,[0xD0080,0x300,16])
+    assert result == 0 and words[2:5] == [0x406,3,0] and words[6] == capture_handle
+    assert dispatch(2,[0xD0080,0x300,16])[1][1] == 0xC8A0CFFC
+    memory[0x200:0x210] = b'\xA5' * 16
     assert dispatch(2, [0x550040,2])[0] == 0
     assert dispatch(2, [0x560000])[1][2] == 2
     assert dispatch(2, [0x550040,4])[0] < 0

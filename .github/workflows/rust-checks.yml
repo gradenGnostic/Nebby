@@ -1,0 +1,14 @@
+name: Rust and nested native runtime
+on: [push, pull_request]
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native development dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - name: Test launcher and independent native runtime
+        run: bash scripts/check-rust.sh

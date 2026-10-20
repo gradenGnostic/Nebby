@@ -1,6 +1,6 @@
 # Modern Camera
 
-Enable under Mods for Pokémon Moon EUR v1.0. Settings are saved per title
+Enable under Mods for Pokémon Moon EUR v1.0 or Pokémon Alpha Sapphire EUR Rev2. Settings are saved per title
 and profile and applied on the next launch. Rebuild the native runtime once
 to include the adapter; an older runtime is rejected when this mod is enabled.
 
@@ -12,6 +12,19 @@ orbits; R3 or the configured keyboard key recenters. Default keyboard movement
 is WASD; C/V replace the conflicting original X/Y action bindings. Custom
 bindings are preserved. Disabling the mod restores original bindings and
 does not poll/capture camera input.
+
+## Alpha Sapphire preview
+
+Build / Update Recomp after updating Nebby. Mouse/right-stick orbit, player
+following, distance/height/smoothing and independent axis inversion are supported.
+The default distance is180 Alpha units. R/R3 recenters to the retail viewing
+direction. Modal menus, running/pending game events and map transitions retain
+retail ownership; unknown camera objects are never modified.
+
+Alpha currently keeps retail FOV. Collision and camera-relative movement are
+not ported and are disabled in its settings. Interiors can expose missing walls
+at unusual orbit angles. Verified in the moving-truck field checkpoint; later
+areas and battles have not been playtested. Moon's existing adapter is unchanged.
 
 ## Adapter contract
 

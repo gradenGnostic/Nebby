@@ -27,8 +27,9 @@ pub fn managed_tool(name:&str,development:&Path)->PathBuf {
     let override_name=if name=="zakuro"{"NEBBY_ZAKURO"}else{"NEBBY_3DSRECOMP"};
     if let Some(path)=std::env::var_os(override_name){return path.into();}
     let root=app_root();
-    let bundled=if name=="zakuro"{root.join("runtimes/zakuro/zakuro")}else{root.join("tools/3dsrecomp/3dsrecomp")};
-    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(name)}
+    let binary=nebby_core::executable_path(name);
+    let bundled=if name=="zakuro"{root.join("runtimes/zakuro").join(&binary)}else{root.join("tools/3dsrecomp").join(&binary)};
+    if bundled.is_file(){bundled}else{development.join("tools/external").join(name).join("target/release").join(binary)}
 }
 pub fn log_tail(path:&Path)->String {
     use std::io::{Read,Seek,SeekFrom};
@@ -68,7 +69,7 @@ impl Desktop {
         }
         if std::env::var("NEBBY_PORTABLE").as_deref()==Ok("1"){
             c.workspace=default_workspace();
-            c.save_root=self.root.join("profiles/alola/saves").to_string_lossy().into_owned();
+            c.relocate_default_save_root(self.root.join("profiles/alola/saves").to_string_lossy().into_owned());
         }
         Ok(c)
     }
@@ -85,6 +86,27 @@ impl Desktop {
     }
     pub fn save_library(&self,library:&nebby_core::library::Library)->Result<(),String> {
         self.write("configs/library.json",&serde_json::to_vec_pretty(library).map_err(|e|e.to_string())?)
+    }
+    /// Both frontends must resolve imported content before planning, checking,
+    /// or building. Manifest input paths are development fallbacks only.
+    pub fn resolve_titles(&self,config:&Config,titles:&mut[Title])->Result<nebby_core::library::Library,String>{
+        let mut library=self.load_library()?;
+        let mut discovered=false;
+        for title in titles {
+            if let Some(game)=library.games.get(&title.id){
+                if game.title_id!=title.id{return Err(format!("Library identity mismatch for {}",title.id));}
+                let policy=nebby_core::library::catalog().into_iter().find(|entry|entry.title_id==title.id)
+                    .ok_or("Imported title has no compatibility policy")?;
+                policy.validate_import(game)?;
+                title.input=game.content_path.clone();
+            }else if let Ok(game)=crate::import::inspect(Path::new(&join(&config.workspace,&title.input))){
+                if game.title_id!=title.id{continue;}
+                title.input=game.content_path.clone();
+                library.games.insert(game.title_id.clone(),game);discovered=true;
+            }
+        }
+        if discovered{self.save_library(&library)?;}
+        Ok(library)
     }
     pub fn install_mod(&self, path: &Path) -> Result<ModDescriptor, String> {
         let m: ModDescriptor = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
@@ -154,39 +176,53 @@ impl Desktop {
         let libraries=app_root().join("lib");
         if libraries.is_dir(){
             let mut paths=vec![libraries];
-            if let Some(existing)=std::env::var_os("LD_LIBRARY_PATH"){paths.extend(std::env::split_paths(&existing));}
-            if let Ok(value)=std::env::join_paths(paths){command.env("LD_LIBRARY_PATH",value);}
+            let library_path=if cfg!(windows){"PATH"}else{"LD_LIBRARY_PATH"};
+            if let Some(existing)=std::env::var_os(library_path){paths.extend(std::env::split_paths(&existing));}
+            if let Ok(value)=std::env::join_paths(paths){command.env(library_path,value);}
         }
         command.spawn()
             .map_err(|e| e.to_string())
     }
     pub fn verify(&self, c: &Config, t: &Title) -> Vec<(String, bool)> {
-        let runtime_ready = self.native_build_state(c, t) == nebby_core::library::BuildState::Ready;
-        let mut checks: Vec<(String, bool)> = [("Game data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native filesystem library","static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"),("Renderer library","static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"),("Native GSP library","static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect();
+        let runtime_ready = self.existing_build_available(c, t);
+        let mut checks: Vec<(String, bool)> = [("Game data",t.input.as_str()),("Build project",t.build_manifest.as_str()),("Native filesystem library",nebby_core::native_filesystem_library(t)),("Renderer library",nebby_core::native_renderer_library(t)),("Native GSP library",nebby_core::native_service_library(t))].into_iter().map(|(n,p)|(n.into(),Path::new(&join(&c.workspace,p)).is_file())).collect();
         checks.insert(1, ("Native runtime build (includes audio and input)".into(), runtime_ready));
         checks
     }
     pub fn native_build_state(&self,c:&Config,t:&Title)->nebby_core::library::BuildState{
         use nebby_core::library::BuildState;
         if !Path::new(&join(&c.workspace,&t.input)).is_file(){return BuildState::NotImported;}
+        if t.native_profile.is_some()&&[nebby_core::native_renderer_library(t),nebby_core::native_service_library(t),nebby_core::native_filesystem_library(t)].iter().any(|p|!Path::new(&join(&c.workspace,p)).is_file()){
+            return BuildState::NeedsBuild;
+        }
         if let Ok(error)=fs::read_to_string(self.root.join("builds").join(&t.id).join("build-error.txt")){
             if !error.trim().is_empty(){return BuildState::Failed(error);}
         }
-        let executable=PathBuf::from(join(&c.workspace,&t.executable));
+        let executable=PathBuf::from(nebby_core::runtime_executable(c,t));
         let Ok(built)=executable.metadata().and_then(|m|m.modified()) else{return BuildState::NeedsBuild;};
         if crate::recomp::recorded_build_outdated(&self.root.join("builds").join(&t.id)){return BuildState::Outdated;}
         let source=PathBuf::from(join(&c.workspace,&t.build_manifest));
-        fn newer(path:&Path,built:std::time::SystemTime)->bool{
-            if path.is_dir(){return fs::read_dir(path).is_ok_and(|entries|entries.filter_map(Result::ok).any(|entry|entry.file_name()!="target"&&newer(&entry.path(),built)));}
-            if !matches!(path.extension().and_then(|s|s.to_str()),Some("rs"|"toml"|"c"|"h")){return false;}
-            path.metadata().and_then(|m|m.modified()).is_ok_and(|time|time>built)
-        }
-        let sources=source.parent().and_then(Path::parent).unwrap_or(&source);
-        if newer(sources,built){BuildState::Outdated}else{BuildState::Ready}
+        // Unmanaged baselines have no dependency record. Inspect only the
+        // owning package and genuinely shared bootstrap/runtime, not sibling
+        // build caches or unrelated title projects.
+        let mut roots=vec![source.parent().unwrap_or(&source).to_owned()];
+        for relative in ["static-recomp-work/nativeization/remove-zakuro/runtime","static-recomp-work/nativeization/remove-zakuro/moon-native"]{roots.push(PathBuf::from(join(&c.workspace,relative)));}
+        if roots.iter().any(|root|crate::recomp::project_sources_newer(root,built)){BuildState::Outdated}else{BuildState::Ready}
+    }
+    /// Updates and failed replacement builds do not invalidate the previous
+    /// executable. Capability/identity checks still run at launch.
+    pub fn existing_build_available(&self,c:&Config,t:&Title)->bool{
+        if !Path::new(&join(&c.workspace,&t.input)).is_file()
+            || !Path::new(&nebby_core::runtime_executable(c,t)).is_file(){return false;}
+        t.native_profile.is_none() || [nebby_core::native_renderer_library(t),
+            nebby_core::native_service_library(t),nebby_core::native_filesystem_library(t)]
+            .iter().all(|p|Path::new(&join(&c.workspace,p)).is_file())
     }
     pub fn open_folder(&self, path: &Path) -> Result<(), String> {
         fs::create_dir_all(path).map_err(|e| e.to_string())?;
-        Command::new(if cfg!(target_os = "macos") {
+        Command::new(if cfg!(windows) {
+            "explorer.exe"
+        } else if cfg!(target_os = "macos") {
             "open"
         } else {
             "xdg-open"
@@ -290,6 +326,32 @@ pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn alpha_readiness_requires_its_own_sdk_libraries(){
+        use super::*;
+        let title:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let moon:Title=serde_json::from_str(include_str!("../../../titles/moon.json")).unwrap();
+        let root=std::env::temp_dir().join(format!("nebby-alpha-ready-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let desktop=Desktop::new(root.clone()).unwrap();
+        let workspace=root.join("sdk");
+        let config=Config::new(&title,workspace.to_string_lossy().into_owned(),root.join("saves").to_string_lossy().into_owned());
+        let file=|relative:&str|{let p=workspace.join(relative);fs::create_dir_all(p.parent().unwrap()).unwrap();fs::write(p,b"fixture only").unwrap();};
+        let executable=nebby_core::executable_path(&title.executable);
+        for relative in [&*title.input,executable.as_str(),nebby_core::native_renderer_library(&moon),nebby_core::native_service_library(&moon),nebby_core::native_filesystem_library(&moon)]{file(relative);}
+        assert_eq!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::NeedsBuild);
+        assert!(!desktop.existing_build_available(&config,&title));
+        assert!(desktop.verify(&config,&title).iter().any(|(name,ready)|name=="Renderer library"&&!ready));
+        file(nebby_core::native_renderer_library(&title));file(nebby_core::native_service_library(&title));file(nebby_core::native_filesystem_library(&title));
+        assert_eq!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::Ready);
+        assert!(desktop.existing_build_available(&config,&title));
+        let errors=desktop.root.join("builds").join(&title.id);
+        fs::create_dir_all(&errors).unwrap();
+        fs::write(errors.join("build-error.txt"),"replacement build cancelled").unwrap();
+        assert!(matches!(desktop.native_build_state(&config,&title),nebby_core::library::BuildState::Failed(_)));
+        assert!(desktop.existing_build_available(&config,&title));
+        assert!(desktop.verify(&config,&title).iter().find(|(name,_)|name=="Native runtime build (includes audio and input)").unwrap().1);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn installed_resources_win_over_another_checkout_cwd(){
         let unique=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let temporary=std::env::temp_dir().join(format!("nebby-roots-{}-{unique}",std::process::id()));
@@ -301,6 +363,14 @@ mod tests {
         std::fs::remove_dir_all(temporary).unwrap();
     }
     use super::*;
+    #[test]
+    fn bundled_single_screen_mod_is_enableable(){
+        let (_,mods)=manifests().unwrap();
+        let single=mods.iter().find(|m|m.id=="single-screen").unwrap();
+        assert!(single.available&&single.platforms.iter().any(|p|p=="desktop"));
+        assert_eq!(single.environment["NEBBY_BATTLE_HUD"],"1");
+        assert_eq!(single.environment["NEBBY_MOD_SINGLE_SCREEN"],"1");
+    }
     #[test]
     fn missing_workspace_recovers_bundled_sdk() {
         let root=std::env::temp_dir().join(format!("nebby-sdk-recovery-{}",std::process::id()));
@@ -368,6 +438,7 @@ mod tests {
             available: true,
             required_features: vec![],
             revisions: vec![],
+            conflicts: vec![],
             environment: std::collections::BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
         };
         std::fs::write(&source, serde_json::to_vec(&m).unwrap()).unwrap();

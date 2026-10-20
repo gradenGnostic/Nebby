@@ -27,6 +27,8 @@ pub struct ModDescriptor {
     pub required_features: Vec<String>,
     #[serde(default)]
     pub revisions: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Title {
@@ -56,6 +58,20 @@ pub struct Config {
     pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
     #[serde(default)]
     pub modern_camera: BTreeMap<String,modern_camera::Settings>,
+    #[serde(default)]
+    pub runtime_executables: BTreeMap<String,String>,
+    #[serde(default)]
+    pub per_title: BTreeMap<String,TitleSettings>,
+    #[serde(default)]
+    pub default_save_root: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TitleSettings {
+    pub profile:String,
+    pub save_root:String,
+    pub features:BTreeMap<String,bool>,
+    pub mods:BTreeMap<String,bool>,
+    pub graphics:GraphicsSettings,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -69,6 +85,7 @@ impl Default for GraphicsSettings {
 }
 impl Config {
     pub fn new(title: &Title, workspace: String, save_root: String) -> Self {
+        let default_save_root=Some(save_root.clone());
         Self {
             version: 1,
             workspace,
@@ -84,10 +101,42 @@ impl Config {
             graphics: GraphicsSettings::default(),
             keybinds:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
+            runtime_executables:BTreeMap::new(),
+            per_title:BTreeMap::new(),
+            default_save_root,
         }
     }
     pub fn enabled(&self, id: &str) -> bool {
         self.features.get(id).copied().unwrap_or(false)
+    }
+    /// Top-level fields remain the selected title's editable settings. Old
+    /// configs migrate lazily: shared legacy settings belong only to that
+    /// selected title, never to every game supporting the same mod ID.
+    pub fn select_title(&mut self,title:&Title){
+        if self.title==title.id{return;}
+        let default_root=self.default_save_root.get_or_insert_with(||self.save_root.clone()).clone();
+        self.per_title.insert(self.title.clone(),TitleSettings{
+            profile:self.profile.clone(),save_root:self.save_root.clone(),
+            features:self.features.clone(),mods:self.mods.clone(),graphics:self.graphics.clone(),
+        });
+        let settings=self.per_title.get(&title.id).cloned().unwrap_or_else(||TitleSettings{
+            profile:"Alola".into(),save_root:default_root,
+            features:title.features.iter().map(|f|(f.id.clone(),f.default)).collect(),
+            mods:BTreeMap::new(),graphics:GraphicsSettings::default(),
+        });
+        self.title=title.id.clone();self.profile=settings.profile;self.save_root=settings.save_root;
+        self.features=settings.features;self.mods=settings.mods;self.graphics=settings.graphics;
+    }
+    pub fn for_title(&self,title:&Title)->Self{
+        let mut config=self.clone();config.select_title(title);config
+    }
+    pub fn relocate_default_save_root(&mut self,new_root:String){
+        let old_root=self.default_save_root.as_ref().unwrap_or(&self.save_root).clone();
+        if self.save_root==old_root{self.save_root=new_root.clone();}
+        for settings in self.per_title.values_mut(){
+            if settings.save_root==old_root{settings.save_root=new_root.clone();}
+        }
+        self.default_save_root=Some(new_root);
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,14 +161,41 @@ pub trait Builder {
     fn build(&self, plan: &CommandPlan) -> Result<Self::Handle, String>;
 }
 pub fn join(root: &str, relative: &str) -> String {
-    if relative.starts_with('/') {return relative.into();}
+    if relative.starts_with('/')||std::path::Path::new(relative).is_absolute() {return relative.into();}
     format!(
         "{}/{}",
         root.trim_end_matches('/'),
         relative.trim_start_matches('/')
     )
 }
+pub fn native_renderer_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/alpha_shared_pica.dll"}else{"static-recomp-work/native-renderer/build-probe/moon_triaevum_frontend_native.dll"};}
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/libalpha_shared_pica.so"}
+    else{"static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"}
+}
+pub fn native_service_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/ctr_native_gsp.dll"}else{"static-recomp-work/nativeization/stage1-gsp/build/ctr_native_gsp.dll"};}
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/libctr_native_gsp.so"}
+    else{"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so"}
+}
+pub fn native_filesystem_library(t:&Title)->&'static str{
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/ctr_native_filesystem.dll"}else{"static-recomp-work/native-filesystem/build-bridge/ctr_native_filesystem.dll"};}
+    if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/filesystem-build/libctr_native_filesystem.so"}
+    else{"static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so"}
+}
+pub fn runtime_executable(c:&Config,t:&Title)->String{
+    let path=join(&c.workspace,c.runtime_executables.get(&t.id).unwrap_or(&t.executable));
+    executable_path(&path)
+}
+pub fn executable_path(path:&str)->String{
+    if cfg!(windows)&&!path.to_ascii_lowercase().ends_with(".exe"){format!("{path}.exe")}else{path.into()}
+}
+pub fn shared_library_filename(stem:&str)->String{
+    if cfg!(windows){format!("{stem}.dll")}else{format!("lib{stem}.so")}
+}
 pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<CommandPlan, String> {
+    let scoped=c.for_title(t);
+    let c=&scoped;
     if c.version != 1 {
         return Err("Unsupported config version".into());
     }
@@ -155,14 +231,14 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
             "POKEMOON_NATIVE_FS_LIB".into(),
             join(
                 &c.workspace,
-                "static-recomp-work/native-filesystem/build-bridge/libctr_native_filesystem.so",
+                native_filesystem_library(t),
             ),
         ),
         (
             "POKEMOON_TRIAEVUM_FRONTEND_LIB".into(),
             join(
                 &c.workspace,
-                "static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so",
+                native_renderer_library(t),
             ),
         ),
         ("ZAKURO_HID_GAMEPLAY_BYPASS".into(), "1".into()),
@@ -194,6 +270,11 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
                 m.name, t.revision
             ));
         }
+        for other in mods.iter().filter(|other|other.id!=m.id&&c.mods.get(&other.id).copied().unwrap_or(false)){
+            if m.conflicts.contains(&other.id)||other.conflicts.contains(&m.id){
+                return Err(format!("{} and {} cannot be enabled together",m.name,other.name));
+            }
+        }
         for feature in &m.required_features {
             if !c.enabled(feature) {
                 return Err(format!("{} requires runtime feature: {}", m.name, feature));
@@ -217,8 +298,11 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("NEBBY_MODERN_CAMERA_TRACE".into(),"0".into());
     if modern {
         let key=modern_camera::profile_key(&t.id,&c.profile);
-        let settings=c.modern_camera.get(&key).cloned().unwrap_or_default();
+        let settings=c.modern_camera.get(&key).cloned().unwrap_or_else(||modern_camera::Settings::for_title(&t.id));
         env.extend(settings.environment()?);
+        if t.id=="000400000011C500"{
+            env.remove("NEBBY_MODERN_CAMERA_FOV");
+        }
         if c.keybinds.get(&t.id).is_none_or(|bindings|*bindings==default_keybinds()) {
             let mut bindings=default_keybinds();
             for (action,key) in [("circle_up","W"),("circle_down","S"),("circle_left","A"),("circle_right","D"),("x","C"),("y","V")] {bindings.insert(action.into(),key.into());}
@@ -228,14 +312,17 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
     env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,4).to_string());
     env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
     env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
+    // Leave Moon's known-good adapter override alone. Alpha uses production
+    // device capability selection rather than forcing the first adapter.
+    if t.id=="000400000011C500"{env.remove("OOT3D_GRAPHICS_VULKAN_ADAPTER");}
     let arguments=if let Some(profile)=&t.native_profile{
         env.insert("POKEMON3DS_WINDOW_TITLE".into(),t.name.clone());
         if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Native runtime requires native renderer and filesystem".into());}
-        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,"static-recomp-work/nativeization/stage1-gsp/build/libctr_native_gsp.so")]
+        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,native_service_library(t))]
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     Ok(CommandPlan {
         unset_environment,
-        executable: join(&c.workspace, &t.executable),
+        executable: runtime_executable(c,t),
         arguments,
         environment: env,
         working_directory: c.workspace.clone(),
@@ -268,6 +355,80 @@ pub fn keyboard_keys()->&'static [&'static str]{&["A","B","C","D","E","F","G","H
 mod tests {
     use super::*;
     #[test]
+    fn game_settings_survive_switches_and_restart_without_leaking(){
+        let moon=title();
+        let alpha:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let mut c=Config::new(&moon,"/workspace".into(),"/default-saves".into());
+        c.mods.insert("modern-camera".into(),true);
+        c.mods.insert("detached-screens".into(),true);
+        c.graphics=GraphicsSettings{render_scale:3,window_width:1920,window_height:1080};
+        c.profile="Moon profile".into();c.save_root="/moon-saves".into();
+        c.features.insert("diagnostic".into(),true);
+        c.select_title(&alpha);
+        assert!(c.mods.is_empty());assert_eq!(c.graphics.render_scale,1);
+        assert_eq!((c.graphics.window_width,c.graphics.window_height),(1280,720));
+        assert_eq!(c.save_root,"/default-saves");assert_eq!(c.profile,"Alola");
+        assert!(!c.enabled("diagnostic"));
+        c.mods.insert("alpha-single-screen".into(),true);
+        c.graphics=GraphicsSettings{render_scale:2,window_width:960,window_height:540};
+        c.profile="Alpha profile".into();c.save_root="/alpha-saves".into();
+        let mut c:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        c.select_title(&moon);
+        assert_eq!(c.mods.get("modern-camera"),Some(&true));
+        assert!(!c.mods.contains_key("alpha-single-screen"));
+        assert_eq!(c.graphics.render_scale,3);assert!(c.enabled("diagnostic"));
+        assert_eq!((c.graphics.window_width,c.graphics.window_height),(1920,1080));
+        assert_eq!(c.save_root,"/moon-saves");assert_eq!(c.profile,"Moon profile");
+        c.select_title(&alpha);
+        assert_eq!(c.mods.get("alpha-single-screen"),Some(&true));
+        assert_eq!(c.graphics.render_scale,2);assert_eq!(c.save_root,"/alpha-saves");
+        assert_eq!((c.graphics.window_width,c.graphics.window_height),(960,540));
+        assert_eq!(c.profile,"Alpha profile");
+    }
+    #[test]
+    fn legacy_settings_and_launch_plans_are_title_scoped(){
+        let moon=title();
+        let alpha:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let mut c=Config::new(&moon,"/workspace".into(),"/saves".into());
+        c.mods.insert("detached-screens".into(),true);c.graphics.render_scale=4;
+        let mut json=serde_json::to_value(c).unwrap();
+        json.as_object_mut().unwrap().remove("per_title");
+        json.as_object_mut().unwrap().remove("default_save_root");
+        let mut c:Config=serde_json::from_value(json).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/detached-screens/mod.json")).unwrap();
+        let plan=launch_plan(&c,&alpha,&[m.clone()]).unwrap();
+        assert!(!plan.environment.contains_key("NEBBY_DETACHED_SCREENS"));
+        assert!(plan.unset_environment.iter().any(|key|key=="NEBBY_DETACHED_SCREENS"));
+        assert_eq!(plan.environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"1");
+        assert_eq!(c.title,moon.id); // Planning another game is non-mutating.
+        c.select_title(&alpha);c.select_title(&moon);
+        let plan=launch_plan(&c,&moon,&[m]).unwrap();
+        assert_eq!(plan.environment["NEBBY_DETACHED_SCREENS"],"1");
+        assert_eq!(plan.environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"4");
+    }
+    #[test]
+    fn portable_relocation_preserves_custom_per_game_save_paths(){
+        let moon=title();
+        let alpha:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let mut c=Config::new(&moon,"/workspace".into(),"/old/default".into());
+        c.select_title(&alpha);c.save_root="/custom/alpha".into();
+        c.relocate_default_save_root("/new/default".into());
+        assert_eq!(c.save_root,"/custom/alpha");
+        c.select_title(&moon);assert_eq!(c.save_root,"/new/default");
+        c.select_title(&alpha);assert_eq!(c.save_root,"/custom/alpha");
+    }
+    #[test]
+    fn existing_runtime_selection_is_persisted_and_launch_only(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        c.runtime_executables.insert(t.id.clone(),"/existing/pokemoon-native".into());
+        let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let launch=launch_plan(&loaded,&t,&[]).unwrap();
+        assert_eq!(launch.executable,executable_path("/existing/pokemoon-native"));
+        assert_eq!(build_plan(&loaded,&t).executable,"cargo");
+        let other:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        assert_eq!(runtime_executable(&loaded,&other),executable_path(&join(&loaded.workspace,&other.executable)));
+    }
+    #[test]
     fn experimental_screen_mods_persist_and_toggle_environment(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
         let mods:Vec<ModDescriptor>=[include_str!("../../../mods/detached-screens/mod.json"),include_str!("../../../mods/widescreen/mod.json")]
@@ -281,6 +442,37 @@ mod tests {
         for key in ["NEBBY_DETACHED_SCREENS","NEBBY_SCENE_ASPECT"]{
             assert!(!plan.environment.contains_key(key));assert!(plan.unset_environment.iter().any(|v|v==key));
         }
+    }
+    #[test]
+    fn alpha_single_screen_routes_native_battle_layouts_without_moon_hooks(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/alpha-single-screen/mod.json")).unwrap();
+        let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        c.mods.insert(m.id.clone(),true);
+        let plan=launch_plan(&c,&t,&[m.clone()]).unwrap();
+        assert_eq!(plan.environment["NEBBY_ALPHA_BATTLE_UI"],"1");
+        assert_eq!(plan.environment["NEBBY_MOD_SINGLE_SCREEN"],"1");
+        assert!(!plan.environment.contains_key("NEBBY_BATTLE_HUD"));
+        c.mods.insert(m.id.clone(),false);
+        let plan=launch_plan(&c,&t,&[m]).unwrap();
+        assert!(plan.unset_environment.iter().any(|v|v=="NEBBY_ALPHA_BATTLE_UI"));
+    }
+    #[test]
+    fn single_screen_enables_native_battle_art_and_clears_flags_when_disabled(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/single-screen/mod.json")).unwrap();
+        assert!(m.available);c.mods.insert(m.id.clone(),true);
+        let mut loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let plan=launch_plan(&loaded,&t,&[m.clone()]).unwrap();
+        for key in ["NEBBY_MOD_SINGLE_SCREEN","NEBBY_BATTLE_HUD"]{assert_eq!(plan.environment[key],"1");}
+        loaded.mods.insert(m.id.clone(),false);
+        let off=launch_plan(&loaded,&t,&[m.clone()]).unwrap();
+        for key in ["NEBBY_MOD_SINGLE_SCREEN","NEBBY_BATTLE_HUD"]{
+            assert!(!off.environment.contains_key(key));assert!(off.unset_environment.iter().any(|k|k==key));
+        }
+        let detached:ModDescriptor=serde_json::from_str(include_str!("../../../mods/detached-screens/mod.json")).unwrap();
+        loaded.mods.insert(m.id.clone(),true);loaded.mods.insert(detached.id.clone(),true);
+        assert!(launch_plan(&loaded,&t,&[detached,m]).unwrap_err().contains("cannot be enabled together"));
     }
     #[test]fn per_title_keybinds_persist_and_reach_native_host(){
         let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
@@ -298,10 +490,35 @@ mod tests {
         let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
         let c=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
         let plan=launch_plan(&c,&t,&[]).unwrap();
-        assert!(plan.executable.ends_with("/oras-native"));
+        assert!(plan.executable.ends_with(&executable_path("/oras-native")));
         assert!(plan.arguments[1].ends_with("/alpha-sapphire/profile.json"));
         assert_eq!(plan.environment["POKEMON3DS_WINDOW_TITLE"],"Pokémon Alpha Sapphire");
+        assert!(plan.environment["POKEMOON_TRIAEVUM_FRONTEND_LIB"].contains("/alpha-sapphire/renderer-build/"));
+        assert!(plan.arguments[2].contains("/alpha-sapphire/services-build/"));
+        assert!(!plan.environment.contains_key("OOT3D_GRAPHICS_VULKAN_ADAPTER"));
+        assert_ne!(native_renderer_library(&t),native_renderer_library(&title()));
+        assert_ne!(native_service_library(&t),native_service_library(&title()));
+        assert_ne!(native_filesystem_library(&t),native_filesystem_library(&title()));
         assert!(!plan.arguments.iter().any(|a|a=="--rasterizer"));
+    }
+    #[test]
+    fn alpha_camera_uses_own_defaults_and_ground_guard(){
+        let t:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/modern-camera/mod.json")).unwrap();
+        let mut config=Config::new(&t,"/workspace".into(),"/alpha-saves".into());
+        config.mods.insert(m.id.clone(),true);
+        let plan=launch_plan(&config,&t,&[m.clone()]).unwrap();
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_DISTANCE"],"180");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_RELATIVE"],"1");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_COLLISION"],"1");
+        assert_eq!(plan.environment["NEBBY_MODERN_CAMERA_FOLLOW_PROBE"],"1");
+        assert!(!plan.environment.contains_key("NEBBY_MODERN_CAMERA_FOV"));
+        assert!(plan.environment["NEBBY_KEYBINDS"].contains("circle_up=W"));
+        let mut wrong=t.clone();wrong.revision="unverified".into();
+        assert!(launch_plan(&config,&wrong,&[m.clone()]).is_err());
+        let mut settings=modern_camera::Settings::for_title(&t.id);settings.collision=true;
+        config.modern_camera.insert(modern_camera::profile_key(&t.id,&config.profile),settings);
+        assert_eq!(launch_plan(&config,&t,&[m]).unwrap().environment["NEBBY_MODERN_CAMERA_COLLISION"],"1");
     }
     #[test]
     fn persistence_roundtrip() {
@@ -381,6 +598,7 @@ mod tests {
             available: true,
             required_features: vec![],
             revisions: vec![],
+            conflicts: vec![],
             environment: BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
         };
         c.mods.insert(m.id.clone(), true);
