@@ -1,6 +1,7 @@
 use eframe::egui;
 use gilrs::{Axis,Button,EventType,Gilrs};
 use nebby_core::controller::{self,Settings};
+mod diagram;
 pub struct Controllers{gilrs:Option<Gilrs>,error:String,active:Option<gilrs::GamepadId>,keyboard:bool,capture:Option<(String,String)>}
 fn source(b:Button)->Option<&'static str>{Some(match b{Button::South=>"south",Button::East=>"east",Button::West=>"west",Button::North=>"north",Button::LeftTrigger=>"lb",Button::RightTrigger=>"rb",Button::LeftTrigger2=>"lt",Button::RightTrigger2=>"rt",Button::Select=>"back",Button::Start=>"start",Button::LeftThumb=>"ls",Button::RightThumb=>"rs",Button::DPadUp=>"up",Button::DPadDown=>"down",Button::DPadLeft=>"left",Button::DPadRight=>"right",_=>return None})}
 impl Controllers{
@@ -25,6 +26,7 @@ impl Controllers{
   let auto=if self.keyboard||pad.is_none(){"keyboard"}else{let p=pad.as_ref().unwrap();controller::family(p.vendor_id(),p.name())};
   ui.label(pad.as_ref().map(|p|format!("Controller: {}",p.name())).unwrap_or_else(||"No controller connected".into()));
   if !self.error.is_empty(){ui.small(format!("Controller detection unavailable: {}",self.error));}
+  diagram::show(ui,pad.as_ref(),s.deadzone);
   ui.small("Bindings are per game. Left stick: movement; right stick: camera where supported.");
   ui.small("Rebuild/update the game runtime if it predates controller rebinding.");
   ui.small("Prompt labels here follow your last input. The game's own Nintendo artwork is unchanged.");
