@@ -391,3 +391,25 @@ resolver callers retain rejection behavior.
 
 Validated 33 desktop tests (4 ignored), both import-resolution regressions,
 UI build and actual UI startup with this existing library (stayed open).
+
+### 2026-10-21 — Violet PC rendering and CPU fallback fixes
+
+Reproduced corrupted clothing, black sand and missing cliff textures using both
+existing Nemo runtimes. Isolated the issue to experimental Vulkan graphics
+pipeline libraries; monolithic pipelines render correctly with GPU ASTC still
+on. Nemo now uses that working path by default, retaining shader caching.
+
+Profile-guided native SIMD SHL handling continues signed AOT callers without
+repeated JIT compilation/scheduler trips. Other unsupported instructions and
+strict-backend rejection retain their prior behavior. Scoped to desktop ELF
+legacy AOT builds. Matched same-build beach test: median11.3973 to13.7978FPS
+(+21.062%), seven samples each, unchanged native1x graphics and normal audio.
+This is a local improvement, not30FPS or a whole-game no-JIT claim.
+
+Focused5632 cases and ASan/UBSan pass;2816 cases match independent AArch64
+execution. Both130s field runs exit0 with clean rendered textures. Top-level
+Nemo CTest configure was blocked by missing Boost headers; full suite unclaimed.
+Installed/tested the matching cached runtime Nebby already selects for Violet.
+Tests used copied saves; original untouched. Temporary archive overrides cleared
+and normal source dependency graph restored. Logs/images/raw samples and tested
+runtime hash: data/violet-render-lab/20261021-012126/. No Android changes or pushes.
