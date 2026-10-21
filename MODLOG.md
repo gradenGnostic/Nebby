@@ -413,3 +413,25 @@ Installed/tested the matching cached runtime Nebby already selects for Violet.
 Tests used copied saves; original untouched. Temporary archive overrides cleared
 and normal source dependency graph restored. Logs/images/raw samples and tested
 runtime hash: data/violet-render-lab/20261021-012126/. No Android changes or pushes.
+
+2026-10-20 Per-title controller rebinding: persisted 3DS Config.controllers and
+Switch Settings.controllers, physical-name environment ABI, swap-on-conflict,
+manual source/unbound choices and live press-to-bind capture. Gilrs tracks the
+last active device; auto keyboard/Xbox/PlayStation/Nintendo labels, manual
+override and radial deadzone. Prompt labels are IN NEBBY ONLY; game-rendered
+Nintendo art unchanged. Capture cancels on focus/title changes. Legacy configs
+retain defaults; inherited options cleared and unsupported runtimes explicitly
+reject custom bindings. Controller profiles never leak between games.
+Moon/Alpha reuse the EXISTING native Gilrs input path (no parallel SDL gamepad
+path), preserving modern-camera stick/recenter handling. Add configurable
+buttons/deadzone, focus gating and remapped D-pad-axis fallback; keyboard and
+pad release semantics preserved. Moon rebuilt/relinked with EXISTING librecomp.a,
+modern_camera=true,modern_camera_axes=true,scene_projection=true and controller
+capability true. Previous executable saved data/backups/controller/. Alpha
+shares code but no Alpha data/runtime integration test here. Native gamepad
+focused4tests PASS. Nemo backend has a real SDL virtual-pad test (no game/GPU),
+covering binding, keyboard merge, short taps, release, deadzone, analog, focus
+and disconnect. Core/desktop tests and real Nemo capability plan test PASS;
+Linux release UI build PASS; expanded controls visually inspected.
+No physical controller connected; gameplay verification pending user. No new
+gameplay/CPU generation, renderer replacement or external push.

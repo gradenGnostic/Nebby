@@ -33,6 +33,8 @@ fn main(){
         println!("presence={}",cfg!(nebby_presence));
         println!("presence_protocol={}",if cfg!(nebby_presence){2}else{0});
         println!("trainer={trainer}");
+
+        println!("controller_rebinding=true");
         println!("modern_camera={}",cfg!(nebby_modern_camera));
         println!("modern_camera_axes={}",cfg!(nebby_modern_camera));
         println!("scene_projection={}",cfg!(nebby_scene_projection)||cfg!(nebby_alpha_mods));return;
@@ -112,7 +114,7 @@ fn main(){
                 if let Some(publish)=screen_context { unsafe{publish(screen_policy::context(&process));} }
             }
             let p=&mut *process;let services=p.services.as_mut().unwrap();
-            let mut input=window.input();gamepads.sample(&mut input);
+            let mut input=window.input();gamepads.sample(&mut input,window.focused());
             #[cfg(nebby_alpha_mods)]
             {
                 let module=p.loader.loader.registry.modules.iter().find(|m|m.name.eq_ignore_ascii_case("DllField"));

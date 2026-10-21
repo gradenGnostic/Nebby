@@ -3,6 +3,7 @@ use nebby_core::*;
 use nebby_desktop::*;
 use std::{path::PathBuf, process::Child};
 mod build_progress;
+mod controllers;
 const LILAC: Color32 = Color32::from_rgb(192, 165, 243);
 const GOLD: Color32 = Color32::from_rgb(240, 209, 139);
 /// File pickers are drawn by a helper process (zenity, or the desktop portal)
@@ -111,6 +112,7 @@ fn switch_graphics_ui(ui:&mut egui::Ui,g:&mut nebby_desktop::switch::graphics::S
     changed
 }
 struct Nebby {
+    controllers:controllers::Controllers,
     desktop: Desktop,
     titles: Vec<Title>,
     mods: Vec<ModDescriptor>,
@@ -195,6 +197,7 @@ impl Nebby {
         }}}
         let switch_settings=std::fs::read(desktop.root.join("configs/switch.json")).ok().and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         Ok(Self {
+            controllers:controllers::Controllers::new(),
             desktop,
             titles,
             mods,
@@ -296,6 +299,7 @@ impl Nebby {
 }
 impl eframe::App for Nebby {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if !ui.input(|i|i.focused){self.controllers.cancel_capture();}
         if let Some(rx)=&self.switch_import {
             match rx.try_recv(){
                 Ok(result)=>{self.switch_import=None;match result{
@@ -383,7 +387,8 @@ impl eframe::App for Nebby {
             let selected=self.library.catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
             if selected.backend==nebby_core::library::RuntimeBackend::Nemo{
                 egui::ScrollArea::vertical().id_salt("switch-content").show(ui,|ui|{
-                ui.add_space(20.);cosmic_hero(ui,&selected.name,"SWITCH · NEMO · HYBRID AOT + JIT",self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
+                let cpu=self.switch_settings.cpu_backends.get(&selected.title_id).copied().unwrap_or_default();
+                ui.add_space(20.);cosmic_hero(ui,&selected.name,cpu.label(),self.artwork.get(&format!("{}-heroes{}",selected.title_id,if self.library.games.contains_key(&selected.title_id){""}else{"-dim"})));
                 ui.label("Violet is verified in Nemo; other Switch titles are unverified. Updates/DLC alone cannot boot.");
                 let idle=self.job.is_none()&&self.switch_import.is_none();
                 if ui.add_enabled(idle,egui::Button::new("Import Switch game")).clicked(){self.import_game();}
@@ -401,6 +406,23 @@ impl eframe::App for Nebby {
                 }
                 ui.separator();ui.heading("Switch settings");
                 let mut changed=false;
+                ui.add_enabled_ui(idle,|ui|{
+                    let backend=self.switch_settings.cpu_backends.entry(selected.title_id.clone()).or_default();
+                    ui.horizontal(|ui|{ui.label("CPU backend");egui::ComboBox::from_id_salt((selected.title_id.clone(),"cpu-backend")).selected_text(backend.label()).show_ui(ui,|ui|{
+                        for choice in [nebby_desktop::switch::CpuBackend::Hybrid,nebby_desktop::switch::CpuBackend::WonderStatic]{changed|=ui.selectable_value(backend,choice,choice.label()).changed();}
+                    });});
+                    if *backend==nebby_desktop::switch::CpuBackend::WonderStatic{
+                        ui.small("Strict static execution; no JIT fallback. Requires a matching compiled game bundle.");
+                        ui.label("WonderRecomp bundle (blank: discover in Nemo source build)");
+                        changed|=ui.text_edit_singleline(&mut self.switch_settings.wonder_bundle).changed();
+                        if ui.button("Choose WonderRecomp bundle…").clicked(){if let Some(path)=rfd::FileDialog::new().pick_file(){self.switch_settings.wonder_bundle=path.to_string_lossy().into_owned();changed=true;}}
+                    }
+                });
+                ui.collapsing("Controller & button prompts",|ui|{
+                    let settings=self.switch_settings.controllers.entry(selected.title_id.clone()).or_default();
+                    let mut keys=default_keybinds();keys.extend(std::collections::BTreeMap::from([("x".into(),"C".into()),("y".into(),"V".into()),("zl".into(),"1".into()),("zr".into(),"3".into())]));
+                    changed|=self.controllers.ui(ui,&selected.title_id,settings,&keys,true,idle);
+                });
                 ui.collapsing("Graphics & display",|ui|{
                     let graphics=self.switch_settings.graphics.entry(selected.title_id.clone()).or_default();
                     changed|=switch_graphics_ui(ui,graphics);
@@ -634,6 +656,12 @@ impl eframe::App for Nebby {
                         });
                         if ui.button("Reset keyboard defaults").clicked(){*bindings=default_keybinds();self.dirty=true;}
                     });
+                });
+                egui::CollapsingHeader::new("Controller & button prompts").show(ui,|ui|{
+                    let id=self.config.title.clone();
+                    let settings=self.config.controllers.entry(id.clone()).or_default();
+                    let keys=self.config.keybinds.get(&id).cloned().unwrap_or_else(default_keybinds);
+                    self.dirty|=self.controllers.ui(ui,&id,settings,&keys,false,self.job.is_none());
                 });
                 egui::Frame::group(ui.style())
                     .corner_radius(12)

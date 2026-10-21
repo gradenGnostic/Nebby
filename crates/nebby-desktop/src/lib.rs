@@ -172,6 +172,14 @@ impl Desktop {
             }
         }
 
+
+        if kind=="launch"&&p.environment.get("NEBBY_CONTROLLER_CUSTOM").is_some_and(|v|v=="1")&&
+            !p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo"){
+            let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check controller runtime: {e}"))?;
+            if !output.status.success()||!String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="controller_rebinding=true"){
+                return Err("Controller rebinding needs an updated native build. Build / Update Recomp, or reset controller defaults.".into());
+            }
+        }
         if kind=="launch" && p.environment.get("NEBBY_SCENE_ASPECT").is_some_and(|v|v=="16:9") {
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check widescreen runtime: {e}"))?;
             if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="scene_projection=true") {
@@ -496,6 +504,15 @@ mod tests {
         };
         assert!(d.launch(&p).is_err());
         std::fs::remove_dir_all(d.root).unwrap();
+    }
+    #[test]
+    fn custom_controller_bindings_reject_old_native_runtime(){
+        let root=std::env::temp_dir().join(format!("nebby-controller-cap-{}",std::process::id()));
+        let d=Desktop::new(root.clone()).unwrap();
+        let p=CommandPlan{executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),arguments:vec![],
+            environment:std::collections::BTreeMap::from([("NEBBY_CONTROLLER_CUSTOM".into(),"1".into())]),unset_environment:vec![],working_directory:root.to_string_lossy().into_owned()};
+        assert!(d.command(&p,"launch").unwrap_err().contains("Controller rebinding needs an updated"));
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn imported_mod_is_persistent() {

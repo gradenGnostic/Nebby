@@ -6,6 +6,8 @@ pub mod modern_camera;
 pub mod trainer;
 pub mod presence;
 
+pub mod controller;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
     pub id: String,
@@ -59,6 +61,8 @@ pub struct Config {
     #[serde(default)]
     pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
     #[serde(default)]
+    pub controllers:BTreeMap<String,controller::Settings>,
+    #[serde(default)]
     pub modern_camera: BTreeMap<String,modern_camera::Settings>,
     #[serde(default)]
     pub trainer: BTreeMap<String,trainer::Settings>,
@@ -106,6 +110,7 @@ impl Config {
             mods: BTreeMap::new(),
             graphics: GraphicsSettings::default(),
             keybinds:BTreeMap::new(),
+            controllers:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
             trainer:BTreeMap::new(),
             presence:BTreeMap::new(),
@@ -340,13 +345,15 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Native runtime requires native renderer and filesystem".into());}
         vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,native_service_library(t))]
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
-    Ok(CommandPlan {
+    let mut plan=CommandPlan {
         unset_environment,
         executable: runtime_executable(c,t),
         arguments,
         environment: env,
         working_directory: c.workspace.clone(),
-    })
+    };
+    c.controllers.get(&t.id).cloned().unwrap_or_default().apply(&mut plan)?;
+    Ok(plan)
 }
 pub fn build_plan(c: &Config, t: &Title) -> CommandPlan {
     CommandPlan {
@@ -501,6 +508,15 @@ mod tests {
         let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
         assert!(launch_plan(&loaded,&t,&[]).unwrap().environment["NEBBY_KEYBINDS"].contains("a=C"));
         c.keybinds.get_mut(&t.id).unwrap().insert("a".into(),"INVALID;KEY".into());assert!(launch_plan(&c,&t,&[]).is_err());
+    }
+    #[test]fn per_title_controllers_persist_and_reach_native_host(){
+        let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
+        let mut pad=controller::Settings::default();pad.bind("a","south");
+        c.controllers.insert(t.id.clone(),pad);c.controllers.insert("other".into(),controller::Settings::default());
+        let loaded:Config=serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let plan=launch_plan(&loaded,&t,&[]).unwrap();assert!(plan.environment["NEBBY_CONTROLLER_BINDINGS"].contains("a=south"));
+        assert!(plan.unset_environment.contains(&"NEBBY_CONTROLLER_BINDINGS".into()));
+        assert_eq!(loaded.controllers["other"].bindings["a"],"east");
     }
     fn title() -> Title {
         serde_json::from_str(include_str!("../../../titles/moon.json")).unwrap()

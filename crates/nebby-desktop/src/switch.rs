@@ -8,7 +8,22 @@ pub mod graphics;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings> }
+pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings>, pub controllers:BTreeMap<String,nebby_core::controller::Settings>, pub cpu_backends:BTreeMap<String,CpuBackend>, pub wonder_bundle:String }
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
+pub enum CpuBackend { #[default] Hybrid, WonderStatic }
+impl CpuBackend {
+    pub fn label(self)->&'static str {match self{Self::Hybrid=>"Suyu AOT + JIT",Self::WonderStatic=>"WonderRecomp (static, no JIT)"}}
+    fn apply(self,bundle:Option<&Path>,plan:&mut CommandPlan)->Result<(),String>{
+        for key in ["NEMO_CPU_BACKEND","NEMO_WONDER_BUNDLE"]{plan.unset_environment.push(key.into());plan.environment.remove(key);}
+        plan.environment.insert("NEMO_CPU_BACKEND".into(),if self==Self::Hybrid{"hybrid"}else{"wonder-static"}.into());
+        if self==Self::WonderStatic{
+            let bundle=bundle.ok_or("Select a compiled WonderRecomp bundle for this game")?.canonicalize().map_err(|_|"WonderRecomp bundle missing; choose its compiled shared library")?;
+            if !bundle.is_file(){return Err("WonderRecomp bundle must be a compiled shared library".into());}
+            plan.environment.insert("NEMO_WONDER_BUNDLE".into(),bundle.to_string_lossy().into_owned());
+        }
+        Ok(())
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
 pub struct MouseLookSettings { pub enabled:bool, pub sensitivity:f64, pub invert_y:bool }
@@ -42,7 +57,7 @@ impl Default for Settings {
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
         let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
-        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default()}
+        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default(),controllers:Default::default(),cpu_backends:Default::default(),wonder_bundle:String::new()}
     }
 }
 fn find_source(root:&Path)->Option<PathBuf>{
@@ -164,8 +179,21 @@ pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<
     let cached_matches=fs::read_to_string(cached.join("code.sha256")).is_ok_and(|s|s.trim()==game.code_sha256);
     let runtime=if cached_matches{cached.join("runtime/bin/nemo")}else{PathBuf::from(&settings.runtime)};
     let executable=runtime.canonicalize().map_err(|_|"Select a built Nemo executable in Switch settings or Build Recomp")?;
-    let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into()),("SUYU_RECOMP_STRICT".into(),"0".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
+    let mut plan=CommandPlan{executable:executable.to_string_lossy().into_owned(),arguments:vec!["--launch".into(),checked.content_path],environment:BTreeMap::from([("NEBBY_RUNTIME".into(),"nemo".into())]),unset_environment:vec![],working_directory:storage.to_string_lossy().into_owned()};
+    let backend=settings.cpu_backends.get(&game.title_id).copied().unwrap_or_default();
+    let discovered=Path::new(&settings.source).join("build/wonder-sdk-full-bundle/libnemo_wonder_static.so");
+    let bundle=if settings.wonder_bundle.is_empty(){discovered.as_path()}else{Path::new(&settings.wonder_bundle)};
+    backend.apply(Some(bundle),&mut plan)?;
     settings.mouse_look.apply(&checked.title_id,&mut plan)?;
+    let controller=settings.controllers.get(&checked.title_id).cloned().unwrap_or_default();
+    controller.apply(&mut plan)?;
+    let defaults=nebby_core::controller::Settings::default();
+    if controller.bindings!=defaults.bindings||controller.deadzone!=defaults.deadzone{
+        let probe=Command::new(&plan.executable).arg("--controller-options").output().map_err(|e|format!("Cannot query controller support: {e}"))?;
+        if !probe.status.success()||!String::from_utf8_lossy(&probe.stdout).lines().any(|s|s=="NEBBY_CONTROLLER_OPTIONS=1"){
+            return Err("This Nemo runtime predates controller rebinding. Update/rebuild Nemo or reset controller defaults.".into());
+        }
+    }
     let graphics=settings.graphics.get(&checked.title_id).cloned().unwrap_or_default();
     graphics.apply(&mut plan)?;
     if graphics!=graphics::Settings::default(){
@@ -207,6 +235,30 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn cpu_backends_are_per_title_and_old_settings_default_to_hybrid(){
+        let mut settings:Settings=serde_json::from_str("{}").unwrap();
+        settings.cpu_backends.insert("violet".into(),CpuBackend::WonderStatic);
+        let restored:Settings=serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(restored.cpu_backends["violet"],CpuBackend::WonderStatic);
+        assert_eq!(restored.cpu_backends.get("scarlet").copied().unwrap_or_default(),CpuBackend::Hybrid);
+    }
+    #[test]fn cpu_selection_sets_explicit_backend_and_refuses_missing_static_bundle(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};
+        let hybrid=launch_plan(&game,&settings,&root).unwrap();
+        assert_eq!(hybrid.environment["NEMO_CPU_BACKEND"],"hybrid");
+        assert!(!hybrid.environment.contains_key("NEMO_WONDER_BUNDLE"));
+        assert!(hybrid.unset_environment.contains(&"NEMO_WONDER_BUNDLE".into()));
+        settings.cpu_backends.insert(game.title_id.clone(),CpuBackend::WonderStatic);
+        settings.wonder_bundle=root.join("missing.so").to_string_lossy().into_owned();
+        assert!(launch_plan(&game,&settings,&root).unwrap_err().contains("bundle missing"));
+        // Planning test only: production Nemo validates the DSO ABI and module IDs.
+        settings.wonder_bundle=settings.runtime.clone();
+        let strict=launch_plan(&game,&settings,&root).unwrap();
+        assert_eq!(strict.environment["NEMO_CPU_BACKEND"],"wonder-static");
+        assert_eq!(strict.environment["NEMO_WONDER_BUNDLE"],fs::canonicalize(&settings.runtime).unwrap().to_string_lossy());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn bundled_nemo_source_preferred_and_sibling_supported(){
         let base=std::env::temp_dir().join(format!("nebby-nemo-source-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let root=base.join("Nebby");fs::create_dir_all(&root).unwrap();
@@ -274,6 +326,25 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
         fs::write(root.join("exefs/sdk"),b"NSO0modified").unwrap();assert!(launch_plan(&game,&settings,&root).is_err());fs::remove_dir_all(root).unwrap();
     }
     #[test]fn settings_roundtrip(){let settings=Settings::default();let bytes=serde_json::to_vec(&settings).unwrap();let restored:Settings=serde_json::from_slice(&bytes).unwrap();assert_eq!(settings.extractor,restored.extractor);}
+    #[test]fn controller_profiles_are_isolated_and_old_runtime_rejects_custom_bindings(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};
+        let mut custom=nebby_core::controller::Settings::default();custom.bind("a","south");
+        settings.controllers.insert("other-game".into(),custom.clone());
+        assert!(launch_plan(&game,&settings,&root).unwrap().environment["NEBBY_CONTROLLER_BINDINGS"].contains("a=east"));
+        settings.controllers.insert(game.title_id.clone(),custom);
+        let restored:Settings=serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert!(launch_plan(&game,&restored,&root).unwrap_err().contains("predates controller rebinding"));
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]#[ignore="requires built Nemo in NEBBY_TEST_NEMO"]
+    fn controller_real_runtime_capability(){
+        let root=fixture();let game=inspect_directory(&root).unwrap();
+        let mut settings=Settings{runtime:std::env::var("NEBBY_TEST_NEMO").unwrap(),..Settings::default()};
+        let mut custom=nebby_core::controller::Settings::default();custom.bind("a","south");settings.controllers.insert(game.title_id.clone(),custom);
+        assert!(launch_plan(&game,&settings,&root).unwrap().environment["NEBBY_CONTROLLER_BINDINGS"].contains("a=south"));
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]fn native_mouse_mod_launch_and_persistence(){
         let root=fixture();let game=inspect_directory(&root).unwrap();
         let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};
