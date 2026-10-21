@@ -1,3 +1,11 @@
+2026-10-21 Violet PC: merged the second agent's Nebby controller/backend work
+and Nemo 4c75dd5, preserving local trainer/multiplayer and rendering fixes.
+Rebuilt with ABI6 fastmem bounded AOT + SDK/subsdk0 JIT: saved beach improves
+13.9973 -> 29.99475 FPS median at native1x with audio, clean textures and exit0.
+Installed matching per-title cached runtime; Hybrid remains default. Original
+save untouched. Evidence: data/violet-agent-comparison/20261021-231240/.
+Rust suite and UI build/startup passed. Whole-game steady 30 FPS unclaimed.
+
 # Nebby Trainer — PC first
 
 2026-10-20: User requested a trainer under Nebby Mods: free camera, visual model
