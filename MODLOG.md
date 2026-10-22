@@ -1,3 +1,13 @@
+2026-10-22 Violet4.0.0: separate updated plaintext title/runtime + copied save
+prepared and verified. New ABI6 rtld-only profile, existing JIT for main/SDKs;
+2real beach launches, movement/menu/tutorial/return tested, exits0. Normal
+production field median29.8932FPS, native1x/1280x720 output/audio. Original base
+runtime/configuration/save untouched. Extracted loader now supplies actual NACP
+control metadata; read-only platform-service tracing added. No Switch2selector
+verified; suppliedNSOs and RomFS root match local3.0.1, metadata differs. No
+hardware spoof or graphics unlock. Details, earlier rejected test windows and
+limits in NEMO_STATE.md and Nebby docs/VIOLET_400.md.
+
 2026-10-21 Violet PC: merged the second agent's Nebby controller/backend work
 and Nemo 4c75dd5, preserving local trainer/multiplayer and rendering fixes.
 Rebuilt with ABI6 fastmem bounded AOT + SDK/subsdk0 JIT: saved beach improves

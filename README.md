@@ -164,6 +164,16 @@ Select Pokémon Violet to use Nemo. Violet is the tested title; other imported S
 
 Import an existing extracted title folder containing `exefs/` and `romfs/`, or a base-game NSP, XCI, or NCA. Container extraction uses optional [hactool](https://github.com/SciresM/hactool); install the local tool with `bash scripts/prepare-switch-extractor.sh`, or set its executable path in Switch settings. Supply your own compatible `prod.keys`. Rights-encrypted content also needs your own `title.keys` in hactool's standard `~/.switch/` location. No games or keys are downloaded.
 
+A separately prepared Violet 4.0.0 install can be launched with
+`python3 scripts/run-violet-update.py`. Its local path lives in
+`data/configs/violet-update.json`; the launcher verifies the prepared runtime,
+ExeFS and control metadata and requires a separate copied user directory.
+Use `--check --verify-resources` to also verify the extracted RomFS hashes.
+The normal Nebby base-game launch remains intact. This uses the standard Switch
+profile; native Switch 2 enhancements are not enabled. See
+[the verification notes](docs/VIOLET_400.md).
+
+
 Imports validate NPDM title identity and NSO metadata. Original dumps are left untouched; extracted files go into Nebby's private data directory. Updates/DLC alone and NSZ/XCZ are unsupported. Encrypted retail-container extraction still needs end-to-end testing with compatible user data.
 
 Nemo source is included as the pinned `runtimes/nemo/source` submodule. After pulling, run `git submodule update --init --recursive`; for a fresh clone use `git clone --recurse-submodules`. Nebby detects it automatically. The Linux x86_64 `nemo-recomp` tool is included under `tools/nemo/`.

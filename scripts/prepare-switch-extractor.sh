@@ -15,6 +15,8 @@ curl --fail --location --silent --show-error \
     "https://codeload.github.com/SciresM/hactool/tar.gz/$task_revision" -o "$task_temp/source.tar.gz"
 mkdir "$task_source"
 tar -xzf "$task_temp/source.tar.gz" --strip-components=1 -C "$task_source"
+# Modern BKTR tables may leave aligned trailing padding and end payload before tables.
+patch -s -d "$task_source" -p1 < "$task_root/scripts/hactool-bktr-padding.patch"
 cp "$task_source/config.mk.template" "$task_source/config.mk"
 make -s -C "$task_source" -j2 > "$task_temp/build.log" 2>&1
 cp "$task_source/hactool" "$task_binary/hactool"
