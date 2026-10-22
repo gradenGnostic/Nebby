@@ -393,7 +393,8 @@ impl eframe::App for Nebby {
                 let idle=self.job.is_none()&&self.switch_import.is_none();
                 if ui.add_enabled(idle,egui::Button::new("Import Switch game")).clicked(){self.import_game();}
                 if let Some(game)=self.library.games.get(&self.selected).cloned(){
-                    ui.label(&game.revision);
+                    let prepared=selected.title_id==nebby_desktop::switch::violet::TITLE_ID && self.switch_settings.violet.prepared();
+                    if prepared{ui.label(if self.switch_settings.violet.fps_60{"Violet 4.0.0 · dynamic 60 FPS"}else{"Violet 4.0.0 · standard frame rate"});}else{ui.label(&game.revision);}
                     if ui.add_enabled(idle,egui::Button::new("Play with Nemo")).clicked(){
                         let plan=nebby_desktop::switch::launch_plan(&game,&self.switch_settings,&self.desktop.root);
                         match plan.and_then(|p|self.desktop.launch(&p)){Ok(child)=>{self.job=Some((child,"Nemo".into()));self.status="Nemo running; view runtime log for details.".into();},Err(e)=>self.status=e}
@@ -406,7 +407,32 @@ impl eframe::App for Nebby {
                 }
                 ui.separator();ui.heading("Switch settings");
                 let mut changed=false;
-                ui.add_enabled_ui(idle,|ui|{
+                if selected.title_id==nebby_desktop::switch::violet::TITLE_ID {
+                    egui::CollapsingHeader::new("Violet version & performance").default_open(true).show(ui,|ui|{
+                        ui.add_enabled_ui(idle,|ui|{
+                            let violet=&mut self.switch_settings.violet;
+                            if ui.checkbox(&mut violet.update_400,"Use Pokémon Violet 4.0.0").changed(){
+                                if !violet.update_400{violet.fps_60=false;}changed=true;
+                            }
+                            if ui.checkbox(&mut violet.fps_60,"60 FPS (dynamic game timing)").changed(){
+                                if violet.fps_60{violet.update_400=true;}changed=true;
+                            }
+                            if violet.prepared(){
+                                self.switch_settings.cpu_backends.insert(selected.title_id.clone(),nebby_desktop::switch::CpuBackend::Hybrid);
+                                ui.small("Uses the separate update save. Turn 4.0.0 off to return to the base game.");
+                            }
+                            ui.small("60 FPS is a target; beach testing averages about 55 FPS. GPU freezes can occur.");
+                            let graphics=self.switch_settings.graphics.entry(selected.title_id.clone()).or_default();
+                            let mut enhanced=graphics.render_percent==125;
+                            if ui.checkbox(&mut enhanced,"Enhanced graphics (125% render scale)").changed(){
+                                graphics.render_percent=if enhanced{125}else{100};changed=true;
+                            }
+                            ui.small("Custom supersampling; not the native Switch 2 profile. More options under Graphics & display.");
+                        });
+                    });
+                }
+                let prepared_violet=selected.title_id==nebby_desktop::switch::violet::TITLE_ID && self.switch_settings.violet.prepared();
+                ui.add_enabled_ui(idle&&!prepared_violet,|ui|{
                     let backend=self.switch_settings.cpu_backends.entry(selected.title_id.clone()).or_default();
                     ui.horizontal(|ui|{ui.label("CPU backend");egui::ComboBox::from_id_salt((selected.title_id.clone(),"cpu-backend")).selected_text(backend.label()).show_ui(ui,|ui|{
                         for choice in [nebby_desktop::switch::CpuBackend::Hybrid,nebby_desktop::switch::CpuBackend::WonderStatic]{changed|=ui.selectable_value(backend,choice,choice.label()).changed();}
@@ -429,6 +455,8 @@ impl eframe::App for Nebby {
                 });
                 if selected.title_id=="01008F6008C5E000" {
                     egui::CollapsingHeader::new("Mods").show(ui,|ui|{
+                        if prepared_violet{ui.small("Native mouse look is available in base-game mode.");}
+                        ui.add_enabled_ui(idle&&!prepared_violet,|ui|{
                         let camera=&mut self.switch_settings.mouse_look;
                         changed|=ui.checkbox(&mut camera.enabled,"Native Mouse Look (experimental)").changed();
                         ui.small("F8: capture/toggle mouse · Esc: release. Requires updated Nemo.");
@@ -439,6 +467,7 @@ impl eframe::App for Nebby {
                                 changed|=ui.add(egui::DragValue::new(&mut camera.sensitivity).speed(0.0001).range(0.00001..=0.1)).changed();
                             });
                             changed|=ui.checkbox(&mut camera.invert_y,"Invert Y").changed();
+                        });
                         });
                     });
                 }

@@ -135,3 +135,115 @@ See `production-benchmark.json`, `production-field.png`, and
 The production screenshot still shows a distant cliff with a green texture/LOD
 artifact; rendering is functional, not claimed perfect. The initial bounded-main
 loading variation is recorded rather than claimed conclusively fixed.
+
+## Follow-up audit and resolution experiment — 2026-10-22
+
+Re-read the older NSP directly, decrypting its ExeFS independently of the
+prepared update directory. All four complete NSO SHA-256 values still match
+4.0.0; main is `f05bd7fedaf6f0ba1481005cb48b1e43067966aa12c28e6932eab9e7bc5750a4`.
+Rechecked the old/new RomFS IVFC descriptors and master hash: identical.
+NPDM differences remain exactly within `0x80..0x27f`; everything after `0x280`
+matches. CNMT independently reports patch title/version 786432; NACP says
+4.0.0. The original overlay's six GOOD IVFC levels and a fresh complete
+`--check --verify-resources` pass distinguish unchanged 3.0.1 content from
+accidentally launching the portable base. No new executable branch is implied.
+
+The resolution fields are now identified, rather than guessed:
+
+- Function `main+0xDFA800`, callers `0x13212C8` and `0x2635254`.
+- `0xDFA84C` calls GetPerformanceMode; `0xDFA850` compares with 1;
+  `0xDFA858` indexes the object by four bytes.
+- Runtime pairs at object `+0x430/+0x434` are **1280/1920**, and at
+  `+0x438/+0x43c` are **720/1080**. Native mode/index are already 1/1.
+- Relocations `0x46D8E58`, `0x46D8E60` resolve to
+  `ResolutionWidth2D` / `ResolutionHeight2D`. The function stores both selected
+  integers and writes its display-state dimensions at global `+0x100/+0x104`.
+- The function reads float keys `4AA9BA3DCCEA94EA` and `66E7A756352D0D9F`,
+  clamps their values approximately to 0.01–1, multiplies dimensions, converts
+  to integers, then permits explicit integer overrides. Relocations
+  `0x46DCF98/0x46DCFA0` name the final keys `ResolutionWidth/ResolutionHeight`.
+  Normal final values observed at `0xDFAEEC`: **1920×1080**.
+- Helper `0x206BE94` has a direct caller at `0x103D864`. Its false path changes
+  four floats from 1 to approximately 2/3 at `0x103D948..0x103D96C` before
+  passing the table onward. Its ultimate visual purpose is not established.
+
+Read-only GDB sampling at BufferQueueProducer::QueueBuffer captured eight
+consecutive gameplay buffers with **swap_interval=2**, crop **1920×1080**.
+The composer retains ordinary interval 2 and schedules releases by that number
+of display ticks. Thus an explicit two-refresh presentation limit is present;
+30 FPS alone does not prove CPU/GPU saturation or sufficient headroom for 60.
+Host output remains 1280×720. Neither crop nor config dimensions prove every
+internal shading target or establish that dynamic resolution is disabled.
+The `baseFrameRate`, `dynamicResolution`, and animation/LOD strings remain
+unproven candidates, not working timing or distant-animation controls.
+
+[Switchbrew's compatibility-mode reverse engineering](https://switchbrew.org/wiki/Switch_2:_Compatibility_Mode)
+describes system-loaded nnCompatTrampoline/nnCompatThin/nnCompat modules,
+dynamic symbol overrides, and per-application graphics configuration passed
+through CompatibilityParameter/ProgramArgument. This supplies a concrete
+external mechanism consistent with unchanged game modules. It does **not**
+establish Violet's particular graphics_config, hooks, or parameters. Nemo's
+four-module loading inventory contains none of those compatibility modules.
+No firmware was downloaded, and no generic compatibility-bit or hardware spoof
+was implemented. The title-specific system record/hook remains unknown.
+
+A separate guarded probe checks title ID, the full 32-byte main Build ID, and
+both original instructions before modifying the disposable guest image. Its
+trace mode exactly emulates the displaced instructions. A private experiment
+filled the function's explicit resolution overrides with 2560×1440 before the
+final key writes. That experiment stalled before its first presentation, with
+0 displayed FPS and no QueueBuffer calls; it did not reach the beach.
+A subsequent trace-only control using the same binary reached gameplay.
+This isolates failure to enabling the override in that test, not the probe's
+presence, but does not identify whether allocation, synchronization, or a
+renderer limit caused it. Shutdown blocked in GPU::ShutdownThread, with the GPU
+thread inside libnvidia-glcore; after normal close and SIGTERM failed, debugger
+_exit removed that disposable process. No SIGKILL was used. The failed override
+is not offered by the launcher.
+
+The usable experiment instead reuses Nemo's existing GPU scaling option:
+
+```
+python3 scripts/run-violet-graphics-experiment.py --mode supersample-125
+```
+
+This uses its own pinned runtime, copied user directory and hard-linked read-only
+input tree under `/mnt/samsung/nemo-violet-profile-lab/20261022/`. The original
+update launcher, update runtime, portable base and original saves are retained.
+The new launcher reuses the existing launcher's identity/isolation checks and
+clears inherited experiments. Default `--mode trace` changes no graphics values.
+`supersample-125` sets only `NEMO_RENDER_PERCENT=125` alongside the read-only probe.
+A debugger observation inside actual Image::ScaleUp execution confirmed
+`up_scale=5`, `down_shift=2`, `active=1`, `factor=1.25` in the GPU runtime.
+This is custom host supersampling, **not native Switch 2 activation**.
+
+| Same saved beach, 1280×720 host output, audio on | Median FPS | Samples |
+| --- | ---: | ---: |
+| Initial resolution trace, 1× | 29.9931 | 9 |
+| Trace-only control, final experimental binary, 1× | 29.9948 | 11 |
+| Same binary, 125% GPU scaling | 29.99365 | 14 |
+| Guest 2560×1440 override | No presentation | No gameplay |
+
+Each valid sample window followed a visual field confirmation and excluded
+input, builds and debugger work. Original JSON windows contain monotonic
+boundaries and individual samples. Existing distant terrain/geometry artifacts
+remain; the control also intermittently omitted the court surface, so no claim
+of a rendering-correctness fix or a pixel-perfect visual comparison is made.
+125% scaling reached the save and responded to movement, then exited normally.
+Full 60-FPS game timing, battles, DLC, LOD and distant-animation behavior were
+not validated. No FPS unlock was added.
+
+Evidence: `update-audit.json`, `settings-xrefs.json`, `performance-followup.txt`,
+`queue-field.log`, `scale-probe.log`, `control-benchmark.json`,
+`supersample-benchmark.json`, screenshots and process records in the new lab.
+The first trace log was overwritten by the next control launch; its recorded
+benchmark JSON/screenshots and queue samples survive. Use the final-binary
+control for comparisons. Focused graphics/camera probe executables and the
+seven launcher guards pass; the root CMake test configure lacked Boost, so no
+full CTest suite result is claimed. Runtime production build passed.
+
+Smallest next step toward native enhancements: identify Violet's actual
+ApplicationCompatibilityInfo graphics configuration or title-specific compat
+hook from legitimately available local evidence, then map only its demonstrated
+changes onto the established resolution/presentation consumers. Correct-timing
+60 FPS also needs the simulation timestep consumer, not merely interval 1.

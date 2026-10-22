@@ -5,10 +5,12 @@ use sha2::{Digest,Sha256};
 use std::{collections::BTreeMap,fs::{self,File},io::{Read,Seek,SeekFrom,Write},path::{Path,PathBuf},process::{Command,Stdio}};
 #[path="switch_graphics.rs"]
 pub mod graphics;
+#[path="switch_violet.rs"]
+pub mod violet;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings { pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings>, pub controllers:BTreeMap<String,nebby_core::controller::Settings>, pub cpu_backends:BTreeMap<String,CpuBackend>, pub wonder_bundle:String }
+pub struct Settings { pub violet:violet::Settings, pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings>, pub controllers:BTreeMap<String,nebby_core::controller::Settings>, pub cpu_backends:BTreeMap<String,CpuBackend>, pub wonder_bundle:String }
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub enum CpuBackend { #[default] Hybrid, WonderStatic }
 impl CpuBackend {
@@ -57,7 +59,7 @@ impl Default for Settings {
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
         let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
-        Self{runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default(),controllers:Default::default(),cpu_backends:Default::default(),wonder_bundle:String::new()}
+        Self{violet:Default::default(),runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default(),controllers:Default::default(),cpu_backends:Default::default(),wonder_bundle:String::new()}
     }
 }
 fn find_source(root:&Path)->Option<PathBuf>{
@@ -175,6 +177,7 @@ pub fn ensure_single_instance()->Result<(),String>{
 pub fn launch_plan(game:&ImportedGame,settings:&Settings,storage:&Path)->Result<CommandPlan,String>{
     let checked=inspect_directory(Path::new(&game.content_path))?;
     if checked.title_id!=game.title_id||checked.code_sha256!=game.code_sha256{return Err("Switch content changed; re-import before launch".into());}
+    if checked.title_id==violet::TITLE_ID && settings.violet.prepared(){return violet::launch_plan(settings,storage,&crate::app_root());}
     let cached=storage.join("builds/nemo").join(&game.title_id);
     let cached_matches=fs::read_to_string(cached.join("code.sha256")).is_ok_and(|s|s.trim()==game.code_sha256);
     let runtime=if cached_matches{cached.join("runtime/bin/nemo")}else{PathBuf::from(&settings.runtime)};
