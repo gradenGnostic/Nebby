@@ -63,3 +63,9 @@ platform/android/_deps/
 /workspace/static-recomp-work/native-renderer/as-target/
 /workspace/static-recomp-work/native-renderer/moon-presence-target/
 /workspace/static-recomp-work/nativeization/stage0-baseline/
+
+# Private Pokopia sources, owned content, generated code and local build caches.
+/workspace/pokopia/
+
+# Private Switch 2 static-recomp research workspace (large nested clones).
+/switch2-recomp-research/

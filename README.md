@@ -4,7 +4,7 @@
 
 # Nebby
 
-Nebby is a cross-platform launcher, recompiler, and mod manager for native-recompiled Nintendo 3DS Pokémon games.
+Nebby is a launcher, recompiler, and mod manager for Pokémon games, with Nintendo 3DS backends, Switch support through Nemo, and a Linux x86-64 static recompilation backend for Pokémon Pokopia on Switch 2.
 
 It is designed to make recompiling, configuring, modding, and launching supported games as simple as possible. Nebby uses [3dsrecomp](https://github.com/fearkov/3dsrecomp) for native recompilation and provides a Zakuro-based compatibility backend for experimental titles before native replacements are available. Native Pokémon Moon does not silently fall back to Zakuro.
 
@@ -12,6 +12,8 @@ It is designed to make recompiling, configuring, modding, and launching supporte
 > Nebby is an experimental project and is still under active development. It has only been tested on Linux. I don't use Windows, so Windows support is untested. Android remains in development.
 
 ## Features
+
+- **Pokémon Pokopia:** generate, incrementally compile, and launch the private static recompilation inside Nebby. See [Pokopia setup and commands](docs/POKOPIA.md).
 
 - Recompile supported Nintendo 3DS games with **3dsrecomp**
 - Launch and manage native-recompiled games

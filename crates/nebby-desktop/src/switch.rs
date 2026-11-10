@@ -10,11 +10,11 @@ pub mod violet;
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings { pub violet:violet::Settings, pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings>, pub controllers:BTreeMap<String,nebby_core::controller::Settings>, pub cpu_backends:BTreeMap<String,CpuBackend>, pub wonder_bundle:String }
+pub struct Settings { pub violet:violet::Settings, pub runtime:String, pub source:String, pub extractor:String, pub keys:String, pub mouse_look:MouseLookSettings, pub graphics:BTreeMap<String,graphics::Settings>, pub controllers:BTreeMap<String,nebby_core::controller::Settings>, pub cpu_backends:BTreeMap<String,CpuBackend>, pub wonder_bundle:String, pub pokopia_low_end:bool, pub pokopia_no_shadows:bool }
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub enum CpuBackend { #[default] Hybrid, WonderStatic }
 impl CpuBackend {
-    pub fn label(self)->&'static str {match self{Self::Hybrid=>"Suyu AOT + JIT",Self::WonderStatic=>"WonderRecomp (static, no JIT)"}}
+    pub fn label(self)->&'static str {match self{Self::Hybrid=>"Suyu AOT + JIT",Self::WonderStatic=>"Static native (precompiled, no JIT)"}}
     fn apply(self,bundle:Option<&Path>,plan:&mut CommandPlan)->Result<(),String>{
         for key in ["NEMO_CPU_BACKEND","NEMO_WONDER_BUNDLE"]{plan.unset_environment.push(key.into());plan.environment.remove(key);}
         plan.environment.insert("NEMO_CPU_BACKEND".into(),if self==Self::Hybrid{"hybrid"}else{"wonder-static"}.into());
@@ -59,7 +59,7 @@ impl Default for Settings {
         let runtime=std::env::var("NEBBY_NEMO").ok().or_else(||candidates.iter().find(|p|p.is_file()).map(|p|p.to_string_lossy().into_owned())).unwrap_or_default();
         let source=std::env::var("NEBBY_NEMO_SOURCE").unwrap_or_else(|_|find_source(&root).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default());
         let managed=root.join("tools/hactool/hactool");
-        Self{violet:Default::default(),runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default(),controllers:Default::default(),cpu_backends:Default::default(),wonder_bundle:String::new()}
+        Self{violet:Default::default(),runtime,source,extractor:std::env::var("NEBBY_HACTOOL").unwrap_or_else(|_|if managed.is_file(){managed.to_string_lossy().into_owned()}else{"hactool".into()}),keys:String::new(),mouse_look:MouseLookSettings::default(),graphics:Default::default(),controllers:Default::default(),cpu_backends:Default::default(),wonder_bundle:String::new(),pokopia_low_end:false,pokopia_no_shadows:false}
     }
 }
 fn find_source(root:&Path)->Option<PathBuf>{
@@ -328,7 +328,7 @@ pub fn build(source:&Path,input:&Path,storage:&Path)->Result<(),String>{
         let plan=launch_plan(&game,&settings,&root).unwrap();assert_eq!(plan.arguments,vec!["--launch".to_string(),game.content_path.clone()]);assert!(!plan.environment.contains_key("POKEMOON_RENDERER"));assert_eq!(plan.environment["NEBBY_RUNTIME"],"nemo");
         fs::write(root.join("exefs/sdk"),b"NSO0modified").unwrap();assert!(launch_plan(&game,&settings,&root).is_err());fs::remove_dir_all(root).unwrap();
     }
-    #[test]fn settings_roundtrip(){let settings=Settings::default();let bytes=serde_json::to_vec(&settings).unwrap();let restored:Settings=serde_json::from_slice(&bytes).unwrap();assert_eq!(settings.extractor,restored.extractor);}
+    #[test]fn settings_roundtrip(){let mut settings=Settings::default();settings.pokopia_low_end=true;settings.pokopia_no_shadows=true;let bytes=serde_json::to_vec(&settings).unwrap();let restored:Settings=serde_json::from_slice(&bytes).unwrap();assert_eq!(settings.extractor,restored.extractor);assert!(restored.pokopia_low_end);assert!(restored.pokopia_no_shadows);assert!(!serde_json::from_str::<Settings>("{}").unwrap().pokopia_no_shadows);}
     #[test]fn controller_profiles_are_isolated_and_old_runtime_rejects_custom_bindings(){
         let root=fixture();let game=inspect_directory(&root).unwrap();
         let mut settings=Settings{runtime:std::env::current_exe().unwrap().to_string_lossy().into_owned(),..Settings::default()};

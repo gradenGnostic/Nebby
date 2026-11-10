@@ -8,6 +8,10 @@ fn main() {
 }
 fn run() -> Result<(), String> {
     let desktop = Desktop::new(default_root())?;
+    let args:Vec<String>=std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s|s=="pokopia") {
+        return nebby_desktop::pokopia::run_cli(&args[1..],&desktop.root);
+    }
     let (mut titles, mods) = manifests()?;
     let c = if desktop.root.join("configs/settings.json").exists() {
         desktop.load()?

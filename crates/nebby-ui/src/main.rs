@@ -45,7 +45,13 @@ fn library_card(ui:&mut egui::Ui,title:&nebby_core::library::LibraryTitle,import
     let accent=if !imported{Color32::from_rgb(124,124,141)}else if sun{GOLD}else{Color32::from_rgb(169,181,247)};
     p.circle_filled(badge.center(),10.,accent);
     if !sun{p.circle_filled(badge.center()+egui::vec2(-4.,-3.),8.5,badge_background);}
-    if let Some(art)=art{p.image(art.id(),badge,egui::Rect::from_min_max(egui::pos2(0.,0.),egui::pos2(1.,1.)),Color32::WHITE);}
+    if let Some(art)=art{
+        let image_rect=if title.backend==nebby_core::library::RuntimeBackend::PokopiaStatic {
+            let size=art.size_vec2();
+            egui::Rect::from_center_size(badge.center(),size*(badge.width()/size.x).min(badge.height()/size.y))
+        }else{badge};
+        p.image(art.id(),image_rect,egui::Rect::from_min_max(egui::pos2(0.,0.),egui::pos2(1.,1.)),Color32::WHITE);
+    }
     let left=rect.left()+47.;
     p.text(egui::pos2(left,rect.top()+11.),egui::Align2::LEFT_TOP,&title.name,egui::FontId::proportional(12.),foreground);
     p.circle_filled(egui::pos2(left+3.,rect.top()+37.),2.5,if imported{Color32::from_rgb(124,207,185)}else{Color32::from_rgb(103,102,120)});
@@ -315,6 +321,9 @@ impl eframe::App for Nebby {
                 Ok(Some(s)) => {
                     self.status = if s.success(){format!("{name} finished")}else{format!("{name} failed ({s}) · View log")};
                     self.job = None;
+                    if s.success()&&self.job_title.as_deref()==Some(nebby_desktop::pokopia::TITLE_ID){
+                        match self.desktop.load_library(){Ok(library)=>self.library=library,Err(error)=>self.status=error}
+                    }
                     self.job_title=None;
                     self.build_state_cache=None;
                     self.build_progress=None;
@@ -367,9 +376,9 @@ impl eframe::App for Nebby {
                 ui.add_space(14.);
                 ui.separator();
                 ui.label(RichText::new("LIBRARY").size(11.).color(LILAC));
-                for backend in [nebby_core::library::RuntimeBackend::NativeRecomp,nebby_core::library::RuntimeBackend::Nemo,nebby_core::library::RuntimeBackend::Zakuro]{
+                for backend in [nebby_core::library::RuntimeBackend::NativeRecomp,nebby_core::library::RuntimeBackend::Nemo,nebby_core::library::RuntimeBackend::PokopiaStatic,nebby_core::library::RuntimeBackend::Zakuro]{
                     ui.add_space(12.);
-                    ui.label(RichText::new(match backend{nebby_core::library::RuntimeBackend::NativeRecomp=>"NATIVE · 3DS",nebby_core::library::RuntimeBackend::Nemo=>"SWITCH · NEMO PREVIEW",_=>"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
+                    ui.label(RichText::new(match backend{nebby_core::library::RuntimeBackend::NativeRecomp=>"NATIVE · 3DS",nebby_core::library::RuntimeBackend::Nemo=>"SWITCH · NEMO PREVIEW",nebby_core::library::RuntimeBackend::PokopiaStatic=>"NATIVE · SWITCH 2",_=>"EXPERIMENTAL · ZAKURO ONLY"}).size(11.).color(LILAC));
                     for t in self.library.catalog().into_iter().filter(|t|t.backend==backend){
                         let imported=self.library.games.contains_key(&t.title_id);
                         let key=format!("{}-grids{}",t.title_id,if imported{""}else{"-dim"});
@@ -385,6 +394,58 @@ impl eframe::App for Nebby {
             });
         egui::CentralPanel::default().show(ui, |ui| {
             let selected=self.library.catalog().into_iter().find(|t|t.title_id==self.selected).unwrap();
+            if selected.backend==nebby_core::library::RuntimeBackend::PokopiaStatic {
+                ui.add_space(20.);
+                cosmic_hero(ui,&selected.name,"Native Switch 2",self.artwork.get(&format!("{}-heroes",selected.title_id)));
+                let imported=nebby_desktop::pokopia::imported();
+                let ready=nebby_desktop::pokopia::ready();
+                let idle=self.job.is_none()&&self.switch_import.is_none();
+                ui.label(if ready {"Pokopia 2.0.1a · Ready to play · 60 FPS target"}
+                    else if imported {"Pokopia imported · Build required"}
+                    else {"Import your existing Pokopia recompilation project to begin."});
+                ui.small("Linux x86_64. Pokopia uses its own save profile. Android is not available yet.");
+                let mut low_end = self.switch_settings.pokopia_low_end;
+                if ui.checkbox(&mut low_end, "Low-end Performance Mode")
+                    .on_hover_text("Reduces memory usage and rendering overhead for weaker hardware. Recommended for integrated GPUs, older PCs, and mobile devices.")
+                    .changed()
+                {
+                    self.switch_settings.pokopia_low_end = low_end;
+                    match serde_json::to_vec_pretty(&self.switch_settings)
+                        .map_err(|e| e.to_string())
+                        .and_then(|bytes| std::fs::write(self.desktop.root.join("configs/switch.json"), bytes).map_err(|e| e.to_string()))
+                    { Ok(()) => {}, Err(error) => self.status = error }
+                }
+                ui.small(if low_end {"Low-end profile: earlier cache eviction, +1 mip bias, 1x anisotropy, 125 Hz pad polling, and resolution scaling when the build supports it."}
+                    else {"Desktop profile: normal texture sampling, cache budget, and internal resolution."});
+                if ui.checkbox(&mut self.switch_settings.pokopia_no_shadows, "Disable shadows")
+                    .on_hover_text("Disable dynamic cast shadows for weaker devices. Applies when Pokopia starts.").changed() {
+                    match serde_json::to_vec_pretty(&self.switch_settings).map_err(|e|e.to_string())
+                        .and_then(|bytes|std::fs::write(self.desktop.root.join("configs/switch.json"),bytes).map_err(|e|e.to_string()))
+                    {Ok(())=>{},Err(error)=>self.status=error}
+                }
+                let mut action:Option<(&str,Vec<String>)>=None;
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(idle&&ready,egui::Button::new("Play Pokopia")).clicked(){let mut flags=vec![];if self.switch_settings.pokopia_low_end{flags.push("--low-end".into());}if self.switch_settings.pokopia_no_shadows{flags.push("--no-shadows".into());}action=Some(("launch",flags));}
+                    if ui.add_enabled(idle&&imported,egui::Button::new("Build / Update Recomp")).clicked(){action=Some(("build",vec![]));}
+                    if ui.add_enabled(idle&&imported,egui::Button::new("Regenerate & build")).on_hover_text("Regenerate native game code from your owned dump, then compile changed files. This can take several minutes.").clicked(){action=Some(("build",vec!["--regenerate".into()]));}
+                });
+                if ui.add_enabled(idle&&!imported,egui::Button::new("Import existing Pokopia project…")).clicked(){
+                    if let Some(path)=rfd::FileDialog::new().pick_folder(){action=Some(("prepare",vec!["--from".into(),path.to_string_lossy().into_owned()]));}
+                }
+                if let Some((kind,extra))=action {
+                    let plan=nebby_desktop::pokopia::plan(kind,&self.desktop.root,&extra);
+                    let result=plan.and_then(|p|if kind=="launch"{self.desktop.launch(&p)}else{self.desktop.build(&p)});
+                    match result {
+                        Ok(child)=>{self.job=Some((child,if kind=="launch"{"Pokopia"}else{"Build"}.into()));self.job_title=Some(nebby_desktop::pokopia::TITLE_ID.into());self.status=if kind=="launch"{"Starting Pokopia…"}else{"Building Pokopia · View log for progress"}.into();},
+                        Err(error)=>self.status=error,
+                    }
+                }
+                ui.separator();
+                if ui.add_enabled(imported,egui::Button::new("Open Pokopia saves")).clicked(){
+                    if let Err(error)=self.desktop.open_folder(&nebby_desktop::pokopia::project_root().join("profiles/default")){self.status=error;}
+                }
+                return;
+            }
             if selected.backend==nebby_core::library::RuntimeBackend::Nemo{
                 egui::ScrollArea::vertical().id_salt("switch-content").show(ui,|ui|{
                 let cpu=self.switch_settings.cpu_backends.get(&selected.title_id).copied().unwrap_or_default();
@@ -394,14 +455,18 @@ impl eframe::App for Nebby {
                 if ui.add_enabled(idle,egui::Button::new("Import Switch game")).clicked(){self.import_game();}
                 if let Some(game)=self.library.games.get(&self.selected).cloned(){
                     let prepared=selected.title_id==nebby_desktop::switch::violet::TITLE_ID && self.switch_settings.violet.prepared();
-                    if prepared{ui.label(if self.switch_settings.violet.fps_60{"Violet 4.0.0 · dynamic 60 FPS"}else{"Violet 4.0.0 · standard frame rate"});}else{ui.label(&game.revision);}
+                    if prepared{ui.label(if cpu==nebby_desktop::switch::CpuBackend::WonderStatic{"Violet 4.0.0 · precompiled static CPU"}else if self.switch_settings.violet.fps_60{"Violet 4.0.0 · dynamic 60 FPS"}else{"Violet 4.0.0 · standard frame rate"});}else{ui.label(&game.revision);}
                     if ui.add_enabled(idle,egui::Button::new("Play with Nemo")).clicked(){
                         let plan=nebby_desktop::switch::launch_plan(&game,&self.switch_settings,&self.desktop.root);
                         match plan.and_then(|p|self.desktop.launch(&p)){Ok(child)=>{self.job=Some((child,"Nemo".into()));self.status="Nemo running; view runtime log for details.".into();},Err(e)=>self.status=e}
                     }
                     if ui.add_enabled(idle&&!self.switch_settings.source.is_empty(),egui::Button::new("Build / Update Switch Recomp")).clicked(){
-                        let plan=CommandPlan{executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),arguments:vec!["--nemo-build-worker".into(),self.switch_settings.source.clone(),game.content_path.clone(),self.desktop.root.to_string_lossy().into_owned()],environment:Default::default(),unset_environment:vec![],working_directory:self.desktop.root.to_string_lossy().into_owned()};
-                        match self.desktop.build(&plan){Ok(child)=>self.job=Some((child,"Nemo build".into())),Err(e)=>self.status=e}
+                        let plan=if cpu==nebby_desktop::switch::CpuBackend::WonderStatic {
+                            if selected.title_id==nebby_desktop::switch::violet::TITLE_ID && self.switch_settings.violet.prepared() {
+                                nebby_desktop::switch::violet::static_build_plan(&self.switch_settings,&self.desktop.root)
+                            }else{Err("Use the offline static-title builder for this game version; hybrid compilation was not selected".into())}
+                        }else{Ok(CommandPlan{executable:std::env::current_exe().unwrap().to_string_lossy().into_owned(),arguments:vec!["--nemo-build-worker".into(),self.switch_settings.source.clone(),game.content_path.clone(),self.desktop.root.to_string_lossy().into_owned()],environment:Default::default(),unset_environment:vec![],working_directory:self.desktop.root.to_string_lossy().into_owned()})};
+                        match plan.and_then(|p|self.desktop.build(&p)){Ok(child)=>self.job=Some((child,"Nemo build".into())),Err(e)=>self.status=e}
                     }
                     if ui.button("Extracted files").clicked(){self.folder(game.content_path.into());}
                 }
@@ -414,14 +479,13 @@ impl eframe::App for Nebby {
                             if ui.checkbox(&mut violet.update_400,"Use Pokémon Violet 4.0.0").changed(){
                                 if !violet.update_400{violet.fps_60=false;}changed=true;
                             }
-                            if ui.checkbox(&mut violet.fps_60,"60 FPS (dynamic game timing)").changed(){
+                            if ui.add_enabled(cpu==nebby_desktop::switch::CpuBackend::Hybrid,egui::Checkbox::new(&mut violet.fps_60,"60 FPS (dynamic game timing)")).changed(){
                                 if violet.fps_60{violet.update_400=true;}changed=true;
                             }
                             if violet.prepared(){
-                                self.switch_settings.cpu_backends.insert(selected.title_id.clone(),nebby_desktop::switch::CpuBackend::Hybrid);
                                 ui.small("Uses the separate update save. Turn 4.0.0 off to return to the base game.");
                             }
-                            ui.small("60 FPS is a target; beach testing averages about 55 FPS. GPU freezes can occur.");
+                            ui.small(if cpu==nebby_desktop::switch::CpuBackend::WonderStatic{"The 60 FPS patch needs its own precompiled build."}else{"60 FPS is a target; beach testing averages about 55 FPS. GPU freezes can occur."});
                             let graphics=self.switch_settings.graphics.entry(selected.title_id.clone()).or_default();
                             let mut enhanced=graphics.render_percent==125;
                             if ui.checkbox(&mut enhanced,"Enhanced graphics (125% render scale)").changed(){
@@ -431,11 +495,11 @@ impl eframe::App for Nebby {
                         });
                     });
                 }
-                let prepared_violet=selected.title_id==nebby_desktop::switch::violet::TITLE_ID && self.switch_settings.violet.prepared();
-                ui.add_enabled_ui(idle&&!prepared_violet,|ui|{
+                let mut selected_static=false;
+                ui.add_enabled_ui(idle,|ui|{
                     let backend=self.switch_settings.cpu_backends.entry(selected.title_id.clone()).or_default();
                     ui.horizontal(|ui|{ui.label("CPU backend");egui::ComboBox::from_id_salt((selected.title_id.clone(),"cpu-backend")).selected_text(backend.label()).show_ui(ui,|ui|{
-                        for choice in [nebby_desktop::switch::CpuBackend::Hybrid,nebby_desktop::switch::CpuBackend::WonderStatic]{changed|=ui.selectable_value(backend,choice,choice.label()).changed();}
+                        for choice in [nebby_desktop::switch::CpuBackend::Hybrid,nebby_desktop::switch::CpuBackend::WonderStatic]{if ui.selectable_value(backend,choice,choice.label()).changed(){changed=true;selected_static=choice==nebby_desktop::switch::CpuBackend::WonderStatic;}}
                     });});
                     if *backend==nebby_desktop::switch::CpuBackend::WonderStatic{
                         ui.small("Strict static execution; no JIT fallback. Requires a matching compiled game bundle.");
@@ -444,6 +508,7 @@ impl eframe::App for Nebby {
                         if ui.button("Choose WonderRecomp bundle…").clicked(){if let Some(path)=rfd::FileDialog::new().pick_file(){self.switch_settings.wonder_bundle=path.to_string_lossy().into_owned();changed=true;}}
                     }
                 });
+                if selected_static && selected.title_id==nebby_desktop::switch::violet::TITLE_ID {self.switch_settings.violet.fps_60=false;}
                 ui.collapsing("Controller & button prompts",|ui|{
                     let settings=self.switch_settings.controllers.entry(selected.title_id.clone()).or_default();
                     let mut keys=default_keybinds();keys.extend(std::collections::BTreeMap::from([("x".into(),"C".into()),("y".into(),"V".into()),("zl".into(),"1".into()),("zr".into(),"3".into())]));
@@ -455,8 +520,7 @@ impl eframe::App for Nebby {
                 });
                 if selected.title_id=="01008F6008C5E000" {
                     egui::CollapsingHeader::new("Mods").show(ui,|ui|{
-                        if prepared_violet{ui.small("Native mouse look is available in base-game mode.");}
-                        ui.add_enabled_ui(idle&&!prepared_violet,|ui|{
+                        ui.add_enabled_ui(idle,|ui|{
                         let camera=&mut self.switch_settings.mouse_look;
                         changed|=ui.checkbox(&mut camera.enabled,"Native Mouse Look (experimental)").changed();
                         ui.small("F8: capture/toggle mouse · Esc: release. Requires updated Nemo.");

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -21,6 +22,9 @@ BUILD_ID = '709BFD66115298640155FCC4979DBA151C7CC79A'.ljust(64, '0')
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('dynamic', 'off'), default='dynamic')
+    parser.add_argument('--mouse-look', action='store_true')
+    parser.add_argument('--mouse-sensitivity', type=float, default=0.0025)
+    parser.add_argument('--mouse-invert-y', action='store_true')
     parser.add_argument('--update-root', type=Path)
     parser.add_argument('--graphics-option', nargs=2, action='append', default=[], metavar=('KEY', 'VALUE'))
     parser.add_argument('--archive', type=Path, default=Path('/home/granddijay/Downloads/pokemon_violet_01008f6008c5e000_mods_.zip'))
@@ -30,6 +34,8 @@ def main():
     args = parser.parse_args()
     if args.seconds is not None and not 1 <= args.seconds <= 3600:
         parser.error('--seconds must be between 1 and 3600')
+    if not math.isfinite(args.mouse_sensitivity) or args.mouse_sensitivity <= 0:
+        parser.error('--mouse-sensitivity must be positive and finite')
     workspace = Path(__file__).resolve().parent.parent
     original = (args.update_root or Path(json.loads((workspace / 'data/configs/violet-update.json').read_text())['root'])).resolve(strict=True)
     if any(key not in GRAPHICS_KEYS for key, value in args.graphics_option):
@@ -84,6 +90,11 @@ def main():
         return
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NEMO_', 'SUYU_RECOMP_'))}
     env.update(dict(args.graphics_option))
+    if args.mouse_look:
+        env.update(NEMO_VIOLET_CAMERA_PROBE='1', NEMO_VIOLET_CAMERA_PROBE_SET='native-mouse',
+                   NEMO_MOUSE_RADIANS_PER_COUNT=str(args.mouse_sensitivity),
+                   NEMO_MOUSE_INVERT_Y='1' if args.mouse_invert_y else '0',
+                   NEMO_VIOLET_MOUSE_REASON3_TEST='0')
     env.update(NEMO_CPU_BACKEND='hybrid', SUYU_RECOMP_STRICT='0', NEMO_ALLOW_DEBUG_ATTACH='1')
     runtime = root / 'runtime/nemo'
     command = [str(runtime), '--launch', str(root / 'updated')]

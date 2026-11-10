@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuntimeBackend { NativeRecomp, Zakuro, Nemo }
+pub enum RuntimeBackend { NativeRecomp, Zakuro, Nemo, PokopiaStatic }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LibraryTitle {
@@ -66,6 +66,7 @@ pub fn catalog() -> Vec<LibraryTitle> {
         ("000400000011C400", "Pokémon Omega Ruby", RuntimeBackend::Zakuro),
         ("000400000011C500", "Pokémon Alpha Sapphire", RuntimeBackend::NativeRecomp),
         ("01008F6008C5E000", "Pokémon Violet", RuntimeBackend::Nemo),
+        ("0400A3A01EE4C000", "Pokémon Pokopia", RuntimeBackend::PokopiaStatic),
     ].into_iter().map(|(id,name,backend)|LibraryTitle {
         title_id:id.into(), name:name.into(), backend,
         compatible_region:(backend==RuntimeBackend::NativeRecomp).then(||"EUR".into()),
@@ -91,7 +92,7 @@ mod tests {
     use super::*;
     #[test] fn moon_and_alpha_are_native() {
         let titles=catalog();
-        assert_eq!(titles.len(),9);
+        assert_eq!(titles.len(),10);
         assert_eq!(titles.iter().filter(|t|t.backend==RuntimeBackend::NativeRecomp).count(),2);
         assert_eq!(titles[0].name,"Pokémon Moon");
     }

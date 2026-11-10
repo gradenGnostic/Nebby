@@ -1,5 +1,14 @@
 # Third-party licenses and release scope
 
+The optional Pokopia backend imports a private static-recompilation source snapshot
+and tested local runtime modifications into ignored `workspace/pokopia/source`.
+Its original `LICENSE` (GPL) and `LICENSE-MIT`, source-file notices and dependency
+notices remain there; Nebby's MIT license does not relicense this separate runtime.
+Pinned Opus 1.3.1 retains its upstream notices in `workspace/pokopia/deps/opus-1.3.1`.
+Neither that private snapshot nor retail-derived generated code/assets are included
+in this integration's tracked files. Any later runtime distribution requires its
+own corresponding-source and dependency-license review.
+
 The launcher also embeds egui's default fonts via `epaint_default_fonts` 0.36.2.
 These are not covered solely by the Rust crate's MIT/Apache declarations:
 the package collector preserves the upstream `fonts/OFL.txt`, `fonts/UFL.txt`,
@@ -62,3 +71,19 @@ notices and licenses when redistributing the tool. The preparation script keeps
 the complete source under `tools/external/hactool` and copies hactool's license
 beside the local executable. Neither that tool nor user's keys/game data are
 tracked by this repository.
+
+Android Pokopia compatibility code adapts the classic render-pass implementation
+from [LASRecompAndroid](https://github.com/mamcjr/LASRecompAndroid), pinned to
+`95dcc2ab07315f023df9cbc204d483cf2765c364`. Its MIT notice is retained in
+`platform/android/pokopia/third_party/LAS-RENDER-LICENSE.txt` and in the adapted
+source. The BC texture fallback uses Sergii “iOrange” Kudlai's bcdec v0.985,
+including the donor's signed-endpoint ARM correction. Its complete dual-license
+text and notices remain verbatim in `platform/android/pokopia/third_party/bcdec.h`.
+
+Pokopia 2.0.1 resolution-site analysis and viewport/terrain adjustments are
+adapted from [drakolordx7/pokopia-recomp](https://github.com/drakolordx7/pokopia-recomp),
+`runtime/games/pkp/pkp_play.cpp` and placed-object LOD, projection and placement-cell distance-site analysis in
+`runtime/games/pkp/pkp_quality.cpp`, GPL-3.0-or-later. Android adaptations are in
+`platform/android/pokopia/android_resolution.c` and `resolution_overlay.py`.
+The overlay checks the owned NSO build ID and leaves original generated files
+untouched. These runtime additions are not relicensed by the launcher's MIT license.

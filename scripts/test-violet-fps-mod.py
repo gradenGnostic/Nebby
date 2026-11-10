@@ -108,6 +108,11 @@ class FpsModTests(unittest.TestCase):
         self.assertIn('Unsupported Violet graphics option',
                       self.run_mod('--graphics-option', 'NEMO_VIOLET_CAMERA_PROBE', '1').stderr)
 
+    def test_explicit_mouse_options_and_invalid_sensitivity(self):
+        self.assertEqual(self.run_mod('--mouse-look', '--mouse-sensitivity', '0.004', '--mouse-invert-y').returncode, 0)
+        self.assertNotEqual(self.run_mod('--mouse-look', '--mouse-sensitivity', 'nan').returncode, 0)
+        self.assertNotEqual(self.run_mod('--mouse-sensitivity', '-1').returncode, 0)
+
     def test_refuses_escaping_mod_path(self):
         self.assertEqual(self.run_mod('--mode', 'off').returncode, 0)
         outside = self.workspace / 'external-load'; outside.mkdir()

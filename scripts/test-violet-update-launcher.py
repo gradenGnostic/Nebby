@@ -3,6 +3,8 @@
 import hashlib
 import json
 from pathlib import Path
+import platform
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,10 +34,56 @@ class UpdateLauncherTests(unittest.TestCase):
             }, 'resource_files': {},
         }
 
-    def check(self):
+    def check(self, *extra):
         (self.root / 'launch-manifest.json').write_text(json.dumps(self.manifest))
         return subprocess.run([sys.executable, str(LAUNCHER), '--root', str(self.root),
-                               '--check'], capture_output=True, text=True)
+                               '--check', *extra], capture_output=True, text=True)
+
+    def static_manifest(self):
+        data = b'NSO0' + bytes(60) + bytes([7]) * 32
+        (self.root / 'updated/exefs/main').write_bytes(data)
+        self.manifest['code_files']['exefs/main'] = hashlib.sha256(data).hexdigest()
+        library = self.root / 'native.so'
+        header = bytearray(64)
+        header[:6] = b'\x7fELF\x02\x01'
+        struct.pack_into('<H', header, 18, 183 if platform.machine().lower() in ('aarch64', 'arm64') else 62)
+        library.write_bytes(header)
+        path = self.root / 'static-title.json'
+        path.write_text(json.dumps({
+            'format': 1, 'backend': 'wonder-static', 'library': str(library),
+            'library_sha256': hashlib.sha256(library.read_bytes()).hexdigest(),
+            'modules': {'main': {'build_id': data[64:96].hex(),
+                                 'sha256': hashlib.sha256(data).hexdigest()}},
+        }))
+        return path
+
+    def test_precompiled_static_profile(self):
+        result = self.check('--static-manifest', str(self.static_manifest()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('JIT disabled', result.stdout)
+
+    def test_old_bundle_rejects_larger_slice(self):
+        result=self.check('--static-manifest',str(self.static_manifest()),'--static-slice-blocks','128')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('does not support',result.stderr)
+
+    def test_declared_larger_slice(self):
+        path=self.static_manifest();data=json.loads(path.read_text())
+        data['optimization']={'max_slice_blocks':128};path.write_text(json.dumps(data))
+        result=self.check('--static-manifest',str(path),'--static-slice-blocks','128')
+        self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_hybrid_rejects_static_slice(self):
+        result=self.check('--static-slice-blocks','128')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('requires a precompiled static manifest',result.stderr)
+
+    def test_static_refuses_runtime_mods(self):
+        manifest = self.static_manifest()
+        (self.root / 'runtime/user/load/01008F6008C5E000/FPS-patch').mkdir(parents=True)
+        result = self.check('--static-manifest', str(manifest))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('runtime mods', result.stderr)
 
     def test_valid_prepared_inputs(self):
         self.assertEqual(self.check().returncode, 0)

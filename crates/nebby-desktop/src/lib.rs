@@ -2,6 +2,7 @@ use nebby_core::*;
 pub mod import;
 pub mod recomp;
 pub mod switch;
+pub mod pokopia;
 fn discover_app_root(executable:Option<&Path>,cwd:Option<&Path>)->Option<PathBuf>{
     if let Some(parent)=executable.and_then(Path::parent){
         for root in parent.ancestors(){
@@ -237,7 +238,7 @@ impl Desktop {
                     }
                 }
             }
-        } else if p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo") {
+        } else if p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo" || v=="pokopia_static") {
             // Nemo (Switch) runs as a desktop binary built against the system
             // C++ runtime. Nebby's bundled lib/ ships an older libstdc++
             // (GLIBCXX_3.4.35 missing), so prepending it aborts at startup.
