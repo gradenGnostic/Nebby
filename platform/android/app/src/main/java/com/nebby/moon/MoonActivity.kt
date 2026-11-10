@@ -45,13 +45,27 @@ class MoonActivity : Activity() {
     private fun LinearLayout.addSpaced(view: View, height: Int=ViewGroup.LayoutParams.WRAP_CONTENT) {
         addView(view,LinearLayout.LayoutParams(-1,if(height<0)height else dp(height)).apply { bottomMargin=dp(12) })
     }
-    override fun onCreate(state: Bundle?) { super.onCreate(state); selected=state?.getString("selected") ?: "moon"; render() }
+    override fun onCreate(state: Bundle?) { super.onCreate(state); selected=state?.getString("selected") ?: intent.getStringExtra("selected") ?: "moon"; render() }
     override fun onSaveInstanceState(state: Bundle) { state.putString("selected",selected); super.onSaveInstanceState(state) }
     override fun onConfigurationChanged(config: Configuration) { super.onConfigurationChanged(config); render() }
     override fun onResume() { super.onResume(); render() }
 
     private fun moonAvailable() = android.os.Build.VERSION.SDK_INT >= 29 &&
         File(applicationInfo.nativeLibraryDir,"libmoon_android.so").isFile
+
+    private fun pokopiaReady() = File(applicationInfo.nativeLibraryDir,"libpokopia.so").isFile &&
+        File(filesDir,"pokopia/exefs/main").isFile && File(filesDir,"pokopia/romfs/romfs.bin").isFile
+
+    private fun pokopiaLowEnd() = File(filesDir,"pokopia/runtime/low-graphics").let {
+        if(it.exists()) it.readText().trim()!="0" else true
+    }
+    private fun setPokopiaLowEnd(enabled: Boolean) {
+        val runtime=File(filesDir,"pokopia/runtime").apply { mkdirs() }
+        // The runtime defaults to low-end when neither file exists, so write
+        // both explicitly: the switch is the user's persisted choice.
+        File(runtime,"low-graphics").writeText(if(enabled)"1" else "0")
+        File(runtime,"render-scale").writeText(if(enabled)"0.25" else "0.5")
+    }
 
     private fun violetReady() = File(applicationInfo.nativeLibraryDir,"libnemo.so").isFile &&
         File(filesDir,"nemo/game/exefs/main").isFile && File(filesDir,"nemo/game/romfs").isDirectory
@@ -66,10 +80,15 @@ class MoonActivity : Activity() {
         sidebar.addSpaced(brand)
         if(wide) sidebar.addSpaced(text("LIBRARY",11f,lilac,true))
         val games=LinearLayout(this).apply { orientation=if(wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
-        for((id,name,sub) in listOf(Triple("moon","Pokémon Moon",if(!moonAvailable())"Runtime unavailable" else if(imported())"Imported · Native" else "Import game"), Triple("alpha","Alpha Sapphire","Coming to Android"), Triple("violet","Pokémon Violet",if(violetReady())"Imported · Nemo" else "Android preview"))) {
+        for((id,name,sub) in listOf(Triple("moon","Pokémon Moon",if(!moonAvailable())"Runtime unavailable" else if(imported())"Imported · Native" else "Import game"), Triple("alpha","Alpha Sapphire","Coming to Android"), Triple("pokopia","Pokémon Pokopia",if(pokopiaReady())"Imported · Native ARM64" else "Android port in progress"), Triple("violet","Pokémon Violet",if(violetReady())"Imported · Nemo" else "Android preview"))) {
             val item=column().apply {
                 setPadding(dp(12),dp(12),dp(8),dp(12))
                 background=shape(if(selected==id) Color.rgb(48,39,73) else Color.rgb(29,27,44),12,if(selected==id) lilac else Color.TRANSPARENT)
+                if(id=="pokopia") addView(ImageView(this@MoonActivity).apply {
+                    setImageResource(R.drawable.pokopia_cover)
+                    contentDescription="Pokémon Pokopia icon"
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                },LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(6) })
                 addView(text(name,if(wide)14f else 12f,if(id=="moon")Color.WHITE else muted,true))
                 addView(text(sub,10f,if(id=="moon"&&imported())Color.rgb(124,207,185) else muted))
                 setOnClickListener { selected=id;render() }
@@ -91,6 +110,51 @@ class MoonActivity : Activity() {
         heading.addView(text("Your library",20f,Color.WHITE,true),LinearLayout.LayoutParams(0,-2,1f))
         heading.addView(button("Settings") { showSettings() })
         content.addSpaced(heading)
+        if(selected=="pokopia") {
+            content.addSpaced(ImageView(this).apply {
+                setImageResource(R.drawable.pokopia_hero)
+                contentDescription="Pokémon Pokopia banner"
+                scaleType=ImageView.ScaleType.FIT_CENTER
+                background=shape(panel,12)
+            },180)
+            content.addSpaced(text("Pokémon Pokopia",28f,lilac,true))
+            content.addSpaced(text("Native Switch 2 · Android development",18f,Color.WHITE,true))
+            content.addSpaced(text(if(pokopiaReady()) "Private game data imported. Native ARM64 runtime ready for boot testing." else "Requires your owned Pokopia data and the ARM64 library.",14f,muted))
+            content.addSpaced(button("▶  Play Pokopia",true) {
+                startActivity(Intent().setClassName(this,"com.nebby.moon.PokopiaGameActivity"))
+            }.apply { isEnabled=pokopiaReady();alpha=if(isEnabled)1f else .4f })
+            val lowEnd=pokopiaLowEnd()
+            val lowRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            lowRow.addView(text("Low-end performance mode",15f,Color.WHITE,true),LinearLayout.LayoutParams(0,-2,1f))
+            lowRow.addView(Switch(this).apply {
+                isChecked=lowEnd
+                setOnCheckedChangeListener { _, checked ->
+                    setPokopiaLowEnd(checked)
+                    message=if(checked) "Low-end mode saved · restart Pokopia to apply" else "Balanced mode saved · restart Pokopia to apply"
+                    render()
+                }
+            })
+            content.addSpaced(lowRow)
+            val shadowFile=File(filesDir,"pokopia/runtime/no-shadows")
+            val shadowRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            shadowRow.addView(text("Disable shadows",15f,Color.WHITE,true),LinearLayout.LayoutParams(0,-2,1f))
+            shadowRow.addView(Switch(this).apply {
+                isChecked=shadowFile.exists() && shadowFile.readText().trim()=="1"
+                setOnCheckedChangeListener { _, checked ->
+                    shadowFile.parentFile?.mkdirs();shadowFile.writeText(if(checked)"1" else "0")
+                    message="Shadow setting saved · restart Pokopia to apply"
+                }
+            })
+            content.addSpaced(shadowRow)
+
+            val scale=File(filesDir,"pokopia/runtime/render-scale").let {
+                if(it.exists()) it.readText().trim() else if(lowEnd) "0.25" else "0.5"
+            }
+            content.addSpaced(text(if(lowEnd) "$scale× internal resolution, earlier texture eviction, lower model detail." else "$scale× internal resolution, original texture and model detail.",12f,muted))
+            content.addSpaced(button("Touch controls") { showControls() })
+            content.addSpaced(text("Pokopia uses its own save profile. Stock Vulkan driver; gameplay is under development.",12f,muted))
+            setContentView(root); return
+        }
         if(selected=="violet") {
             content.addSpaced(text("Pokémon Violet",28f,lilac,true))
             content.addSpaced(text("Nemo · Android preview",18f,Color.WHITE,true))

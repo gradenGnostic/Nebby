@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+#version 450
+// NVN colour comparison reads the first component; Vulkan comparison sampling
+// needs depth storage. Preserve actual GPU texels, including render/clear writes.
+layout(local_size_x=8,local_size_y=8,local_size_z=1) in;
+layout(set=0,binding=0) uniform sampler2DArray source_image;
+layout(std430,set=0,binding=1) writeonly buffer Output {float depth[];} output_depth;
+layout(push_constant) uniform Dimensions {uvec4 size;} dims;
+void main(){
+    uvec3 at=gl_GlobalInvocationID;
+    if(any(greaterThanEqual(at,dims.size.xyz)))return;
+    uint index=(at.z*dims.size.y+at.y)*dims.size.x+at.x;
+    output_depth.depth[index]=texelFetch(source_image,ivec3(at),0).r;
+}

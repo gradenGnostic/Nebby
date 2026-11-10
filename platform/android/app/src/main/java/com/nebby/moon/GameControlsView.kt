@@ -45,6 +45,7 @@ object ControlSettings {
 
 /** A pointer owns its control until release; two thumbs can move and press independently. */
 interface ControlBackend {
+    val continuousRedraw:Boolean get() = true
     val switchLayout:Boolean get() = false
     fun rightStick(x:Float,y:Float) {}
     fun pushInput(buttons:Int,x:Float,y:Float)
@@ -230,7 +231,7 @@ class GameControlsView(context:Context,private val backend:ControlBackend=MoonCo
         }
         // Keep translucent controls composited over SurfaceView letterboxing
         // as well as over the rendered scene on Android's Vulkan path.
-        postInvalidateOnAnimation()
+        if(backend.continuousRedraw) postInvalidateOnAnimation()
     }
     private data class Quad(val symbol:String,val dx:Float,val dy:Float,val bit:Int)
 }

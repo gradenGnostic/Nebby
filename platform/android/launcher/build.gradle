@@ -32,7 +32,7 @@ kotlin {
     sourceSets {
         main {
             kotlin.srcDirs = ["../app/src/main/java"]
-            kotlin.exclude("**/MoonGameActivity.kt", "**/VioletGameActivity.kt")
+            kotlin.exclude("**/MoonGameActivity.kt", "**/VioletGameActivity.kt", "**/PokopiaGameActivity.kt")
         }
     }
 }
