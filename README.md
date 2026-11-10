@@ -13,7 +13,7 @@ It is designed to make recompiling, configuring, modding, and launching supporte
 
 ## Features
 
-- **Pokémon Pokopia:** generate, incrementally compile, and launch the private static recompilation inside Nebby. See [Pokopia setup and commands](docs/POKOPIA.md).
+- **Pokémon Pokopia:** generate, incrementally compile, and launch the private static recompilation inside Nebby. The patched source is vendored at `vendor/pokopia-static-recomp`; game data and generated builds stay private. See [Pokopia setup and commands](docs/POKOPIA.md).
 
 - Recompile supported Nintendo 3DS games with **3dsrecomp**
 - Launch and manage native-recompiled games

@@ -9,6 +9,12 @@ Neither that private snapshot nor retail-derived generated code/assets are inclu
 in this integration's tracked files. Any later runtime distribution requires its
 own corresponding-source and dependency-license review.
 
+The Pokopia-patched DKB/TotK Recomp **source** is vendored at
+`vendor/pokopia-static-recomp` for reproducibility. It is GPL-3.0-or-later with
+MIT-licensed portions; its `LICENSE`, `LICENSE-MIT`, `THIRD_PARTY_NOTICES.md` and
+source notices are retained verbatim. The vendored tree contains no game data,
+generated C, build outputs, toolchain binaries or keys.
+
 The launcher also embeds egui's default fonts via `epaint_default_fonts` 0.36.2.
 These are not covered solely by the Rust crate's MIT/Apache declarations:
 the package collector preserves the upstream `fonts/OFL.txt`, `fonts/UFL.txt`,

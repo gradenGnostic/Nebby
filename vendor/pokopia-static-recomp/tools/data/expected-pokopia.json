@@ -1,0 +1,14 @@
+{
+  "_comment": "Pokopia 2.0.1a (title 0400A3A01EE4C000, update 655360) ExeFS hashes, from the user's own dump. Hashes only.",
+  "title_id": "0400A3A01EE4C000",
+  "version": 655360,
+  "display_version": "2.0.1a",
+  "exefs_sha256": {
+    ".listing": "c208e6e0579ebe08aebbb36b2866688d18c2fe0704d18d7be516721339667c44",
+    "main": "8a8ce87b4edfce88c6260da5dd80d6cafc03a761eebc842d7a3476e353a8336f",
+    "main.npdm": "de024cc0dcdf3480b1fca447344fce0a35f49aaffe842c25e5fb4c6d359d42b4",
+    "rtld": "166d3b75ec5559cd241cbacf03dbf16c267a2cbfc95c33c41ba02d3a03c5616f",
+    "sdk": "7c12078e9f853f5d77f395155f7308f264fa6e93fadaeba8dca525f4483c09b2",
+    "subsdk0": "2e91ffc8b6f036ffd34fdb3c3dc280dec80956308e34ea866167650842c9f3be"
+  }
+}
