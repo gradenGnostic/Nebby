@@ -4,6 +4,23 @@ Purpose: record every uncommitted change present in this checkout and give a
 pre-merge verdict before anything is pushed to Gitea. Nothing was committed,
 pushed, reset, or cleaned while producing this review.
 
+## Commit record (added after the review)
+
+The review below was written against the uncommitted tree. It was then committed
+locally in four steps; nothing was pushed or merged.
+
+| Commit | Contents |
+| --- | --- |
+| `d4ab45d` | Parent: Pokopia static backend, Violet static launcher, tests, docs, artwork, `.gitignore` for research |
+| `af3101a` | Parent: Pokopia Android ARM64 port and `PokopiaGameActivity` |
+| `845c6cd` | Parent: Nemo submodule pointer |
+| `4fb537f` | Nemo: offline static Violet builder, 128-block slices, checked-memory/SIMD fixes, 4.0.0 camera profile |
+
+`switch2-recomp-research/` is now ignored via `/switch2-recomp-research/`.
+Push order matters: push Nemo commit `4fb537f` first, then the parent commits,
+or the parent submodule pointer will reference a commit the Gitea Nemo remote
+does not have.
+
 ## Verdict in one paragraph
 
 The Codex work is real and in several places validated, but **a merge of
