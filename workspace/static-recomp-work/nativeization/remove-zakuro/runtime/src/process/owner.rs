@@ -73,6 +73,7 @@ impl NativeProcess {
     /// Returned placements update the caller's linked AOT module table.
     pub fn send_sync_request(&mut self)->Result<Vec<super::loader::ModulePlacement>,String>{
         use crate::{ipc::message::{CommandBuffer,Header},services::{service_kind,ServiceKind}};
+        log::debug!("NATIVE_IPC_SYNC_ENTER handle={:08x} pc={:08x} lr={:08x}", self.cpu.regs[0], self.cpu.regs[15], self.cpu.regs[14]);
         let requested_handle=self.cpu.regs[0];
         let Some(target)=super::svc::session_target(&mut self.kernel,&mut self.cpu.regs)else{
             log::warn!("NATIVE_IPC_INVALID_HANDLE handle={requested_handle:08x} lr={:08x}",self.cpu.regs[14]);
@@ -86,8 +87,10 @@ impl NativeProcess {
         if *IPC_TRACE.get_or_init(||std::env::var_os("POKEMON3DS_TRACE_IPC").is_some()) && target.name()!="gsp::Gpu"{
             log::info!("NATIVE_IPC_TRACE target={target:?} header={:08x} words={:08x?} lr={:08x}",words[0],&words[1..6],self.cpu.regs[14]);
         }
+        log::debug!("NATIVE_IPC_TARGET name={} handle={:08x} request={:08x}", target.name(), requested_handle, words[0]);
         let mut placements=Vec::new();
         let request_header=words[0];
+        let diagnostic_request: [u32;8]=words[..8].try_into().unwrap();
         match service_kind(target.name()).ok_or_else(||format!("unregistered native IPC service {}",target.name()))?{
             ServiceKind::Gsp=>{
                 let gsp=&mut self.services.as_mut().ok_or("native GSP session not attached")?.gsp;
@@ -102,10 +105,12 @@ impl NativeProcess {
                 self.services.as_mut().ok_or("native HID session not attached")?.hid.dispatch(&mut words,&mut self.memory,&mut self.kernel)?;
             }
             ServiceKind::Filesystem=>{
+                log::debug!("NATIVE_FS_DISPATCH name={} request={:08x}", target.name(), words[0]);
                 let mut context=crate::services::fs_ipc::Context{memory:&mut self.memory,kernel:&mut self.kernel,fs:&mut self.filesystem,
                     image_path:&self.image.path,romfs_range:self.image.title.romfs_level3_range(),tick:self.cpu.cycles};
                 let header=Header(words[0]);
                 crate::services::fs_ipc::handle(&mut context,&buffer,header,&target);
+                log::debug!("NATIVE_FS_RETURNED request={:08x}", words[0]);
                 let result=buffer.get(&mut self.memory,1);
                 if result&0x80000000!=0 {log::warn!("NATIVE_FS_IPC_ERROR service={} request={request_header:08x} result={result:08x}",target.name());}
                 return Ok(Vec::new());
@@ -153,6 +158,22 @@ impl NativeProcess {
         let header=Header(words[0]);let count=1+header.normal_params()+header.translate_params();
         if count>64{return Err("native IPC reply overflow".into());}
         for index in 0..count{buffer.set(&mut self.memory,index,words[index as usize]);}
+        if target.name().starts_with("cfg:") && std::env::var_os("NEBBY_MOON_DIAGNOSTICS").is_some() {
+            use std::sync::atomic::{AtomicU32,Ordering};
+            static COUNT:AtomicU32=AtomicU32::new(0);
+            if COUNT.fetch_add(1,Ordering::Relaxed)<64 {
+                log::info!("NATIVE_CFG_DIAGNOSTIC service={} request={diagnostic_request:08x?} reply={:08x?} pc={:08x} lr={:08x}",target.name(),&words[..8],self.cpu.regs[15],self.cpu.regs[14]);
+                // Only language/country bytes; never dump identity/username blocks.
+                if diagnostic_request[0]==0x00010082 && matches!(diagnostic_request[2],0x000a0002|0x000b0000) && diagnostic_request[1]<=4 && words[1]==0 {
+                    let mut data=vec![0u8;diagnostic_request[1] as usize];
+                    let valid=AddressSpace::read_bytes(&self.memory,diagnostic_request[4],&mut data);
+                    log::info!("NATIVE_CFG_VALUE block={:08x} valid={valid} bytes={data:02x?}",diagnostic_request[2]);
+                }
+            }
+        }
+        if !placements.is_empty() && std::env::var_os("NEBBY_MOON_DIAGNOSTICS").is_some() {
+            log::info!("NATIVE_MODULE_DECISION request={request_header:08x} cycle={} pc={:08x} lr={:08x} placements={}",self.cpu.cycles,self.cpu.regs[15],self.cpu.regs[14],placements.len());
+        }
         Ok(placements)
     }
     /// Dispatch native kernel/register operations. False is an explicit missing

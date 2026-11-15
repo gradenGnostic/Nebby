@@ -65,17 +65,24 @@ impl std::ops::Deref for Backend {
 }
 impl Backend {
     fn new(system: &Context<'_, impl FsMemory, impl Sized>) -> Result<Self, String> {
+        log::info!("NATIVE_FS_BACKEND_BEGIN");
         let library_path = std::env::var("POKEMOON_NATIVE_FS_LIB")
             .map_err(|_| "POKEMOON_NATIVE_FS_LIB missing")?;
         let root = std::env::var("POKEMOON_NATIVE_FS_ROOT")
             .map_err(|_| "POKEMOON_NATIVE_FS_ROOT missing")?;
+        log::info!("NATIVE_FS_ENV_OK");
         let image = system.image_path.to_string_lossy();
+        log::info!("NATIVE_FS_BACKEND_OPEN lib={} root={} image={}", library_path, root, image);
         let native = FsRuntime::new(&library_path, &root, &image)?;
+        log::info!("NATIVE_FS_BACKEND_READY");
         log::info!("NATIVE_FS_CREATED root={} ZAKURO_FS_BYPASS=1", root);
         Ok(Self { native })
     }
     fn open(&self, root: u32, path: &str, flags: u32) -> Result<(u64, u64), ResultCode> {
-        match self.native.open_file(root, path, flags) {
+        log::info!("NATIVE_FS_OPEN_ENTER root={} path={:?} flags={:08x}", root, path, flags);
+        let outcome = self.native.open_file(root, path, flags);
+        log::info!("NATIVE_FS_OPEN_EXIT ok={}", outcome.is_ok());
+        match outcome {
             Ok(file) => Ok(file),
             Err(code) => {
                 status(code)?;
@@ -103,6 +110,21 @@ struct File {
     base: u64,
     size: u64,
     writable: bool,
+    diagnostic_name: Option<String>,
+}
+
+fn hardware_diagnostics() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("NEBBY_MOON_DIAGNOSTICS").is_some())
+}
+fn diagnostic_slot() -> bool {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    hardware_diagnostics() && COUNT.fetch_add(1, Ordering::Relaxed) < 128
+}
+fn diagnostic_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte|
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3))
 }
 struct DirectoryEntry {
     name: String,
@@ -414,8 +436,12 @@ fn open_file(
             base,
             size: limit.min(total.saturating_sub(base)),
             writable,
+            diagnostic_name: (hardware_diagnostics() && root == 2).then(|| name.clone()),
         },
     );
+    if root == 2 && diagnostic_slot() {
+        log::info!("NATIVE_SAVE_OPEN path={name:?} handle={id:08x} flags={flags:08x} size={} base={base} limit={limit}", limit.min(total.saturating_sub(base)));
+    }
     Ok(id)
 }
 fn format(
@@ -450,6 +476,7 @@ pub fn handle(
     h: Header,
     target: &Target,
 ) -> bool {
+    log::debug!("NATIVE_FS_HANDLE_ENTER cmd={:04X} cached={}", h.command_id(), s.fs.backend.is_some());
     if s.fs.backend.is_none() {
         match Backend::new(s) {
             Ok(backend) => s.fs.backend = Some(backend),
@@ -845,6 +872,7 @@ fn file_command(
 ) -> bool {
     let c = h.command_id();
     let file = s.fs.files.get(&id).cloned();
+    let diagnostic_name = file.as_ref().and_then(|f| f.diagnostic_name.clone());
     let r: Result<(), ResultCode> = (|| {
         let f = file.ok_or(errors::FS_NOT_FOUND)?;
         match c {
@@ -867,7 +895,7 @@ fn file_command(
                     let length = (requested as u64).min(f.size.saturating_sub(offset)) as u32;
                     if length > 0 {
                         let position = f.base.checked_add(offset).ok_or(errors::FS_INVALID_PATH)?;
-                        status(unsafe {
+                        let read_status = unsafe {
                             (backend.read)(
                                 backend.context,
                                 f.native,
@@ -876,7 +904,14 @@ fn file_command(
                                 length,
                                 &mut count,
                             )
-                        })?;
+                        };
+                        if let Some(name) = &f.diagnostic_name {
+                            if diagnostic_slot() {
+                                let valid = (count as usize).min(data.len());
+                                log::info!("NATIVE_SAVE_READ path={name:?} handle={id:08x} offset={offset} requested={requested} bounded={length} returned={count} status={read_status} dst={ptr:08x} fnv={:016x}", diagnostic_hash(&data[..valid]));
+                            }
+                        }
+                        status(read_status)?;
                     }
                     s.memory.write_bytes(ptr, &data[..count as usize]);
                     s.fs.reads += 1;
@@ -979,6 +1014,11 @@ fn file_command(
         }
         Ok(())
     })();
+    if let (Some(name), Err(e)) = (diagnostic_name, &r) {
+        if diagnostic_slot() {
+            log::warn!("NATIVE_SAVE_ERROR path={name:?} command={c:04x} result={:08x}", e.0);
+        }
+    }
     result(s, b, c, r);
     true
 }

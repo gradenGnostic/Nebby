@@ -3,8 +3,17 @@ __pycache__/
 *.py[cod]
 /data/
 /builds/
+/build/
+# Local Switch homebrew artifacts and game-derived shader/code caches.
+*.nro
+*.elf
+*.dksh
+# Game-derived shader packs stay in the private preservation/transfer archives.
+/platform/switch/shaders/*.pack
 /profiles/
 /evidence/
+# Private accepted-build archives: binaries, generated code, logs and snapshots.
+/preserved/
 /dist/
 /runtimes/
 /tools/3dsrecomp/
@@ -69,3 +78,10 @@ platform/android/_deps/
 
 # Private Switch 2 static-recomp research workspace (large nested clones).
 /switch2-recomp-research/
+
+# Proprietary, locally purchased Lossless Scaling payloads: never redistribute.
+[Ll][Oo][Ss][Ss][Ll][Ee][Ss][Ss].[Dd][Ll][Ll]
+[Ll][Ss][Ff][Gg]-[Vv][Kk].[Dd][Ll][Ll]
+*.[Dd][Ll][Ll]
+/configs/
+*.local.json

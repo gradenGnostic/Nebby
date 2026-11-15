@@ -77,7 +77,12 @@ impl GspSession {
     pub fn dispatch<C:crate::scheduler::ExecutionContext,R,H:GspHost>(&mut self,words:&mut[u32;64],host:&mut H,kernel:&mut crate::scheduler::NativeScheduler<C,R>)->Result<(),String>{
         let relay=words[0]>>16==0x13;let mapped=self.mapped(kernel);
         let request=*words;
-        let signals=self.runtime.dispatch(words,mapped,false,host).map_err(|result|format!("native GSP IPC rejected: {result}; request={:08x?}",&request[..(1+crate::ipc::message::Header(request[0]).normal_params()+crate::ipc::message::Header(request[0]).translate_params()).min(64)as usize]))?;
+        let signals=self.runtime.dispatch(words,mapped,false,host).map_err(|result|{
+            let header=crate::ipc::message::Header(request[0]);
+            let count=(1+header.normal_params()+header.translate_params()).min(64)as usize;
+            format!("native GSP IPC rejected: {result}; mapped={mapped:08x} calls={} shared={:?}; request={:08x?}",
+                self.calls,self.shared,&request[..count])
+        })?;
         self.calls+=1;
         if relay{words[4]=kernel.handles.create(&mut kernel.objects,self.shared.ok_or("native GSP relay resources not prepared")?,"native GSP shared memory");}
         if signals!=0{if let Some(event)=self.interrupt{kernel.signal_event(event);}}

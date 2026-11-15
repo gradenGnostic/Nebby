@@ -158,6 +158,7 @@ pub fn arbitrate<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,register
 pub fn remaining_calls()->Vec<(u32,u64)>{REMAINING.iter().enumerate().filter_map(|(number,counter)|{let count=counter.load(Relaxed);(count!=0).then_some((number as u32,count))}).collect()}
 pub fn session_target<C:ExecutionContext,R>(kernel:&mut NativeScheduler<C,R>,registers:&mut [u32;16])->Option<crate::ipc::Target>{
     NATIVE.fetch_add(1,Relaxed);
+    log::debug!("NATIVE_SESSION_TARGET handle={:08x}", registers[0]);
     let target=kernel.resolve(registers[0]).and_then(|object|match kernel.objects.get(object){
         Some(KObject::ClientPort(name))=>Some(crate::ipc::Target::port(name.clone())),
         Some(KObject::ClientSession(session))=>Some(crate::ipc::Target::service(session.service.clone(),session.subhandle)),

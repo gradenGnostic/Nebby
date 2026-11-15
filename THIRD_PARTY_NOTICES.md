@@ -93,3 +93,39 @@ adapted from [drakolordx7/pokopia-recomp](https://github.com/drakolordx7/pokopia
 `platform/android/pokopia/android_resolution.c` and `resolution_overlay.py`.
 The overlay checks the owned NSO build ID and leaves original generated files
 untouched. These runtime additions are not relicensed by the launcher's MIT license.
+
+## Experimental native Nintendo Switch target
+
+`platform/switch/pica/` builds the deko3d/PICA implementation from a separate,
+unmodified checkout of GustavoHenriqueRocha/TriAevum-Switch, branch `deko3d`,
+commit `80ca0c240b41e432b2c815459fd1d1aa48727aa8`. Its original contributions
+are GPL-3.0-or-later; Azahar-derived portions retain GPL-2.0-or-later notices.
+The renderer is not relicensed under the launcher's MIT license. Its build pins
+ImGui `4806a1924ff6181180bf5e4b8b79ab4394118875` (MIT). The shader host adapter
+links the same donor's GLSL dialect translator and shader-pack implementation;
+retain GPL corresponding-source obligations when conveying resulting tools.
+
+The isolated SDK is extracted from the official devkitPro/devkita64 linux/amd64
+OCI manifest `sha256:82575ea78651b530b2e232bb3799cfd1fe331514e053d5f724bb4b28191fb79d`.
+devkitA64, newlib, libnx, deko3d, uam and other toolchain components retain
+their own licenses and bundled notices; they are not Nintendo's proprietary SDK.
+The source references include devkitPro/deko3d
+`373bfd43d8b2d805fa2eb7d406dbb823032df958` and averne/libuam
+`f8c9eef01ffe06334d530393d636d69e2b52744b` (uam zlib, imported Mesa MIT).
+The diagnostic shaders are original, non-game GLSL. The diagnostic API workflow
+was checked against switchbrew/switch-examples
+`669786898205b7beb25ff1731e72982e6d0397d3` without copying its shader payloads.
+
+Additional read-only references: JohnUzoka/TriAevum-Switch
+`199f309f0a50f1d71a000c39ace1ae54d425eb26`, centollOS/SwitchWakerHD
+`136f8d12c10b740be28acc9656db4eb352244e9f` (MPL-2.0, separately licensed
+vendored components), coccofresco/TriAevum
+`672d13f15cb336bc7651c861d23cf45924a9f936`, and Ryubing
+`4d5a19d3311b0980fe91ba17dcce9033f57fd280`. Reference clones live outside
+Nebby's source tree. No OoT game-derived shader pack is imported.
+
+Moon generated C, native archives/NROs, validated ExeFS code and game-derived
+GLSL/DKSH/pack files are local user outputs under ignored `build/switch/`.
+No commercial code/assets, saves, keys or firmware are licensed by these notices
+or included in the public Switch tooling. A compiled shader subset is not
+evidence of complete shader coverage or successful game execution.

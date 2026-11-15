@@ -1,0 +1,24 @@
+{
+  "original_session_id": "ses_e3904a3ecffeZQf3GGJmkJ2E1l",
+  "export_type": "native V2 sanitized export with visible user/assistant text restored",
+  "messages": 3821,
+  "user": 153,
+  "assistant": 392,
+  "reasoning_parts_removed": 2675,
+  "credential_pattern_redactions": 0,
+  "tool_payloads": "OpenCode --sanitize output, not raw",
+  "internal_reasoning": "removed",
+  "attachments": "sanitized",
+  "import_tested": false,
+  "snapshot_excludes_subsequent_commit_and_final_response": true,
+  "files": {
+    "chat.json": {
+      "bytes": 6646812,
+      "sha256": "b42e3f6edce81f2c0d4a8a928646b61f825b23870003c91c6db49785c91db288"
+    },
+    "conversation.md": {
+      "bytes": 436619,
+      "sha256": "f281bdf00978e82d57dce2ababc0fe91aa2dbbc90d31660bc4e097cb202775d6"
+    }
+  }
+}

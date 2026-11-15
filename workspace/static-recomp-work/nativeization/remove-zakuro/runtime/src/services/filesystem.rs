@@ -45,7 +45,9 @@ impl FsRuntime {
         let path = CString::new(library_path).map_err(|_| "invalid filesystem library path")?;
         let root = CString::new(save_root).map_err(|_| "invalid filesystem root")?;
         let image = CString::new(content_image).map_err(|_| "invalid content path")?;
+        log::info!("NATIVE_FS_DLOPEN_ENTER {}", library_path);
         let library = unsafe { dlopen(path.as_ptr(), 2) };
+        log::info!("NATIVE_FS_DLOPEN_EXIT ok={}", !library.is_null());
         if library.is_null() {
             return Err("native filesystem library could not load".into());
         }
@@ -93,7 +95,9 @@ impl FsRuntime {
                 unsafe extern "C" fn(*mut c_void, *const c_char, EntryCallback, *mut c_void) -> i32
             ),
         };
+        log::info!("NATIVE_FS_ABI_READY create_enter root={} image={}", save_root, content_image);
         abi.context = unsafe { create(root.as_ptr(), image.as_ptr()) };
+        log::info!("NATIVE_FS_CREATE_EXIT context_null={}", abi.context.is_null());
         if abi.context.is_null() {
             unsafe {
                 dlclose(library);
