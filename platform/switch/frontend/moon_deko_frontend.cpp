@@ -16,6 +16,9 @@
 #include "nebby_render_probe.h"
 #include "nebby_frame_stats.h"
 #include "nebby_conversion_stats.h"
+#ifdef NEBBY_MOON_CAPTURE_FAST
+#include "nebby_scoped_guest_view.h"
+#endif
 
 #include <cstdarg>
 #include <cstdio>
@@ -29,6 +32,13 @@
 #include <functional>
 #include <sys/stat.h>
 #include <array>
+#ifdef NEBBY_MOON_PARALLEL_PICA
+#include "moon_render_worker.h"
+#endif
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+#include "single_screen.h"
+#include "nebby_screen_pair.h"
+#endif
 
 extern "C" void moon_input_frame_end(void) __attribute__((weak));
 extern "C" void moon_queue_cache_stats(uint64_t*, size_t);
@@ -54,7 +64,7 @@ struct Sink final : Oot3dNativeGame::Oot3dPicaPacketSink {
                           std::string* error) override {
         ++packets;
         if (queue && !queue->SubmitDrawPacket(packet, error)) { ++rejected; return false; }
-        if (drain) drain(); // Bound outstanding immutable snapshots to one draw.
+        if (drain) drain(); // Capture on guest thread; bounded owned work may run off-thread.
         return true;
     }
 };
@@ -407,7 +417,10 @@ struct Adapter final : Oot3d::Renderer::PicaRenderBackend {
             if (pod.present) { ++presented; return true; }
             return true;
         }
-        if (error) *error = nebby_pica_last_error(backend);
+        if (error) {
+            const char* detail=nebby_pica_last_error(backend);
+            *error="transfer status="+std::to_string(status)+" "+(detail?detail:"");
+        }
         {
             static unsigned rejectedTransferLogs;
             if (rejectedTransferLogs < 64) {
@@ -441,11 +454,28 @@ struct Adapter final : Oot3d::Renderer::PicaRenderBackend {
 };
 
 struct Runtime {
+#ifdef NEBBY_MOON_PARALLEL_PICA
+    Nebby::SwitchPica::MoonRenderWorker render;
+    using Draws=std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission>;
+    Draws captured;
+    size_t capturedBytes=0;
+    static constexpr size_t MaxSnapshotBytes=64U<<20;
+#endif
+    template<class Function> auto gpu(Function&& function) {
+#ifdef NEBBY_MOON_PARALLEL_PICA
+        return render.Run(std::forward<Function>(function));
+#else
+        return function();
+#endif
+    }
     void* context = nullptr;
     GuestRead read = nullptr;
     Nebby::SwitchPica::CommandReadCache borrowed;
     uint64_t parseNs=0, planNs=0, backendNs=0;
     uint64_t commandEpoch=1;
+#ifdef NEBBY_MOON_CAPTURE_FAST
+    uint64_t directViews=0,directBytes=0,viewFallbacks=0;
+#endif
     std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission> batch;
     Sink sink;
     Oot3dNativeGame::Oot3dNativePicaSubmissionQueue queue;
@@ -455,6 +485,9 @@ struct Runtime {
     Adapter adapter;
     bool initialized = false;
     bool frameStarted = false;
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+    Nebby::SwitchPica::ScreenPair<Oot3d::Renderer::PicaDisplayTransferView> screenPair;
+#endif
     std::vector<Oot3d::Renderer::PicaMemoryFillView> pendingFills;
     uint64_t completionId = 0, fills = 0;
     uint64_t submissions = 0, resolved = 0, rejected = 0, frames = 0;
@@ -465,7 +498,13 @@ struct Runtime {
         : queue(Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
               {{0, 0, uint64_t{1} << 32}},
               [this](uint32_t address, size_t size) -> std::span<const uint8_t> {
-                  if (!read || size == 0 || size > (64U << 20)) return {};
+                   if (!read || size == 0 || size > (64U << 20)) return {};
+#ifdef NEBBY_MOON_CAPTURE_FAST
+                   if(const auto* data=Nebby::SwitchPica::ScopedGuestView::Read(context,address,size)){
+                       ++directViews;directBytes+=size;return {data,size};
+                   }
+                   ++viewFallbacks;
+#endif
                    return borrowed.View(address, size, [this](uint32_t a, uint8_t* out, size_t n) {
                        return read(context, a, out, n);
                    });
@@ -481,10 +520,25 @@ struct Runtime {
         queue.SetRuntimeProfilingEnabled(true);
     }
     void drainDraws() {
-        using Clock=std::chrono::steady_clock;
         queue.TakePendingDraws(batch);
         resolved += batch.size();
-        for (const auto& submission : batch) {
+#ifdef NEBBY_MOON_PARALLEL_PICA
+        for(auto& submission:batch) {
+            const size_t bytes=snapshotBytes(submission);
+            constexpr size_t metadata=8*sizeof(Oot3dNativeGame::Oot3dPicaDrawSubmission)+512;
+            if(bytes>MaxSnapshotBytes-metadata)throw std::length_error("PICA draw exceeds owned snapshot budget");
+            if(bytes>MaxSnapshotBytes-metadata-capturedBytes)flushCaptured();
+            captured.push_back(std::move(submission));capturedBytes+=bytes;
+            if(captured.size()==8)flushCaptured();
+        }
+#else
+        processDraws(batch);
+#endif
+        batch.clear(); // moved payloads are owned by bounded jobs, never borrowed spans
+    }
+    void processDraws(const std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission>& draws) {
+        using Clock=std::chrono::steady_clock;
+        for (const auto& submission : draws) {
             Oot3dNativeGame::Oot3dPicaVulkanDrawPlan plan;
             std::string error;
             auto start=Clock::now();
@@ -499,18 +553,60 @@ struct Runtime {
                 if (rejected<=3) flog("MOON_DEKO_DRAW_REJECTED n=%llu err=%s",(unsigned long long)rejected,error.c_str());
             }
         }
-        batch.clear(); // Release transient shared_ptr owners; retain vector capacity.
     }
+#ifdef NEBBY_MOON_PARALLEL_PICA
+    static size_t snapshotBytes(const Oot3dNativeGame::Oot3dPicaDrawSubmission& submission) {
+        // Conservatively charge shared owners for EVERY reference, including
+        // shader storage and LUTs. Duplicate owners are overcounted, not omitted.
+        size_t bytes=sizeof(submission)+256+
+            submission.Resources.capacity()*sizeof(Oot3dNativeGame::Oot3dPicaResourceSnapshot);
+        const auto& p=submission.Packet;
+        bytes+=(p.VertexShader.Program.size()+p.VertexShader.Swizzles.size()+
+                p.GeometryShader.Program.size()+p.GeometryShader.Swizzles.size())*sizeof(uint32_t)+256;
+        if(p.LightingLuts)bytes+=sizeof(*p.LightingLuts)+64;
+        for(const auto& resource:submission.Resources) {
+            bytes+=resource.Bytes.capacity();
+            if(resource.SharedBytes)bytes+=resource.SharedBytes->capacity()+64;
+        }
+        return bytes;
+    }
+    void flushCaptured() {
+        if(captured.empty())return;
+        auto owned=std::make_shared<Draws>(std::move(captured));
+        const size_t bytes=capturedBytes+
+            (owned->capacity()-owned->size())*sizeof(Draws::value_type)+sizeof(Draws)+128;
+        capturedBytes=0;
+        render.Submit([this,owned]{processDraws(*owned);},bytes);
+    }
+    void shutdown() noexcept {
+        captured.clear();capturedBytes=0;
+        render.Stop([this]{
+            if(adapter.backend) {
+                if(frameStarted){nebby_pica_end_frame(adapter.backend);nebby_pica_finish_render(adapter.backend);}
+                nebby_pica_destroy(adapter.backend);adapter.backend=nullptr;
+            }
+            frameStarted=false;initialized=false;
+        });
+    }
+    ~Runtime(){shutdown();}
+#endif
     bool ensure() {
         if (initialized) return true;
+        return gpu([this] {
         adapter.backend = nebby_pica_create();
         if (!adapter.backend) return false;
         if (nebby_pica_initialize(adapter.backend) != NEBBY_PICA_OK) return false;
         initialized = true;
+#ifdef NEBBY_MOON_PARALLEL_PICA
+        const auto stats=render.Snapshot();
+        flog("MOON_PARALLEL_PICA version=44 worker_core=%d priority=45 batch_draws=8 max_jobs=16 max_snapshot_bytes=67108864 transfer_barriers=1 gpu_owner=worker",stats.core);
+#endif
         return true;
+        });
     }
     bool startFrame() {
         if (frameStarted) return true;
+        return gpu([this] {
         if (nebby_pica_begin_frame(adapter.backend) != NEBBY_PICA_OK) return false;
         frameStarted = nebby_pica_has_active_frame(adapter.backend) != 0;
         if (frameStarted) {
@@ -524,11 +620,14 @@ struct Runtime {
             pendingFills.clear();
         }
         return frameStarted;
+        });
     }
 };
 
 FILE* gLog = nullptr;
 void flog(const char* format, ...) {
+    static std::mutex logMutex;
+    std::lock_guard logGuard(logMutex);
     char buffer[512];
     va_list args; va_start(args, format);
     int length = std::vsnprintf(buffer, sizeof(buffer) - 2, format, args);
@@ -558,13 +657,16 @@ std::mutex gMutex;
 extern "C" void moon_triaevum_gpu_perf(char* out, size_t size, uint64_t hostFrames) {
     if (!out || !size) return;
     std::lock_guard guard(gMutex);
-    const auto report = Fast::Deko3dPerfReport(hostFrames);
-    std::snprintf(out, size, "%s", report.empty() ? "unavailable" : report.c_str());
+    try {gRuntime.gpu([&] {
+        const auto report = Fast::Deko3dPerfReport(hostFrames);
+        std::snprintf(out, size, "%s", report.empty() ? "unavailable" : report.c_str());
+    });}catch(...){std::snprintf(out,size,"worker_failed");}
 }
 
 extern "C" void moon_triaevum_dispatch_perf(char* out, size_t size) {
     if (!out || !size) return;
     std::lock_guard guard(gMutex);
+    try {gRuntime.gpu([&] {
     auto profile=gRuntime.queue.RuntimeProfile();
     static decltype(profile) previous{};
     static uint64_t prevParse=0, prevPlan=0, prevBackend=0, prevRead=0, prevCopied=0, prevHits=0;
@@ -597,6 +699,22 @@ extern "C" void moon_triaevum_dispatch_perf(char* out, size_t size) {
     }
     previous=profile; prevParse=gRuntime.parseNs; prevPlan=gRuntime.planNs; prevBackend=gRuntime.backendNs;
     prevRead=gRuntime.borrowed.reads; prevCopied=gRuntime.borrowed.copied; prevHits=gRuntime.borrowed.hits;
+#ifdef NEBBY_MOON_CAPTURE_FAST
+    flog("MOON_CAPTURE_VIEW direct_views=%llu direct_bytes=%llu fallback_views=%llu scope=cumulative_sync_producer immutable_snapshots=unchanged",
+        (unsigned long long)gRuntime.directViews,(unsigned long long)gRuntime.directBytes,
+        (unsigned long long)gRuntime.viewFallbacks);
+#endif
+    });}catch(...){std::snprintf(out,size,"worker_failed");}
+#ifdef NEBBY_MOON_PARALLEL_PICA
+    const auto worker=gRuntime.render.Snapshot();
+    flog("MOON_PARALLEL_PICA_STATS jobs=%zu bytes=%zu peak_jobs=%zu peak_bytes=%zu submitted=%llu completed=%llu cancelled=%llu producer_wait_ms=%.3f worker_busy_ms=%.3f worker_idle_ms=%.3f wakes=%llu core=%d",worker.jobs,worker.bytes,worker.peakJobs,worker.peakBytes,
+        (unsigned long long)worker.submitted,(unsigned long long)worker.completed,(unsigned long long)worker.cancelled,
+        worker.producerWaitNs/1e6,worker.busyNs/1e6,worker.idleNs/1e6,(unsigned long long)worker.wakes,worker.core);
+#ifdef NEBBY_MOON_DETAIL_PROFILE
+    flog("MOON_PICA_BARRIER wait_ms=%.3f calls=%llu scope=cumulative_caller_wait_includes_ordered_work_not_gpu_only",
+         worker.barrierWaitNs/1e6,(unsigned long long)worker.barrierCalls);
+#endif
+#endif
 }
 
 namespace {
@@ -637,16 +755,20 @@ extern "C" uint64_t moon_triaevum_submit_pica(uint32_t address, const uint8_t* b
         const auto parseStart=PerfClock::now();
         const bool parsed=gRuntime.ctr.SubmitCommand(command, words);
         gRuntime.parseNs+=elapsedNs(parseStart);
-        if (!parsed) return UINT64_MAX;
         gRuntime.drainDraws();
+#ifdef NEBBY_MOON_PARALLEL_PICA
+        gRuntime.flushCaptured();
+#endif
+        if (!parsed) return UINT64_MAX;
         ++gRuntime.submissions;
-        if (gRuntime.submissions == 1 || gRuntime.submissions % 200 == 0)
+        if (gRuntime.submissions == 1 || gRuntime.submissions % 200 == 0) gRuntime.gpu([&] {
             flog("MOON_DEKO_SUBMIT n=%llu packets=%llu resolved=%llu draws=%llu rejected=%llu",
                  (unsigned long long)gRuntime.submissions,
                  (unsigned long long)gRuntime.sink.packets,
                  (unsigned long long)gRuntime.resolved,
-                 (unsigned long long)gRuntime.adapter.draws,
-                 (unsigned long long)gRuntime.rejected);
+                  (unsigned long long)gRuntime.adapter.draws,
+                  (unsigned long long)gRuntime.rejected);
+        });
         gRuntime.borrowed.Clear();
         return gRuntime.sink.packets;
     } catch (const std::exception& error) {
@@ -654,6 +776,16 @@ extern "C" uint64_t moon_triaevum_submit_pica(uint32_t address, const uint8_t* b
         return UINT64_MAX;
     } catch (...) { flog("MOON_DEKO_SUBMIT_EXCEPTION unknown"); return UINT64_MAX; }
 }
+
+#ifdef NEBBY_MOON_CAPTURE_FAST
+extern "C" uint64_t moon_triaevum_submit_pica_view(uint32_t address,const uint8_t* bytes,
+    uint32_t size,void* context,GuestRead read,Nebby::SwitchPica::GuestView view){
+    // Borrow exists only until the ordinary synchronous capture call returns.
+    // The unchanged capture queue copies/compares into immutable owned snapshots.
+    Nebby::SwitchPica::ScopedGuestView borrow(context,view);
+    return moon_triaevum_submit_pica(address,bytes,size,context,read);
+}
+#endif
 
 extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, uint32_t inputSize,
                                                uint32_t outputSize, uint32_t flags, void* context,
@@ -664,6 +796,9 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         gRuntime.context = context; gRuntime.read = read;
         gRuntime.sink.context = context; gRuntime.sink.read = read;
         if (!gRuntime.ensure() || !gRuntime.startFrame()) return false;
+        // A transfer is an ownership/dependency barrier, not a fire-and-forget
+        // frame. Guest UI/input state stays stopped until scanout completes.
+        return gRuntime.gpu([&] {
         Oot3d::Renderer::PicaDisplayTransferView view{};
         view.CompletionId = ++gRuntime.completionId;
         view.AfterDrawSubmissionId = gRuntime.resolved;
@@ -675,6 +810,10 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         gRuntime.lastTransferOut = (uint64_t(view.OutputWidth) << 32) | view.OutputHeight;
         gRuntime.lastTransferFlags = flags;
         view.Present = view.OutputWidth == 240 && view.OutputHeight == 400;
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+        const bool singleScreen=nebby_single_screen_enabled()!=0;
+        if(singleScreen)view.Present=false;
+#endif
         gRuntime.lastTransferPresent = view.Present ? 1 : 0;
         std::string error;
         const bool accepted = gRuntime.adapter.SubmitPicaDisplayTransfer(view, &error);
@@ -688,7 +827,50 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
                  view.InputPhysicalAddress, view.OutputPhysicalAddress,
                  view.OutputWidth, view.OutputHeight, view.Present ? 1 : 0,
                  (unsigned long long)gRuntime.frames);
-        if (view.Present) {
+        bool composed=view.Present;
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+        if(singleScreen && view.OutputWidth==240 && (view.OutputHeight==400||view.OutputHeight==320)) {
+            if(gRuntime.screenPair.Observe(view)) {
+                auto top=*gRuntime.screenPair.top;
+                auto bottom=*gRuntime.screenPair.bottom;
+                const uint32_t mode=nebby_single_screen_mode();
+                const bool nativeBattle=nebby_single_screen_native_battle()!=0;
+                // Native battle hooks can draw into top after its first GX
+                // transfer. Those intentional late draws still need a recopy.
+                if(nativeBattle)top.AfterDrawSubmissionId=gRuntime.resolved;
+                top.Present=true;
+                bottom.Present=mode!=1;
+                bottom.PresentationMode=Oot3d::Renderer::PicaPresentationMode::AlphaOverlay;
+                // Geometry/opaque policy is title-owned in the scanout object;
+                // desktop-only fields MUST remain zero at the pinned C bridge.
+                // Replay captured display images, not the now-reused source RT.
+                auto presentSnapshot=[&](const auto& transfer,bool replay) {
+                    struct SnapshotScope {
+                        explicit SnapshotScope(bool replay){nebby_single_screen_snapshot_present(replay);}
+                        ~SnapshotScope(){nebby_single_screen_snapshot_present(0);}
+                    } snapshotScope(replay);
+                    return gRuntime.adapter.SubmitPicaDisplayTransfer(transfer,&error);
+                };
+                const bool success=presentSnapshot(top,!nativeBattle) &&
+                    (!bottom.Present||presentSnapshot(bottom,true));
+                gRuntime.screenPair.Clear();
+                if(!success) {
+                    static unsigned failures=0;
+                    if(++failures<=8 || failures%120==0)
+                        flog("MOON_SINGLE_SCREEN_COMPOSE_REJECTED count=%u mode=%u err=%s",failures,mode,error.c_str());
+                    // A failed modal overlay must not accumulate an unbounded
+                    // GPU frame. Retire the recorded work before accepting more.
+                    nebby_pica_end_frame(gRuntime.adapter.backend);
+                    nebby_pica_finish_render(gRuntime.adapter.backend);
+                    gRuntime.frameStarted=false;
+                    gRuntime.borrowed.Clear();
+                    return false;
+                }
+                composed=true;
+            }
+        }
+#endif
+        if (composed) {
             nebby_pica_end_frame(gRuntime.adapter.backend);
             nebby_pica_finish_render(gRuntime.adapter.backend);
             gRuntime.frameStarted = false;
@@ -720,6 +902,7 @@ extern "C" bool moon_triaevum_display_transfer(uint32_t input, uint32_t output, 
         }
         gRuntime.borrowed.Clear();
         return true;
+        });
     } catch (...) { return false; }
 }
 
@@ -746,20 +929,29 @@ extern "C" void moon_triaevum_memory_fill(uint32_t start, uint32_t end, uint32_t
                      (unsigned long long)bytes, fill.Value, width);
             }
         }
-        if (DeepTraceEnabled() && gTopTraceDraws < 80000U && gTopTraceFills < 4000U) { ++gTopTraceFills;
+        if (DeepTraceEnabled()) gRuntime.gpu([&] {
+          if (gTopTraceDraws < 80000U && gTopTraceFills < 4000U) { ++gTopTraceFills;
             flog("MOON_DEEP_FILL frame=%llu start=%08X end=%08X value=%08X width=%u",
-                 (unsigned long long)gTraceFrame, fill.StartPhysicalAddress,
-                 fill.EndPhysicalAddress, fill.Value, width); }
+                  (unsigned long long)gTraceFrame, fill.StartPhysicalAddress,
+                  fill.EndPhysicalAddress, fill.Value, width); }
+        });
         if (gRuntime.frameStarted) {
-            std::string error;
-            if (!gRuntime.adapter.SubmitPicaMemoryFill(fill, &error)) {
-                ++gRuntime.rejected;
-                flog("MOON_DEKO_FILL_REJECTED %s", error.c_str());
-            }
+            auto apply=[fill] {
+                std::string error;
+                if (!gRuntime.adapter.SubmitPicaMemoryFill(fill, &error)) {
+                    ++gRuntime.rejected;
+                    flog("MOON_DEKO_FILL_REJECTED %s", error.c_str());
+                }
+            };
+#ifdef NEBBY_MOON_PARALLEL_PICA
+            gRuntime.render.Submit(std::move(apply),sizeof(fill));
+#else
+            apply();
+#endif
         } else if (gRuntime.pendingFills.size() < 128) {
             gRuntime.pendingFills.push_back(fill);
         } else {
-            ++gRuntime.rejected;
+            gRuntime.gpu([]{++gRuntime.rejected;});
             flog("MOON_DEKO_FILL_QUEUE_OVERFLOW");
         }
     } catch (...) { flog("MOON_DEKO_FILL_EXCEPTION"); }
@@ -767,6 +959,8 @@ extern "C" void moon_triaevum_memory_fill(uint32_t start, uint32_t end, uint32_t
 
 extern "C" void moon_triaevum_frontend_stats(uint64_t* out, uint64_t count) {
     if (!out) return;
+    std::lock_guard guard(gMutex);
+    try {gRuntime.gpu([&] {
     const uint64_t values[16] = {gRuntime.submissions, gRuntime.resolved, gRuntime.adapter.draws,
                                 gRuntime.adapter.transfers, gRuntime.frames, gRuntime.rejected,
                                 gRuntime.sink.packets, gRuntime.initialized ? 1u : 0u,
@@ -775,8 +969,17 @@ extern "C" void moon_triaevum_frontend_stats(uint64_t* out, uint64_t count) {
                                 gRuntime.lastCommandControl, gRuntime.lastTransferFlags,
                                 gRuntime.adapter.targets.size(), gRuntime.adapter.lastCovering};
     for (uint64_t i = 0; i < count && i < 16; ++i) out[i] = values[i];
+    });}catch(...){for(uint64_t i=0;i<count&&i<16;++i)out[i]=0;}
 }
 extern "C" uint64_t moon_triaevum_frames_presented() { return gRuntime.frames; }
-extern "C" uint64_t moon_triaevum_bridge_errors() { return gRuntime.rejected; }
+extern "C" uint64_t moon_triaevum_bridge_errors() {
+    std::lock_guard guard(gMutex);
+    try{return gRuntime.gpu([]{return gRuntime.rejected;});}catch(...){return UINT64_MAX;}
+}
+#ifdef NEBBY_MOON_PARALLEL_PICA
+extern "C" void moon_triaevum_shutdown() {
+    std::lock_guard guard(gMutex);gRuntime.shutdown();
+}
+#endif
 extern "C" bool pokemon3ds_pica_save_vram() { return true; }
 extern "C" bool pokemon3ds_pica_restore_vram() { return true; }

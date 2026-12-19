@@ -1,24 +1,41 @@
+# Build outputs and local caches
 /target/
+/build/
+/builds/
 __pycache__/
 *.py[cod]
+/workspace/**/target/
+/workspace/**/build*/
+/workspace/**/*.log
+/workspace/**/field-*.png
+/workspace/**/run-services.sh
+/workspace/static-recomp-work/native-renderer/moon-target/
+/workspace/static-recomp-work/native-renderer/moon-wide-target/
+/workspace/static-recomp-work/native-renderer/moon-presence-target/
+/workspace/static-recomp-work/native-renderer/as-target/
+/workspace/static-recomp-work/native-renderer/build-wide/
+/workspace/static-recomp-work/alpha-sapphire/renderer-build/
+/workspace/static-recomp-work/alpha-sapphire/services-build/
+/workspace/static-recomp-work/alpha-sapphire/filesystem-build/
+/workspace/static-recomp-work/nativeization/stage0-baseline/
+/platform/android/app/build/
+/platform/android/app/.cxx/
+/platform/android/build/
+/platform/android/.gradle/
+/platform/android/.kotlin/
+/platform/android/**/target/
+/platform/android/**/build/
+/platform/android/_deps/
+/platform/android/local.dev.json
+/platform/android/local.properties
+/crates/nebby-tauri/gen/
+
+# Game data, generated code, saves and private workspaces
 /data/
-/builds/
-/build/
-# Local Switch homebrew artifacts and game-derived shader/code caches.
-*.nro
-*.elf
-*.dksh
-# Game-derived shader packs stay in the private preservation/transfer archives.
-/platform/switch/shaders/*.pack
 /profiles/
-/evidence/
-# Private accepted-build archives: binaries, generated code, logs and snapshots.
-/preserved/
-/dist/
-/runtimes/
-/tools/3dsrecomp/
-/tools/hactool/
-/tools/external/hactool/
+/configs/
+/workspace/pokopia/
+/switch2-recomp-research/
 *.nsp
 *.xci
 *.nca
@@ -30,58 +47,36 @@ __pycache__/
 *.3ds
 *.cci
 *.cia
-*.a
-*.so
 *.apk
 *.zip
 *.keys
-/assets/nebby-original.jpg
-/ANDROID_PORT_STATE.md
-/workspace/**/target/
-/workspace/static-recomp-work/native-renderer/moon-target/
-/workspace/static-recomp-work/alpha-sapphire/renderer-build/
-/workspace/static-recomp-work/alpha-sapphire/services-build/
-/workspace/static-recomp-work/alpha-sapphire/filesystem-build/
-/workspace/**/build*/
-/workspace/**/*.log
-/workspace/**/field-*.png
-/workspace/**/run-services.sh
-
-# Local documentation and screenshots; keep licensing tracked.
-/docs/
-/screenshots/
-/CONTRIBUTING.md
-/assets/ATTRIBUTION.md
-/android/
-platform/android/local.dev.json
-platform/android/local.properties
-platform/android/.gradle/
-platform/android/app/build/
-platform/android/app/.cxx/
-platform/android/build/
-platform/android/runtime-jni/target/
-/tools/external/.hactool-download.*/
-
-# Upstream reference clones (never committed)
-/references/
-platform/android/_deps/
-
-# Local Android and multiplayer build caches
-/platform/android/**/target/
-/platform/android/**/build/
-/workspace/static-recomp-work/native-renderer/as-target/
-/workspace/static-recomp-work/native-renderer/moon-presence-target/
-/workspace/static-recomp-work/nativeization/stage0-baseline/
-
-# Private Pokopia sources, owned content, generated code and local build caches.
-/workspace/pokopia/
-
-# Private Switch 2 static-recomp research workspace (large nested clones).
-/switch2-recomp-research/
-
-# Proprietary, locally purchased Lossless Scaling payloads: never redistribute.
+*.nro
+*.elf
+*.dksh
+*.a
+*.so
+*.local.json
 [Ll][Oo][Ss][Ss][Ll][Ee][Ss][Ss].[Dd][Ll][Ll]
 [Ll][Ss][Ff][Gg]-[Vv][Kk].[Dd][Ll][Ll]
 *.[Dd][Ll][Ll]
-/configs/
-*.local.json
+assets/nebby-original.jpg
+
+# Game-derived Switch shader packs
+/platform/switch/shaders/*.pack
+
+# Local development artifacts and private archives
+/docs/
+/screenshots/
+/evidence/
+/preserved/
+/dist/
+/runtimes/
+/references/
+/research/
+/tools/3dsrecomp/
+/tools/hactool/
+/tools/external/hactool/
+/tools/external/.hactool-download.*/
+/assets/ATTRIBUTION.md
+/CONTRIBUTING.md
+/ANDROID_PORT_STATE.md

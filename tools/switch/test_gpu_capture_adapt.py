@@ -6,6 +6,7 @@ import unittest
 import re
 
 
+@unittest.skipUnless(Path("/tmp/nebby-switch-refs/TriAevum-Switch").is_dir(), "external TriAevum-Switch reference checkout not present")
 class CaptureAdaptTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

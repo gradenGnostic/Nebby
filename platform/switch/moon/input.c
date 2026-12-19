@@ -9,6 +9,9 @@
 extern void modern_camera_host_stick(float,float,uint32_t,double);
 extern void modern_camera_host_recenter(uint32_t);
 #endif
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+extern void nebby_single_screen_command(uint32_t);
+#endif
 
 extern void moon_log(const char *, ...);
 static PadState pad;
@@ -123,8 +126,14 @@ void moon_input_update(void) {
     for (unsigned i = 0; i < 12; ++i) if (held & keys[i]) state |= 1u << i;
     phases(state, buttons, ages[0], 12);
     u64 historical_pressed=0, historical_released=0;
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+    u64 presentation_pressed=padGetButtonsDown(&pad);
+#endif
 #ifdef __SWITCH__
     if (history_edges(&historical_pressed, &historical_released)) {
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+        presentation_pressed=historical_pressed;
+#endif
         // History and padUpdate can straddle a HID tick. Use one authority for
         // edges, never OR two independently timed transitions across frames.
         buttons[3] &= ~buttons[1]; // Preserve true auto-repeat, not sample edges.
@@ -136,14 +145,21 @@ void moon_input_update(void) {
         if (historical_released & keys[i]) buttons[2] |= 1u << i;
     }
     buttons[3] |= buttons[1];
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+    /* ZL/ZR have no guest 3DS action binding. Do not consume R3 camera input. */
+    if(presentation_pressed & HidNpadButton_ZL)nebby_single_screen_command(10);
+    if(presentation_pressed & HidNpadButton_ZR)nebby_single_screen_command(9);
+#endif
 #ifdef NEBBY_MOON_MODERN_CAMERA
     /* Same real PadState as CTR input: handheld Joy-Cons, paired detached
        Joy-Cons and Pro controller. No synthetic input or guest C-stick alias.
        Read a fresh sample even while gameplay getters use a latched frame. */
     HidAnalogStickState camera_stick=padGetStickPos(&pad,1);
     uint32_t recenter=(held & HidNpadButton_StickR)!=0;
-    modern_camera_host_stick(moon_camera_axis(camera_stick.x),
-        moon_camera_axis(camera_stick.y),recenter,
+    /* Physical v40 test confirmed the retail orbit convention reverses both
+       axes. Correct only camera input, never movement or touch coordinates. */
+    modern_camera_host_stick(-moon_camera_axis(camera_stick.x),
+        -moon_camera_axis(camera_stick.y),recenter,
         (double)armTicksToNs(armGetSystemTick())/1000000000.0);
     /* Preserve a short R3 press recovered from the HID history ring. */
     if(historical_pressed & HidNpadButton_StickR) {

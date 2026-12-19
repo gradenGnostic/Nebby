@@ -57,9 +57,11 @@ bool HasGraphicsEnvironmentOverride() {
         "OOT3D_GRAPHICS_GRASS_AUTO",
         "OOT3D_GRAPHICS_GRASS_HASH",
         "OOT3D_GRAPHICS_CACAO",
+        "OOT3D_GRAPHICS_DIRECTIONAL_SHADOWS",
         "OOT3D_GRAPHICS_CACAO_QUALITY",
         "OOT3D_GRAPHICS_CACAO_STRESS",
         "OOT3D_GRAPHICS_HIZ",
+        "OOT3D_GRAPHICS_WATER_REFLECTIONS",
         "OOT3D_GRAPHICS_SSSR",
         "OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH",
         "OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
@@ -257,6 +259,19 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         initial.Effects.AmbientOcclusion = AmbientOcclusionMode::Cacao;
         customized = true;
     }
+    if (const char* shadows =
+            std::getenv("OOT3D_GRAPHICS_DIRECTIONAL_SHADOWS");
+        shadows != nullptr && std::string_view(shadows) == "1") {
+        auto& directional = initial.Effects.DirectionalShadows;
+        directional.Mode = DirectionalShadowMode::SingleCascade;
+        directional.Resolution = 2048U;
+        directional.MaximumDistance = 3000.0F;
+        directional.DepthPadding = 400.0F;
+        directional.Strength = 0.85F;
+        directional.PcfRadius = 2;
+        directional.Stabilize = true;
+        customized = true;
+    }
     if (const char* cacaoQuality =
             std::getenv("OOT3D_GRAPHICS_CACAO_QUALITY");
         cacaoQuality != nullptr) {
@@ -288,6 +303,32 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
     if (const char* reflections = std::getenv("OOT3D_GRAPHICS_HIZ");
         reflections != nullptr && std::string_view(reflections) == "1") {
         initial.Effects.Reflections = ReflectionMode::HiZ;
+        customized = true;
+    }
+    if (const char* water = std::getenv("OOT3D_GRAPHICS_WATER_REFLECTIONS");
+        water != nullptr && std::string_view(water) == "1") {
+        // Content hashes for the native base-level bytes of Moon's water/sea
+        // material textures. Values are FNV-1a, matching the reflection
+        // material selector. These make the water surfaces participate in the
+        // Hi-Z reflection path with a water roughness/reflectivity profile.
+        constexpr std::array<uint64_t, 9> waterHashes{
+            0x12b81a50ae77d26bULL, 0xb6b43a122d54d6f8ULL,
+            0xd650ad9a04a8943cULL, 0x1b01271f5fa8cb05ULL,
+            0xa90c994f67ffe8c5ULL,
+            0xbb7815ee792eb967ULL, 0xc8d67d4429e4f72cULL,
+            0xac5deba5308352e0ULL, 0xfed3680b0f06fcc7ULL,
+        };
+        initial.Effects.Reflections = ReflectionMode::HiZ;
+        uint32_t ruleId = 1000U;
+        for (uint64_t hash : waterHashes) {
+            ReflectionMaterialRule rule;
+            rule.RuleId = ruleId++;
+            rule.Target.ContentHash = hash;
+            rule.Target.MapperSlotMask = 0x07U;
+            ApplyReflectionMaterialProfileDefaults(
+                rule, ReflectionMaterialProfile::Water);
+            initial.Effects.ReflectionMaterials.push_back(rule);
+        }
         customized = true;
     }
     if (const char* reflections = std::getenv("OOT3D_GRAPHICS_SSSR");

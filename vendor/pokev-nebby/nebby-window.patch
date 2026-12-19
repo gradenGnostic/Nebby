@@ -1,0 +1,67 @@
+diff --git a/runtime/gamebuild.c b/runtime/gamebuild.c
+index 266bad5..546fcf5 100644
+--- a/runtime/gamebuild.c
++++ b/runtime/gamebuild.c
+@@ -710,3 +710,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
+     if (ok && o->progress) o->progress(1, "Finishing...");
+     return ok;
+ }
++
++/* Nebby bridge: expose the compile-time game-code ABI id so the launcher can
++ * tell whether an existing lasgame.so belongs to this embedded runtime. */
++const char *gamelib_id(void) { return GAMELIB_ID; }
+diff --git a/runtime/nvn/vulkan/device.c b/runtime/nvn/vulkan/device.c
+index 82e1ec6..f5a411a 100644
+--- a/runtime/nvn/vulkan/device.c
++++ b/runtime/nvn/vulkan/device.c
+@@ -2233,7 +2233,8 @@ void ui_window_init(void) {
+                                             ENV("LARECOMP_HOST_INPUT") || ENV("LARECOMP_BIND_TEST"));
+         if (scripted) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+     }
+-    window = SDL_CreateWindow("PokeV-Recomp - Pokémon Violet & Scarlet", win_w, win_h, wflags);
++    const char *nebby_title = getenv("NEBBY_GAME_TITLE");
++    window = SDL_CreateWindow(nebby_title && *nebby_title ? nebby_title : "Pokémon Violet", win_w, win_h, wflags);
+     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
+     rt_window_icon(window);
+     // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows
+diff --git a/runtime/paths.c b/runtime/paths.c
+index 313cb5a..4439838 100644
+--- a/runtime/paths.c
++++ b/runtime/paths.c
+@@ -362,7 +362,7 @@ void rt_paths_init(void) {
+ const char *rt_data_root(void) { return g_root; }
+ 
+ bool rt_resource(const char *name, const char *dev_rel, char *out, size_t n) {
+-    char c[4][1100] = {{0}};
++    char c[6][1100] = {{0}};
+     if (name) {
+         snprintf(c[0], sizeof c[0], "%s" SEP "%s", g_exe_dir, name);
+         snprintf(c[1], sizeof c[1], "%s" SEP ".." SEP "Resources" SEP "%s", g_exe_dir, name);  // .app/Contents/Resources
+@@ -371,7 +371,13 @@ bool rt_resource(const char *name, const char *dev_rel, char *out, size_t n) {
+         snprintf(c[2], sizeof c[2], "%s" SEP "%s", g_start, dev_rel);
+         snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/lasrecomp -> repo root
+     }
+-    for (int i = 0; i < 4; i++)
++    /* Nebby hosts the runtime from its own executable and stages the runtime
++     * tools inside the user's data folder. Check that folder too. */
++    if (g_root[0]) {
++        if (name) snprintf(c[4], sizeof c[4], "%s" SEP "%s", g_root, name);
++        if (dev_rel) snprintf(c[5], sizeof c[5], "%s" SEP "%s", g_root, dev_rel);
++    }
++    for (int i = 0; i < 6; i++)
+         if (c[i][0] && exists(c[i])) return (size_t)snprintf(out, n, "%s", c[i]) < n;  // (as is: a venv python must stay a link)
+     return false;
+ }
+@@ -835,6 +841,12 @@ void rt_paths_restart(void) {
+ 
+ // Window / Dock icon: icon.png shipped next to the exe or in the .app (none for a plain source build).
+ void rt_window_icon(SDL_Window *w) {
++    const char *nebby_icon = getenv("NEBBY_GAME_ICON");
++    if (nebby_icon && *nebby_icon) {
++        SDL_Surface *s = SDL_LoadPNG(nebby_icon);
++        if (s) SDL_SetWindowIcon(w, s), SDL_DestroySurface(s);
++        return;
++    }
+     char p[1100];
+     if (!rt_resource("icon.png", NULL, p, sizeof p)) return;
+     SDL_Surface *s = SDL_LoadPNG(p);

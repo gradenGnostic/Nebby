@@ -30,7 +30,7 @@ foreach(DEPENDENCY IN ITEMS prism imgui monocypher threadpool vma vulkan_headers
 endforeach()
 set(THREE_DS_RECOMP_ENABLE_VULKAN ON CACHE BOOL "Canonical Vulkan backend")
 set(THREE_DS_RECOMP_ENABLE_NRI ON CACHE BOOL "NRI native backend")
-set(THREE_DS_RECOMP_ENABLE_CACAO OFF CACHE BOOL "No optional effects" FORCE)
+set(THREE_DS_RECOMP_ENABLE_CACAO ON CACHE BOOL "Enable CACAO ambience occlusion" FORCE)
 set(THREE_DS_RECOMP_ENABLE_SSSR OFF CACHE BOOL "No optional reflections" FORCE)
 set(THREE_DS_RECOMP_ENABLE_NRI_UPSCALER_SDKS OFF CACHE BOOL "Native fidelity only" FORCE)
 set(THREE_DS_RECOMP_ENABLE_D3D12_NGX_PROVIDER OFF CACHE BOOL "Vulkan only" FORCE)

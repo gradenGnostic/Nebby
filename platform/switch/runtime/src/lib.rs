@@ -7,6 +7,8 @@
 //! the exact boundary instead of fabricating a result.
 #![allow(clippy::missing_safety_doc)]
 mod perf;
+mod moon_screen_policy;
+mod single_screen;
 use perf::{Perf, Stage as PerfStage};
 
 use std::ffi::{c_char, c_void, CStr};
@@ -322,6 +324,7 @@ pub unsafe extern "C" fn nebby_switch_moon_run(
         }
         if tick >= timing.frame {
             let measure = perf.begin();
+            single_screen::update(&process);
             let mut pad = NebbyPad::default();
             unsafe { nebby_switch_pad(&mut pad) };
             if let Some(gpu) = process.gpu.as_mut() {

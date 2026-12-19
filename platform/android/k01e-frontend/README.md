@@ -16,5 +16,5 @@ The device needs its own decrypted Moon CXI at the K01E application's private
 
 Unsupported PICA draws return an error through the production ABI; they are not
 replaced by a demo. GLES3.0 Shadow2D producer and nontrivial logic ops retain the
-explicit limitations documented in HANDOFF.md. Build success is not game proof;
+explicit limitations documented in the platform README. Build success is not game proof;
 record actual on-device command lists, draw counts and screenshots separately.

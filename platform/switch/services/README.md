@@ -6,7 +6,7 @@ Run from the repository root:
 python3 tools/switch/build_services.py
 ```
 
-The default SDK is `/tmp/opencode/nebby-devkitpro`; override with
+The default SDK is `/tmp/nebby-devkitpro`; override with
 `NEBBY_SWITCH_SDK` using a space-free SDK path. Builds always use one compiler
 worker. The script uses pinned, hash-verified nlohmann JSON single headers
 (including their license notices), reusing the PICA dependency cache when

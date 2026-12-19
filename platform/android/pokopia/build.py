@@ -10,7 +10,7 @@ from pokopia_optimizations import generated_optimization
 NDK=Path(os.environ.get('ANDROID_NDK_HOME','/opt/android-sdk/ndk/29.0.14206865'))
 BIN=NDK/'toolchains/llvm/prebuilt/linux-x86_64/bin'
 SDL=R/'platform/android/_deps/nemo-sdl3'
-ZSTD=next((R/'runtimes/nemo/source/external/deps/cpm/zstd').glob('*/lib'))
+ZSTD=Path('/usr/include')  # zstd.h header; the ARM64 static library is staged below
 
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def build(kind,jobs):

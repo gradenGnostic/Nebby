@@ -185,7 +185,7 @@ def prepare(project, original):
 def generate(project, jobs):
     verify(project)
     python = project / '.venv/bin/python'
-    if not python.is_file(): raise RuntimeError('Create workspace .venv and install numpy + lz4; see docs/POKOPIA.md')
+    if not python.is_file(): raise RuntimeError('Create workspace .venv and install numpy + lz4; see README.md')
     subprocess.run([str(python), str(project / 'source/recomp/gen.py'), '--exefs', str(project / 'exefs'),
                     '--out', str(project / 'generated'), '--jobs', str(jobs)], cwd=project / 'source', check=True)
     write_json(project / 'generation.json', {'generator_sha256': tree_hash(project / 'source/recomp'),

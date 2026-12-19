@@ -23,7 +23,7 @@ def sdk_environment():
     if not (sdk / "devkitA64/bin/aarch64-none-elf-gcc").is_file():
         raise RuntimeError("Missing devkitA64; run python3 tools/switch/bootstrap_toolchain.py")
     # GCC specs and upstream Makefiles split DEVKITPRO on whitespace.
-    link = Path("/tmp/opencode/nebby-devkitpro")
+    link = Path("/tmp/nebby-devkitpro")
     if (link.exists() or link.is_symlink()) and link.resolve() != sdk:
         raise RuntimeError(f"{link} points at another SDK; will not overwrite it")
     if not link.exists():

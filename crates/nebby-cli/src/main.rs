@@ -9,6 +9,22 @@ fn main() {
 fn run() -> Result<(), String> {
     let desktop = Desktop::new(default_root())?;
     let args:Vec<String>=std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s| s == "graphics") {
+        let status = nebby_desktop::enhancements::detect();
+        println!("{}\n{}\nDLL: {}\nLayer: {}", status.backend_version, status.diagnostic,
+            status.dll_path.as_deref().unwrap_or(std::path::Path::new("missing")).display(),
+            status.layer_path.as_deref().unwrap_or(std::path::Path::new("missing")).display());
+        if args.get(1).is_some_and(|s| s == "check") {
+            let settings = desktop.load().map(|c| c.global_enhancements).unwrap_or_default();
+            let mut plan = CommandPlan { executable: "/usr/bin/true".into(), arguments: vec![],
+                environment: [("NEBBY_RUNTIME".into(), args.get(2).cloned().unwrap_or_else(|| "pokopia_static".into()))].into(),
+                unset_environment: vec![], working_directory: desktop.root.to_string_lossy().into_owned() };
+            for note in nebby_desktop::enhancements::apply(&mut plan, &settings, &status) { println!("{note}"); }
+            println!("{}", serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?);
+            println!("Diagnostic plan only: no game launched; no scanout or pipeline performance measured.");
+        }
+        return Ok(());
+    }
     if args.first().is_some_and(|s|s=="pokopia") {
         return nebby_desktop::pokopia::run_cli(&args[1..],&desktop.root);
     }

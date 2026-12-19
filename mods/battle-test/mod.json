@@ -1,0 +1,11 @@
+{
+  "id": "battle-test",
+  "name": "Battle Test Hotkey",
+  "description": "F8 starts a Lusamine trainer battle from an idle field, without walking or grass. Test sessions use a private copy of your save profile. Experimental; requires Build / Update Recomp.",
+  "titles": ["0004000000175E00"],
+  "revisions": ["1.0"],
+  "platforms": ["desktop"],
+  "required_features": ["renderer", "input"],
+  "available": true,
+  "environment": {"NEBBY_BATTLE_TEST": "1"}
+}

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 
+@unittest.skipUnless(Path("/tmp/nebby-switch-refs/TriAevum-Switch").is_dir(), "external TriAevum-Switch reference checkout not present")
 class QuarantineAdaptTests(unittest.TestCase):
     def test_pinned_hooks_cover_destruction_and_completion(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,11 +1,22 @@
 {
- "id":"widescreen",
- "name":"Widescreen 16:9 (Experimental)",
- "description":"Expands the 3D view horizontally. Build / Update Recomp first. HUD separation is unfinished; some UI may stretch. Works with Detached Screens.",
- "titles":["0004000000175E00"],
- "revisions":["1.0"],
- "platforms":["desktop"],
- "required_features":["renderer","input"],
- "available":true,
- "environment":{"NEBBY_SCENE_ASPECT":"16:9"}
+  "id": "widescreen",
+  "name": "Widescreen 16:9 (Experimental)",
+  "description": "Aspect-aware 16:9/21:9 scene expansion with native HUD and battle-pane fitting. No stretching or cropped 3D view; menus stay pixel-correct. Use with Single Screen for full-window play.",
+  "titles": [
+    "0004000000175E00"
+  ],
+  "revisions": [
+    "1.0"
+  ],
+  "platforms": [
+    "desktop"
+  ],
+  "required_features": [
+    "renderer",
+    "input"
+  ],
+  "available": true,
+  "environment": {
+    "NEBBY_SCENE_ASPECT": "16:9"
+  }
 }

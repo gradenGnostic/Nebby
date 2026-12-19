@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuntimeBackend { NativeRecomp, Zakuro, Nemo, PokopiaStatic }
+pub enum RuntimeBackend { NativeRecomp, Zakuro, PokeVRecomp, PokopiaStatic }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LibraryTitle {
@@ -34,7 +34,7 @@ impl Library {
         let mut titles=catalog();
         for game in self.games.values().filter(|g|g.title_id.starts_with("01")) {
             if !titles.iter().any(|t|t.title_id==game.title_id){
-                titles.push(LibraryTitle{title_id:game.title_id.clone(),name:format!("Switch title {}",game.title_id),backend:RuntimeBackend::Nemo,compatible_region:None,compatible_revision:None,native_code_sha256:None});
+                titles.push(LibraryTitle{title_id:game.title_id.clone(),name:format!("Switch title {}",game.title_id),backend:RuntimeBackend::PokeVRecomp,compatible_region:None,compatible_revision:None,native_code_sha256:None});
             }
         }
         titles
@@ -65,7 +65,8 @@ pub fn catalog() -> Vec<LibraryTitle> {
         ("0004000000055E00", "Pokémon Y", RuntimeBackend::Zakuro),
         ("000400000011C400", "Pokémon Omega Ruby", RuntimeBackend::Zakuro),
         ("000400000011C500", "Pokémon Alpha Sapphire", RuntimeBackend::NativeRecomp),
-        ("01008F6008C5E000", "Pokémon Violet", RuntimeBackend::Nemo),
+        ("01008F6008C5E000", "Pokémon Violet", RuntimeBackend::PokeVRecomp),
+        ("0100A3D008C5C000", "Pokémon Scarlet", RuntimeBackend::PokeVRecomp),
         ("0400A3A01EE4C000", "Pokémon Pokopia", RuntimeBackend::PokopiaStatic),
     ].into_iter().map(|(id,name,backend)|LibraryTitle {
         title_id:id.into(), name:name.into(), backend,
@@ -92,7 +93,7 @@ mod tests {
     use super::*;
     #[test] fn moon_and_alpha_are_native() {
         let titles=catalog();
-        assert_eq!(titles.len(),10);
+        assert_eq!(titles.len(),11);
         assert_eq!(titles.iter().filter(|t|t.backend==RuntimeBackend::NativeRecomp).count(),2);
         assert_eq!(titles[0].name,"Pokémon Moon");
     }
@@ -112,9 +113,9 @@ mod tests {
     }
     #[test]fn switch_titles_have_separate_backend(){
         let mut library=Library::default();let game=ImportedGame{title_id:"0100000000001000".into(),content_path:"owned-switch-root".into(),region:"Switch".into(),revision:"NSO fixture".into(),code_sha256:"identity".into(),last_played:None};library.games.insert(game.title_id.clone(),game);
-        assert_eq!(library.catalog().last().unwrap().backend,RuntimeBackend::Nemo);
-        assert_eq!(catalog().iter().find(|t|t.title_id=="01008F6008C5E000").unwrap().backend,RuntimeBackend::Nemo);
-        let restored:Library=serde_json::from_str(&serde_json::to_string(&library).unwrap()).unwrap();assert_eq!(restored.catalog().last().unwrap().backend,RuntimeBackend::Nemo);
+        assert_eq!(library.catalog().last().unwrap().backend,RuntimeBackend::PokeVRecomp);
+        assert_eq!(catalog().iter().find(|t|t.title_id=="01008F6008C5E000").unwrap().backend,RuntimeBackend::PokeVRecomp);
+        let restored:Library=serde_json::from_str(&serde_json::to_string(&library).unwrap()).unwrap();assert_eq!(restored.catalog().last().unwrap().backend,RuntimeBackend::PokeVRecomp);
     }
     #[test] fn matching_label_does_not_bypass_code_identity(){
         let moon=&catalog()[0];

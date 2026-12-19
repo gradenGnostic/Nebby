@@ -263,6 +263,35 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
         SDL_GetWindowPosition(mWnd,&mWindowedGeometry.x,&mWindowedGeometry.y);
         SDL_GetWindowSize(mWnd,&mWindowedGeometry.w,&mWindowedGeometry.h);
     }
+    if (windowedFullscreen) {
+        // Use a borderless desktop-sized window instead of relying on the
+        // compositor's SDL fullscreen transition. This is deterministic on
+        // Wayland/KWin and keeps the surface pinned to (0,0) instead of
+        // leaving a 1920x1080 window at the top-right of a larger desktop.
+        int display = display_in_use >= 0 ? display_in_use : 0;
+        SDL_Rect bounds{};
+        if (SDL_GetDisplayBounds(display, &bounds) != 0) {
+            bounds = {0, 0, mWindowedGeometry.w, mWindowedGeometry.h};
+        }
+        if (on) {
+            std::fprintf(stderr, "MOON_BORDERLESS_FULLSCREEN display=%d x=%d y=%d w=%d h=%d\n",
+                         display, bounds.x, bounds.y, bounds.w, bounds.h);
+            SDL_SetWindowBordered(mWnd, SDL_FALSE);
+            SDL_SetWindowPosition(mWnd, bounds.x, bounds.y);
+            SDL_SetWindowSize(mWnd, bounds.w, bounds.h);
+            mFullScreen = true;
+        } else {
+            SDL_SetWindowBordered(mWnd, SDL_TRUE);
+            SDL_SetWindowPosition(mWnd, mWindowedGeometry.x, mWindowedGeometry.y);
+            SDL_SetWindowSize(mWnd, mWindowedGeometry.w, mWindowedGeometry.h);
+            mFullScreen = false;
+        }
+        mExclusiveDisplayModeConfigured = false;
+        if (mOnFullscreenChanged != nullptr && call_callback) {
+            mOnFullscreenChanged(on);
+        }
+        return;
+    }
     if (on && (windowedFullscreen ||
                !mExclusiveDisplayModeConfigured)) {
         SDL_DisplayMode mode;
@@ -290,6 +319,26 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
         SPDLOG_ERROR(SDL_GetError());
     }
 #endif
+    if (on) {
+        // Windowed fullscreen must be pinned to the display origin. Some
+        // Wayland/KWin compositors otherwise keep the old window position and
+        // leave a 1920x1080 surface anchored at the top-right of a larger
+        // desktop.
+        int display = display_in_use >= 0 ? display_in_use : 0;
+        SDL_Rect bounds{};
+        if (SDL_GetDisplayBounds(display, &bounds) == 0) {
+            std::fprintf(stderr, "MOON_FULLSCREEN_BOUNDS display=%d x=%d y=%d w=%d h=%d\n",
+                         display, bounds.x, bounds.y, bounds.w, bounds.h);
+            SDL_SetWindowBordered(mWnd, SDL_FALSE);
+            SDL_SetWindowPosition(mWnd, bounds.x, bounds.y);
+            SDL_SetWindowSize(mWnd, bounds.w, bounds.h);
+        } else {
+            std::fprintf(stderr, "MOON_FULLSCREEN_BOUNDS_FAILED display=%d err=%s\n",
+                         display, SDL_GetError());
+        }
+    } else {
+        SDL_SetWindowBordered(mWnd, SDL_TRUE);
+    }
     mExclusiveDisplayModeConfigured = false;
 
     if (!on) {
@@ -693,6 +742,8 @@ void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int3
 }
 
 void GfxWindowBackendSDL2::SetDimensions(uint32_t width, uint32_t height, int32_t posX, int32_t posY) {
+    std::fprintf(stderr, "MOON_SET_DIMENSIONS request=%ux%u+%d+%d full=%d\n",
+                 width, height, posX, posY, mFullScreen ? 1 : 0);
 #ifdef __ANDROID__
     // The Activity/SurfaceHolder owns mobile output size. SDL_SetWindowSize only
     // changes SDL's logical dimensions here, not the Android buffer; accepting a
@@ -705,6 +756,18 @@ void GfxWindowBackendSDL2::SetDimensions(uint32_t width, uint32_t height, int32_
         mWindowHeight = static_cast<int>(actualHeight);
     }
 #else
+    if (mFullScreen && mWnd) {
+        // A fullscreen desktop window owns the monitor geometry. Presentation
+        // settings can still carry the old windowed size; applying it here was
+        // what anchored the game at 1920x1080 in the top-right of a larger
+        // desktop after F11/fullscreen.
+        uint32_t actualWidth = 0, actualHeight = 0;
+        int32_t actualX = 0, actualY = 0;
+        GetDimensions(&actualWidth, &actualHeight, &actualX, &actualY);
+        mWindowWidth = static_cast<int>(actualWidth);
+        mWindowHeight = static_cast<int>(actualHeight);
+        return;
+    }
     mWindowWidth = width;
     mWindowHeight = height;
     FitDesktopWindow(mWnd,mWindowWidth,mWindowHeight,posX,posY);

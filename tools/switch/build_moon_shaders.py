@@ -106,7 +106,7 @@ def main():
     p.add_argument("--input-dir", type=Path, help="Use existing canonical *.vert/*.frag dumps; skip launch")
     p.add_argument("--plan", type=Path, default=OUT / "logs/desktop-launch-plan.json")
     p.add_argument("--donor", type=Path, default=Path(os.environ.get("NEBBY_PICA_DONOR", "/tmp/nebby-switch-refs/TriAevum-Switch")))
-    p.add_argument("--uam", type=Path, default=Path("/tmp/opencode/nebby-devkitpro/tools/bin/uam"))
+    p.add_argument("--uam", type=Path, default=Path("/tmp/nebby-devkitpro/tools/bin/uam"))
     a = p.parse_args()
     source_dir = (a.input_dir or OUT / "moon-shader-sources").resolve()
     destination = OUT / "moon-shaders"

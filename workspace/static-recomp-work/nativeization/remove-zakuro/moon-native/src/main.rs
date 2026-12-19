@@ -5,6 +5,8 @@ use pokemon3ds_runtime::{process::{image::{NativeProcessImage,TitleProfile},owne
 use std::{ffi::c_void,ptr::addr_of,path::Path};
 #[cfg(nebby_scene_projection)]
 mod screen_policy;
+#[cfg(nebby_battle_test)]
+mod battle_test_profile;
 unsafe extern "C"{static recomp_abi:u32;static recomp_entry_count:u32;static recomp_entries:u8;static recomp_module_count:u32;static recomp_modules:u8;}
 fn console_identity(root:&Path)->std::io::Result<u64>{
     use std::io::Write;
@@ -39,6 +41,16 @@ fn main(){
         println!("modern_camera_axes={}",cfg!(nebby_modern_camera));
         println!("scene_projection={}",cfg!(nebby_scene_projection)||cfg!(nebby_alpha_mods));return;
     }
+    #[cfg(nebby_battle_test)]
+    let battle_test_sandbox=if std::env::var("NEBBY_BATTLE_TEST").as_deref()==Ok("1") {
+        let original=std::path::PathBuf::from(std::env::var_os("POKEMOON_NATIVE_FS_ROOT").expect("Battle Test requires an existing profile to copy"));
+        let sandbox=battle_test_profile::create(&original,&std::env::temp_dir()).expect("Battle Test sandbox creation failed; original profile will not be used");
+        eprintln!("MOON_BATTLE_TEST sandbox={} original={} (never copied back)",sandbox.display(),original.display());
+        // Before opening native libraries, creating a process or starting host
+        // workers; all filesystem consumers receive only the copied root.
+        unsafe{std::env::set_var("POKEMOON_NATIVE_FS_ROOT",&sandbox);}
+        Some(sandbox)
+    }else{None};
     env_logger::init();
     let args:Vec<_>=std::env::args().collect();assert_eq!(args.len(),4,"pokemoon-native <game> <profile> <native CTR library>");
     let image=NativeProcessImage::open(Path::new(&args[1]),TitleProfile::load(Path::new(&args[2])).unwrap()).unwrap();
@@ -76,6 +88,7 @@ fn main(){
         fn moon_battle_policy_query(query:Option<unsafe extern "C" fn()->u32>);
         fn moon_battle_page_observer(observer:Option<unsafe extern "C" fn(u32)>);
         fn moon_battle_touch_observer(observer:Option<unsafe extern "C" fn(u32)>);
+        fn moon_battle_z_observer(observer:Option<unsafe extern "C" fn(u32)>);
     }
     #[cfg(nebby_scene_projection)]
     unsafe{moon_scene_projection_observer(window.scene_projection_observer());}
@@ -88,7 +101,11 @@ fn main(){
     #[cfg(nebby_scene_projection)]
     unsafe{moon_battle_touch_observer(window.title_observer_u32(c"moon_battle_touch_observed"));}
     #[cfg(nebby_scene_projection)]
+    unsafe{moon_battle_z_observer(window.title_observer_u32(c"moon_battle_z_observed"));}
+    #[cfg(nebby_scene_projection)]
     let screen_context=window.title_observer_u32(c"moon_single_screen_context");
+    #[cfg(nebby_battle_test)]
+    let battle_test_request=window.title_query_u32(c"moon_battle_test_request");
     let audio=pokemon3ds_runtime::platform::audio::Audio::open(32728.498).map_err(|error|{eprintln!("native host audio unavailable, continuing without host sound: {error}");error}).ok();
     let started=std::time::Instant::now();
     let mut host_pacer=pokemon3ds_runtime::execution::pump::HostPacer::default();
@@ -112,6 +129,18 @@ fn main(){
                 let (base,size)=battle.map_or((0,0),|m|(m.base,m.size));
                 unsafe{moon_battle_module(base,size);}
                 if let Some(publish)=screen_context { unsafe{publish(screen_policy::context(&process));} }
+            }
+            #[cfg(nebby_battle_test)]
+            {
+                unsafe extern "C" {fn moon_battle_test_frame(request:u32,allowed:u32,field:u32,battle:u32);}
+                let modules=&process.loader.loader.registry.modules;
+                let is=|name:&str,wanted:&str| name.strip_suffix(".cro").unwrap_or(name).eq_ignore_ascii_case(wanted);
+                let field=modules.iter().find(|m|is(&m.name,"FieldRo"));
+                let blocked=modules.iter().any(|m|["Battle","TitleMenu","MovieLib","Save"].iter().any(|wanted|is(&m.name,wanted)));
+                let allowed=battle_test_sandbox.is_some()&&window.focused()&&!blocked&&screen_policy::context(&process)==6;
+                let request=battle_test_request.map_or(0,|query|unsafe{query()});
+                let battle=modules.iter().any(|m|is(&m.name,"Battle"));
+                unsafe{moon_battle_test_frame(request,u32::from(allowed),field.map_or(0,|m|m.base),u32::from(battle));}
             }
             let p=&mut *process;let services=p.services.as_mut().unwrap();
             let mut input=window.input();gamepads.sample(&mut input,window.focused());

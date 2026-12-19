@@ -1,0 +1,1112 @@
+diff --git a/runtime/services/bsd.c b/runtime/services/bsd.c
+index 1a2a778..663c912 100644
+--- a/runtime/services/bsd.c
++++ b/runtime/services/bsd.c
+@@ -1029,7 +1029,7 @@ static void bsd_getsockopt(BsdSocket *bs, IpcReq *req, IpcResp *resp) {
+ static void bsd_handler(Service *s, IpcReq *req, IpcResp *resp) {
+     (void)s;
+     net_platform_init();
+-    bool on = net_is_enabled();
++    bool on = net_is_enabled() || net_ldn_enabled();
+     if (net_trace_enabled()) LOG("[bsd] %s cmd %u (enabled=%d)\n", s->name, req->cmd, on);
+ 
+     switch (req->cmd) {
+@@ -1064,6 +1064,7 @@ static void bsd_handler(Service *s, IpcReq *req, IpcResp *resp) {
+         setsockopt(hs, SOL_SOCKET, SO_NOSIGPIPE, (const char *)&one, sizeof one);
+ #endif
+         int fd = alloc_fd(hs, dom, typ, proto);
++        if (net_trace_enabled()) LOG("[bsd] Socket(%d,%d,%d) -> fd=%d\n", dom, typ, proto, fd);
+         if (fd < 0) {
+             net_sock_close(hs);
+             set_bsd_ret(resp, -1, BSD_EMFILE);
+@@ -1106,6 +1107,7 @@ static void bsd_handler(Service *s, IpcReq *req, IpcResp *resp) {
+ 
+     int32_t fd = IN(int32_t, 0);
+     if (req->cmd == 26) {  // Close(fd)
++        if (net_trace_enabled()) LOG("[bsd] Close fd=%d\n", fd);
+         pthread_mutex_lock(&g_bsd_lock);
+         BsdSocket *bs = (fd >= 0 && fd < MAX_BSD_FDS) ? g_fds[fd] : NULL;
+         if (bs) {
+@@ -1164,6 +1166,7 @@ static void bsd_handler(Service *s, IpcReq *req, IpcResp *resp) {
+         if (tmp_nb) apply_host_nonblocking(bs->sock, true);
+ #endif
+         int r = (int)recv(bs->sock, (char *)(uintptr_t)b->addr, (int)b->size, hf);
++        if (net_trace_enabled()) LOG("[bsd] Recv fd=%d cap=%u -> %d\n", fd, b->size, r);
+         int err = r < 0 ? net_last_bsd_errno(false) : 0;
+         if (tmp_nb) apply_host_nonblocking(bs->sock, false);
+         if (r < 0 && zr && err == BSD_EAGAIN) r = 0, err = 0;
+@@ -1208,6 +1211,7 @@ static void bsd_handler(Service *s, IpcReq *req, IpcResp *resp) {
+         if (tmp_nb) apply_host_nonblocking(bs->sock, true);
+ #endif
+         int r = (int)send(bs->sock, (const char *)(uintptr_t)b->addr, (int)b->size, translate_send_recv_flags(flags));
++        if (net_trace_enabled()) LOG("[bsd] Send fd=%d size=%u -> %d\n", fd, b->size, r);
+         int err = r < 0 ? net_last_bsd_errno(false) : 0;
+         if (tmp_nb) apply_host_nonblocking(bs->sock, false);
+         nxe_tx(bs, r, NULL, 0);
+@@ -1274,6 +1278,17 @@ static void bsd_handler(Service *s, IpcReq *req, IpcResp *resp) {
+         int r = is_conn ? connect(bs->sock, (const struct sockaddr *)&ss, slen)
+                         : bind(bs->sock, (const struct sockaddr *)&ss, slen);
+         int cerr = r == 0 ? 0 : net_last_bsd_errno(is_conn);
++        if (net_trace_enabled()) {
++            if (ss.ss_family == AF_INET) {
++                const struct sockaddr_in *in4 = (const struct sockaddr_in *)&ss;
++                char ip[INET_ADDRSTRLEN] = {0}; inet_ntop(AF_INET, &in4->sin_addr, ip, sizeof ip);
++                LOG("[bsd] %s fd=%d %s:%u -> %d errno=%d\n", is_conn ? "Connect" : "Bind", fd, ip, ntohs(in4->sin_port), r, cerr);
++            } else {
++                LOG("[bsd] %s fd=%d family=%d -> %d errno=%d\n", is_conn ? "Connect" : "Bind", fd, ss.ss_family, r, cerr);
++            }
++        }
++        if (cerr && (net_trace_enabled() || net_ldn_enabled()))
++            LOG("[bsd] %s fd=%d failed errno=%d\n", is_conn ? "Connect" : "Bind", fd, cerr);
+         if (nc != NXE_HOST_OTHER) {
+             bs->nxe_class = (uint8_t)nc;
+             LOG("[npln-stage] tcp connect %s: %s\n", nxe_host_class_name(nc),
+diff --git a/runtime/services/ldn.c b/runtime/services/ldn.c
+index 834f097..9e04789 100644
+--- a/runtime/services/ldn.c
++++ b/runtime/services/ldn.c
+@@ -1,137 +1,735 @@
+-// ldn:u - local wireless communication (nn::ldn). Minimal HLE implementation for Pokémon Scarlet & Violet:
+-// provides the IUserServiceCreator factory (cmd 0) and IUserLocalCommunicationService lifecycle (GetState,
+-// AttachStateChangeEvent, Initialize, Finalize, Initialize2) so nn::ldn::Initialize() succeeds without
+-// crashing on a null service pointer, while rejecting active Local Wireless operations with controlled
+-// module-203 LDN errors (no fake networks, lobbies, or peers).
++// ldn:u - local wireless HLE, backed by NebbyLDN.
++//
++// The game owns Pia and the game protocols. This service owns only the LDN control plane:
++// Initialize/Finalize, access-point creation, the 0x480-byte NetworkInfo, the state event and the
++// ldn_mitm control exchange on TCP/UDP 11452.  LDN Bridge/Ryujinx's ldn_mitm protocol is used
++// between this process and the NebbyLDN helper; the ESP32/TAP data plane and the retail console are
++// handled by the helper.  No peers, rooms or packets are synthesized here.
++//
++// Linux first.  The control server is POSIX-only; Windows reports the old controlled error until a
++// Windows transport is added.
++#include <assert.h>
++#include <errno.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
++#include <time.h>
+ 
+ #include "../hle.h"
+ #include "../ipc.h"
++#include "net_common.h"
+ 
+ enum {
+     LDN_STATE_NONE = 0,
+     LDN_STATE_INITIALIZED = 1,
++    LDN_STATE_ACCESS_POINT = 2,
++    LDN_STATE_AP_CREATED = 3,
++    LDN_STATE_STATION = 4,
++    LDN_STATE_STATION_CONNECTED = 5,
++    LDN_STATE_ERROR = 6,
+ };
+ 
+-// Horizon OS ErrorModule::LDN (203 = 0xCB, error prefix 2203-xxxx).
+ #define LDN_RESULT(desc) (203u | ((uint32_t)(desc) << 9))
+-#define LDN_RESULT_DISABLED LDN_RESULT(22)   // 0x2CCB: local wireless disabled / unavailable
+-#define LDN_RESULT_BAD_STATE LDN_RESULT(32)  // 0x40CB: operation invalid in current LDN state
++#define LDN_RESULT_DISABLED LDN_RESULT(22)
++#define LDN_RESULT_BAD_STATE LDN_RESULT(32)
++#define LDN_RESULT_NOT_IMPLEMENTED LDN_RESULT(33)
++
++#define LDN_NETWORK_INFO_SIZE 0x480
++#define LDN_NODE_INFO_SIZE 0x40
++#define LDN_ADVERTISE_MAX 0x180
++#define LDN_NODE_MAX 8
++#define LDN_MITM_MAGIC 0x11451400u
++#define LDN_MITM_PORT 11452
++#define LDN_MITM_HEADER 12
++
++#pragma pack(push, 1)
++typedef struct {
++    uint32_t ip;
++    uint8_t mac[6];
++    int8_t node_id;
++    int8_t connected;
++    char name[33];
++    uint8_t unk1;
++    int16_t version;
++    uint8_t unk2[16];
++} LdnNode;
++typedef struct {
++    uint64_t local_communication_id;
++    uint16_t unk0;
++    uint16_t scene_id;
++    uint32_t unk1;
++    uint8_t session[16];
++    uint8_t bssid[6];
++    uint8_t ssid_len;
++    char ssid[33];
++    int16_t channel;
++    int8_t link_level;
++    uint8_t network_type;
++    uint32_t unk2;
++    uint8_t security[16];
++    uint16_t security_mode;
++    uint8_t accept_policy;
++    uint8_t unk3[3];
++    uint8_t node_count_max;
++    uint8_t node_count;
++    LdnNode nodes[LDN_NODE_MAX];
++    uint16_t unk4;
++    uint16_t advertise_size;
++    uint8_t advertise[LDN_ADVERTISE_MAX];
++    uint8_t unk5[140];
++    uint64_t authentication_id;
++} LdnNetworkInfo;
++typedef struct {
++    uint64_t local_communication_id;
++    uint8_t unk1[2];
++    uint16_t scene_id;
++    uint8_t unk2[4];
++    uint16_t channel;
++    uint8_t node_count_max;
++    uint8_t unk3;
++    uint16_t local_communication_version;
++    uint8_t unk4[10];
++} LdnNetworkConfig;
++typedef struct {
++    uint16_t security_mode;
++    uint16_t passphrase_size;
++    uint8_t passphrase[64];
++} LdnSecurityConfig;
++typedef struct {
++    char user_name[33];
++    uint8_t unk[15];
++} LdnUserConfig;
++typedef struct {
++    LdnSecurityConfig security;
++    LdnUserConfig user;
++    uint8_t unk[4];
++    LdnNetworkConfig network;
++} LdnCreateNetworkConfig;
++static_assert(sizeof(LdnNode) == LDN_NODE_INFO_SIZE, "ldn NodeInfo layout");
++static_assert(sizeof(LdnNetworkInfo) == LDN_NETWORK_INFO_SIZE, "ldn NetworkInfo layout");
++static_assert(sizeof(LdnNetworkConfig) == 32, "ldn NetworkConfig layout");
++#pragma pack(pop)
+ 
+ typedef struct {
+     uint32_t state;
+     uint32_t version;
+ } LdnUserState;
++typedef struct {
++    int fd;
++    uint8_t buf[2048];
++    size_t used;
++    int node;
++} LdnClient;
+ 
+-// Single static unsignaled KEvent backing AttachStateChangeEvent (cmd 100).
+-// runtime/kernel.c's handle_close() clears the handle slot and decrements refs without freeing KObject;
+-// using a pinned static KEvent (refs initialized to 1) guarantees zero heap leaks across repeated
+-// Initialize/Finalize cycles, zero leaked writable handles, and zero use-after-free if the guest keeps
+-// readable event handles open after closing IUserLocalCommunicationService.
+-static KEvent g_ldn_state_event = {
+-    .type = KOBJ_EVENT,
+-    .refs = 1,
+-    .signaled = false,
+-};
++typedef struct {
++    pthread_mutex_t lock;
++    uint32_t state;
++    uint32_t version;
++    uint64_t local_communication_id;
++    uint16_t scene_id;
++    uint16_t channel;
++    uint16_t local_communication_version;
++    uint8_t node_count_max;
++    uint8_t session[16];
++    char ip[32];
++    uint8_t mac[6];
++    char name[33];
++    uint8_t advertise[LDN_ADVERTISE_MAX];
++    uint16_t advertise_size;
++    LdnNode nodes[LDN_NODE_MAX];
++    uint8_t node_count;
++    int server_running;
++    int udp_fd;
++    int tcp_fd;
++    LdnClient clients[LDN_NODE_MAX];
++    pthread_t thread;
++} LdnState;
++
++static LdnState g;
++static KEvent g_ldn_state_event = { .type = KOBJ_EVENT, .refs = 1, .signaled = false };
++
++static void ldn_signal(void) {
++    pthread_mutex_lock(&g_klock);
++    kernel_signal(&g_ldn_state_event);
++    pthread_mutex_unlock(&g_klock);
++}
++
++static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
++static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
++static uint64_t rd64(const uint8_t *p) { return (uint64_t)rd32(p) | ((uint64_t)rd32(p + 4) << 32); }
++static void wr16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
++static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
++static void wr64(uint8_t *p, uint64_t v) { wr32(p, (uint32_t)v); wr32(p + 4, (uint32_t)(v >> 32)); }
++
++static const char *ldn_env(const char *name, const char *fallback) {
++    const char *v = getenv(name);
++    return v && *v ? v : fallback;
++}
++
++static int ldn_session_from_hex(const char *text, uint8_t out[16]) {
++    if (!text || strlen(text) != 32) return 0;
++    for (int i = 0; i < 16; i++) {
++        unsigned int v;
++        if (sscanf(text + i * 2, "%2x", &v) != 1) return 0;
++        out[i] = (uint8_t)v;
++    }
++    return 1;
++}
++static void ldn_session_random(uint8_t out[16]) {
++    FILE *f = fopen("/dev/urandom", "rb");
++    if (f) {
++        size_t n = fread(out, 1, 16, f);
++        fclose(f);
++        if (n == 16) return;
++    }
++    uint64_t seed = (uint64_t)time(NULL) ^ (uint64_t)(uintptr_t)out ^ (uint64_t)getpid();
++    for (int i = 0; i < 16; i++) {
++        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
++        out[i] = (uint8_t)(seed >> 33);
++    }
++}
++
++static int ldn_parse_ip(const char *ip, uint32_t *out_net) {
++    struct in_addr a;
++    if (!ip || inet_pton(AF_INET, ip, &a) != 1) return 0;
++    *out_net = a.s_addr;
++    return 1;
++}
++
++static void ldn_mac_from_ip(const char *ip, uint8_t mac[6]) {
++    uint32_t a = 0;
++    ldn_parse_ip(ip, &a);
++    const uint8_t *b = (const uint8_t *)&a;
++    mac[0] = 0x02;
++    mac[1] = 0x00;
++    memcpy(mac + 2, b, 4);
++}
++
++static void ldn_parse_mac(const char *text, uint8_t mac[6]) {
++    unsigned int v[6];
++    if (text && sscanf(text, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
++        for (int i = 0; i < 6; i++) mac[i] = (uint8_t)v[i];
++    }
++}
++
++static void ldn_node0_init(char *ip_out, uint8_t mac_out[6], char *name_out) {
++    const char *ip = ldn_env("NEBBY_LDN_IP", "169.254.86.1");
++    snprintf(ip_out, 32, "%s", ip);
++    ldn_parse_mac(getenv("NEBBY_LDN_MAC"), mac_out);
++    if (mac_out[0] == 0 && mac_out[1] == 0) ldn_mac_from_ip(ip, mac_out);
++    snprintf(name_out, 33, "%s", ldn_env("NEBBY_LDN_NAME", "Nebby"));
++}
++
++static void ldn_build_info_locked(LdnNetworkInfo *out) {
++    memset(out, 0, sizeof *out);
++    out->local_communication_id = g.local_communication_id;
++    out->scene_id = g.scene_id;
++    memcpy(out->session, g.session, 16);
++    memcpy(out->bssid, g.mac, 6);
++    char ssid[33];
++    for (int i = 0; i < 16; i++) snprintf(ssid + i * 2, 3, "%02x", g.session[i]);
++    out->ssid_len = 32;
++    memcpy(out->ssid, ssid, 32);
++    out->channel = (int16_t)g.channel;
++    out->link_level = 3;
++    out->network_type = 2; // LDN
++    out->security_mode = 1;
++    out->accept_policy = 0;
++    out->node_count_max = g.node_count_max ? g.node_count_max : 2;
++    out->node_count = g.node_count ? g.node_count : 1;
++    memcpy(out->nodes, g.nodes, sizeof g.nodes);
++    out->advertise_size = g.advertise_size;
++    memcpy(out->advertise, g.advertise, g.advertise_size);
++    out->authentication_id = 0;
++}
++
++static void ldn_build_config_locked(LdnNetworkConfig *out) {
++    memset(out, 0, sizeof *out);
++    out->local_communication_id = g.local_communication_id;
++    out->scene_id = g.scene_id;
++    out->channel = g.channel;
++    out->node_count_max = g.node_count_max ? g.node_count_max : 2;
++    out->local_communication_version = g.local_communication_version;
++}
++
++static void ldn_setup_node0_locked(void) {
++    char ip[32] = {0};
++    uint8_t mac[6] = {0};
++    char name[33] = {0};
++    ldn_node0_init(ip, mac, name);
++    snprintf(g.ip, sizeof g.ip, "%s", ip);
++    memcpy(g.mac, mac, 6);
++    memcpy(g.name, name, sizeof g.name);
++    memset(&g.nodes[0], 0, sizeof g.nodes[0]);
++    ldn_parse_ip(ip, &g.nodes[0].ip);
++    memcpy(g.nodes[0].mac, mac, 6);
++    g.nodes[0].node_id = 0;
++    g.nodes[0].connected = 1;
++    memcpy(g.nodes[0].name, name, sizeof g.nodes[0].name);
++    g.nodes[0].version = (int16_t)g.local_communication_version;
++    g.node_count = 1;
++}
++
++// --- ldn_mitm codec ---------------------------------------------------------
++static int cobs_decode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, size_t *out_n) {
++    size_t o = 0, i = 0;
++    while (i < n) {
++        uint8_t code = in[i++];
++        if (code == 0) return -1;
++        for (uint8_t k = 1; k < code; k++) {
++            if (i >= n || o >= cap) return -1;
++            out[o++] = in[i++];
++        }
++        if (code != 255 && i < n) {
++            if (o >= cap) return -1;
++            out[o++] = 0;
++        }
++    }
++    *out_n = o;
++    return 0;
++}
++static int ldn_mitm_decode(const uint8_t *buf, size_t n, uint8_t *type, uint8_t *payload, size_t cap, size_t *payload_n) {
++    if (n < LDN_MITM_HEADER) return -1;
++    if (rd32(buf) != LDN_MITM_MAGIC) return -1;
++    uint8_t compressed = buf[4 + 1];
++    uint16_t wire = rd16(buf + 6);
++    uint16_t declared = rd16(buf + 8);
++    if ((size_t)wire + LDN_MITM_HEADER > n) return -1;
++    const uint8_t *body = buf + LDN_MITM_HEADER;
++    if (!compressed) {
++        if (wire > cap) return -1;
++        memcpy(payload, body, wire);
++        *payload_n = wire;
++    } else {
++        size_t got = 0;
++        if (cobs_decode(body, wire, payload, cap, &got) != 0) return -1;
++        if (got != declared) return -1;
++        *payload_n = got;
++    }
++    *type = buf[4];
++    return 0;
++}
++static int ldn_mitm_encode(uint8_t type, const uint8_t *payload, size_t size, uint8_t *out, size_t cap) {
++    if (size > 0xFFFF || cap < LDN_MITM_HEADER + size) return -1;
++    wr32(out, LDN_MITM_MAGIC);
++    out[4] = type;
++    out[5] = 0;
++    wr16(out + 6, (uint16_t)size);
++    wr16(out + 8, (uint16_t)size);
++    out[10] = out[11] = 0;
++    memcpy(out + LDN_MITM_HEADER, payload, size);
++    return (int)(LDN_MITM_HEADER + size);
++}
++
++static int ldn_send_all(int fd, const uint8_t *buf, size_t len) {
++    while (len) {
++        ssize_t n = send(fd, buf, len, MSG_NOSIGNAL);
++        if (n <= 0) return -1;
++        buf += n;
++        len -= (size_t)n;
++    }
++    return 0;
++}
++
++static void ldn_sync_clients(void) {
++    LdnNetworkInfo info;
++    uint8_t packet[LDN_MITM_HEADER + sizeof info];
++    LdnClient clients[LDN_NODE_MAX];
++    int n = 0;
++    pthread_mutex_lock(&g.lock);
++    ldn_build_info_locked(&info);
++    for (int i = 0; i < LDN_NODE_MAX; i++) {
++        if (g.clients[i].fd >= 0 && g.clients[i].node >= 0) clients[n++] = g.clients[i];
++    }
++    pthread_mutex_unlock(&g.lock);
++    int len = ldn_mitm_encode(3, (const uint8_t *)&info, sizeof info, packet, sizeof packet);
++    if (len < 0) return;
++    for (int i = 0; i < n; i++) {
++        if (ldn_send_all(clients[i].fd, packet, (size_t)len) != 0) {
++            shutdown(clients[i].fd, SHUT_RDWR);
++        }
++    }
++}
++
++static void ldn_drop_client(int idx, int reason) {
++    pthread_mutex_lock(&g.lock);
++    LdnClient *c = &g.clients[idx];
++    if (c->fd >= 0) {
++        close(c->fd);
++        c->fd = -1;
++        c->used = 0;
++    }
++    int node = c->node;
++    c->node = -1;
++    if (node > 0 && node < LDN_NODE_MAX) {
++        memset(&g.nodes[node], 0, sizeof g.nodes[node]);
++        g.nodes[node].node_id = (int8_t)node;
++        if (g.node_count > 1) g.node_count--;
++    }
++    pthread_mutex_unlock(&g.lock);
++    if (node > 0) LOG("[ldn] station left: node %d (reason %d)\n", node, reason);
++    ldn_signal();
++    ldn_sync_clients();
++}
++
++static void ldn_handle_connect(int idx, const uint8_t *payload, size_t size) {
++    if (size < LDN_NODE_INFO_SIZE) return;
++    LdnNode incoming;
++    memcpy(&incoming, payload, sizeof incoming);
++    int slot = -1;
++    pthread_mutex_lock(&g.lock);
++    for (int i = 1; i < LDN_NODE_MAX; i++) {
++        if (g.nodes[i].connected == 0) { slot = i; break; }
++    }
++    if (slot < 0) {
++        pthread_mutex_unlock(&g.lock);
++        LOG("[ldn] Connect refused: no free node\n");
++        return;
++    }
++    incoming.node_id = (int8_t)slot;
++    incoming.connected = 1;
++    g.nodes[slot] = incoming;
++    g.node_count = (uint8_t)(slot + 1);
++    g.clients[idx].node = slot;
++    pthread_mutex_unlock(&g.lock);
++    char ip[INET_ADDRSTRLEN] = {0};
++    struct in_addr a;
++    a.s_addr = incoming.ip;
++    inet_ntop(AF_INET, &a, ip, sizeof ip);
++    LOG("[ldn] station joined: node %d ip=%s mac=%02x:%02x:%02x:%02x:%02x:%02x name='%s' version=%d\n",
++        slot, ip, incoming.mac[0], incoming.mac[1], incoming.mac[2], incoming.mac[3], incoming.mac[4], incoming.mac[5],
++        incoming.name, incoming.version);
++    ldn_signal();
++    ldn_sync_clients();
++}
++
++static void ldn_handle_client_read(int idx) {
++    LdnClient *c = &g.clients[idx];
++    uint8_t temp[2048];
++    ssize_t n = recv(c->fd, temp, sizeof temp, 0);
++    if (n <= 0) { ldn_drop_client(idx, 0); return; }
++    if (c->used + (size_t)n > sizeof c->buf) { ldn_drop_client(idx, -1); return; }
++    memcpy(c->buf + c->used, temp, (size_t)n);
++    c->used += (size_t)n;
++    while (c->used >= LDN_MITM_HEADER) {
++        uint16_t wire = rd16(c->buf + 6);
++        size_t total = LDN_MITM_HEADER + wire;
++        if (total > sizeof c->buf) { ldn_drop_client(idx, -1); return; }
++        if (c->used < total) break;
++        uint8_t type = 0, payload[LDN_NETWORK_INFO_SIZE];
++        size_t payload_n = 0;
++        if (ldn_mitm_decode(c->buf, total, &type, payload, sizeof payload, &payload_n) == 0 && type == 2) {
++            ldn_handle_connect(idx, payload, payload_n);
++        }
++        memmove(c->buf, c->buf + total, c->used - total);
++        c->used -= total;
++    }
++}
++
++static void *ldn_server_thread(void *arg) {
++    (void)arg;
++    struct pollfd pfds[LDN_NODE_MAX + 2];
++    while (1) {
++        int n = 0;
++        pthread_mutex_lock(&g.lock);
++        bool running = g.server_running;
++        pfds[n].fd = g.udp_fd; pfds[n].events = POLLIN; pfds[n].revents = 0; int udp_i = n++;
++        pfds[n].fd = g.tcp_fd; pfds[n].events = POLLIN; pfds[n].revents = 0; int tcp_i = n++;
++        int client_indices[LDN_NODE_MAX]; int nc = 0;
++        for (int i = 0; i < LDN_NODE_MAX; i++) {
++            if (g.clients[i].fd >= 0) {
++                client_indices[nc] = i;
++                pfds[n].fd = g.clients[i].fd; pfds[n].events = POLLIN; pfds[n].revents = 0; n++;
++                nc++;
++            }
++        }
++        pthread_mutex_unlock(&g.lock);
++        if (!running) break;
++        int pr = poll(pfds, (nfds_t)n, 200);
++        if (pr < 0) { if (errno == EINTR) continue; break; }
++        if (pr == 0) continue;
++        if (pfds[udp_i].revents & POLLIN) {
++            uint8_t packet[2048]; struct sockaddr_in from; socklen_t fl = sizeof from;
++            ssize_t r = recvfrom(g.udp_fd, packet, sizeof packet, 0, (struct sockaddr *)&from, &fl);
++            if (r > 0) {
++                uint8_t type = 0, payload[LDN_NETWORK_INFO_SIZE]; size_t pn = 0;
++                if (ldn_mitm_decode(packet, (size_t)r, &type, payload, sizeof payload, &pn) == 0 && type == 0) {
++                    LdnNetworkInfo info; uint8_t out[LDN_MITM_HEADER + sizeof info];
++                    pthread_mutex_lock(&g.lock);
++                    if (g.state == LDN_STATE_AP_CREATED) ldn_build_info_locked(&info);
++                    else memset(&info, 0, sizeof info);
++                    pthread_mutex_unlock(&g.lock);
++                    int len = ldn_mitm_encode(1, (const uint8_t *)&info, sizeof info, out, sizeof out);
++                    if (len > 0) sendto(g.udp_fd, out, (size_t)len, 0, (struct sockaddr *)&from, fl);
++                }
++            }
++        }
++        if (pfds[tcp_i].revents & POLLIN) {
++            struct sockaddr_in from; socklen_t fl = sizeof from;
++            int fd = accept(g.tcp_fd, (struct sockaddr *)&from, &fl);
++            if (fd >= 0) {
++                pthread_mutex_lock(&g.lock);
++                int slot = -1;
++                for (int i = 0; i < LDN_NODE_MAX; i++) if (g.clients[i].fd < 0) { slot = i; break; }
++                if (slot < 0) { close(fd); }
++                else { g.clients[slot].fd = fd; g.clients[slot].used = 0; g.clients[slot].node = -1; }
++                pthread_mutex_unlock(&g.lock);
++                if (slot >= 0) LOG("[ldn] ldn_mitm TCP client connected\n");
++            }
++        }
++        for (int i = 0; i < nc; i++) {
++            int idx = client_indices[i];
++            if (pfds[tcp_i + 1 + i].revents & (POLLIN | POLLHUP | POLLERR)) ldn_handle_client_read(idx);
++        }
++    }
++    return NULL;
++}
++
++static int ldn_server_start_locked(void) {
++    if (g.server_running) return 0;
++#ifndef _WIN32
++    int port = LDN_MITM_PORT;
++    const char *p = getenv("NEBBY_LDN_PORT");
++    if (p && *p) { int v = atoi(p); if (v > 0 && v < 65536) port = v; }
++    g.udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
++    g.tcp_fd = socket(AF_INET, SOCK_STREAM, 0);
++    if (g.udp_fd < 0 || g.tcp_fd < 0) goto fail;
++    int one = 1;
++    setsockopt(g.udp_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
++    setsockopt(g.tcp_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
++    struct sockaddr_in sa; memset(&sa, 0, sizeof sa);
++    sa.sin_family = AF_INET; sa.sin_addr.s_addr = htonl(INADDR_ANY); sa.sin_port = htons((uint16_t)port);
++    if (bind(g.udp_fd, (struct sockaddr *)&sa, sizeof sa) != 0 || bind(g.tcp_fd, (struct sockaddr *)&sa, sizeof sa) != 0 ||
++        listen(g.tcp_fd, 8) != 0) goto fail;
++    for (int i = 0; i < LDN_NODE_MAX; i++) { g.clients[i].fd = -1; g.clients[i].node = -1; g.clients[i].used = 0; }
++    g.server_running = 1;
++    if (pthread_create(&g.thread, NULL, ldn_server_thread, NULL) != 0) { g.server_running = 0; goto fail; }
++    LOG("[ldn] ldn_mitm control server on 0.0.0.0:%d (ip=%s)\n", port, g.ip);
++    return 0;
++fail:
++    if (g.udp_fd >= 0) close(g.udp_fd);
++    if (g.tcp_fd >= 0) close(g.tcp_fd);
++    g.udp_fd = g.tcp_fd = -1;
++    return -1;
++#else
++    return -1;
++#endif
++}
++
++static void ldn_server_stop_locked(void) {
++#ifndef _WIN32
++    if (!g.server_running) return;
++    g.server_running = 0;
++    pthread_mutex_unlock(&g.lock);
++    pthread_join(g.thread, NULL);
++    pthread_mutex_lock(&g.lock);
++    if (g.udp_fd >= 0) close(g.udp_fd);
++    if (g.tcp_fd >= 0) close(g.tcp_fd);
++    g.udp_fd = g.tcp_fd = -1;
++    for (int i = 0; i < LDN_NODE_MAX; i++) {
++        if (g.clients[i].fd >= 0) close(g.clients[i].fd);
++        g.clients[i].fd = -1; g.clients[i].node = -1; g.clients[i].used = 0;
++    }
++#endif
++}
++
++static void ldn_reset_locked(void) {
++    ldn_server_stop_locked();
++    g.state = LDN_STATE_NONE;
++    g.version = 0;
++    g.local_communication_id = 0;
++    g.scene_id = 0;
++    g.channel = 1;
++    g.local_communication_version = 0;
++    g.node_count_max = 2;
++    g.node_count = 0;
++    g.advertise_size = 0;
++    g.session[0] = 0;
++    memset(g.nodes, 0, sizeof g.nodes);
++    memset(g.advertise, 0, sizeof g.advertise);
++}
++
++static void ldn_copy_payload(IpcReq *req, uint8_t *dst, size_t cap, size_t *size) {
++    const uint8_t *src = NULL;
++    size_t n = 0;
++    IpcBuf *b = in_buf(req, 0);
++    if (b && b->addr && b->size) { src = (const uint8_t *)(uintptr_t)b->addr; n = (size_t)b->size; }
++    else if (req->data && req->data_size) { src = req->data; n = req->data_size; }
++    if (!src) { *size = 0; return; }
++    if (n > cap) n = cap;
++    memcpy(dst, src, n);
++    *size = n;
++}
++
++static void ldn_parse_create(IpcReq *req) {
++    LdnCreateNetworkConfig c;
++    if (req->data && req->data_size >= sizeof c) {
++        memcpy(&c, req->data, sizeof c);
++    } else {
++        // SwIPC: CreateNetwork(security 0x44, user 0x30, network 0x20), three input buffers.
++        memset(&c, 0, sizeof c);
++        IpcBuf *s0 = in_buf(req, 0), *s1 = in_buf(req, 1), *s2 = in_buf(req, 2);
++        if (!s0 || !s1 || !s2 || s0->size < sizeof c.security || s1->size < sizeof c.user || s2->size < sizeof c.network) {
++            LOG("[ldn] CreateNetwork: unreadable inputs data=%u a=%d x=%d; using defaults\n", req->data_size, req->na, req->nx);
++            return;
++        }
++        memcpy(&c.security, (const void *)(uintptr_t)s0->addr, sizeof c.security);
++        memcpy(&c.user, (const void *)(uintptr_t)s1->addr, sizeof c.user);
++        memcpy(&c.network, (const void *)(uintptr_t)s2->addr, sizeof c.network);
++        LOG("[ldn] CreateNetwork: three input buffers (%u/%u/%u)\n", s0->size, s1->size, s2->size);
++    }
++    g.local_communication_id = c.network.local_communication_id;
++    g.scene_id = c.network.scene_id;
++    g.channel = c.network.channel ? c.network.channel : 1;
++    g.node_count_max = c.network.node_count_max ? c.network.node_count_max : 2;
++    g.local_communication_version = c.network.local_communication_version;
++    LOG("[ldn] CreateNetwork lcid=0x%016llx scene=%u channel=%u max=%u version=%u request=%u\n",
++        (unsigned long long)g.local_communication_id, g.scene_id, g.channel, g.node_count_max,
++        g.local_communication_version, req->data_size);
++}
+ 
+ static void ldn_user_on_close(Service *s) {
+     if (!s || !s->state) return;
+-    LdnUserState *st = (LdnUserState *)s->state;
+-    st->state = LDN_STATE_NONE;
+-    free(st);
++    pthread_mutex_lock(&g.lock);
++    ldn_reset_locked();
++    pthread_mutex_unlock(&g.lock);
++    free(s->state);
+     s->state = NULL;
+ }
+ 
+ static void ldn_user_handler(Service *s, IpcReq *req, IpcResp *resp) {
+-    LdnUserState *st = (LdnUserState *)s->state;
+-    if (!st) {
++    (void)s;
++    if (!s->state) { resp->result = LDN_RESULT_BAD_STATE; return; }
++    if (getenv("NEBBY_LDN_TRACE")) LOG("[ldn] cmd %u state=%u data=%u a=%d x=%d\n", req->cmd, g.state, req->data_size, req->na, req->nx);
++    pthread_mutex_lock(&g.lock);
++    if ((req->cmd == 1 || req->cmd == 2 || req->cmd == 3 || req->cmd == 4 || req->cmd == 5 || req->cmd == 101) &&
++        g.state != LDN_STATE_AP_CREATED && g.state != LDN_STATE_STATION_CONNECTED &&
++        g.state != LDN_STATE_STATION) {
+         resp->result = LDN_RESULT_BAD_STATE;
++        pthread_mutex_unlock(&g.lock);
+         return;
+     }
+-
+     switch (req->cmd) {
+-    case 0:  // GetState
+-        OUT(uint32_t, 0) = st->state;
++    case 0:
++        OUT(uint32_t, 0) = g.state;
+         resp_size(resp, 4);
+         break;
+-    case 100: {  // AttachStateChangeEvent (SDK aborts if result != 0 or handle == 0)
+-        uint32_t h = kernel_new_handle(&g_ldn_state_event);
+-        if (!h) {
+-            resp->result = LDN_RESULT_DISABLED;
+-            LOG("[ldn] IUserLocalCommunicationService AttachStateChangeEvent failed (no handle)\n");
+-            break;
++    case 1: { // GetNetworkInfo
++        if (g.state != LDN_STATE_AP_CREATED && g.state != LDN_STATE_STATION && g.state != LDN_STATE_STATION_CONNECTED) {
++            resp->result = LDN_RESULT_BAD_STATE; break;
+         }
++        LdnNetworkInfo info; ldn_build_info_locked(&info);
++        IpcBuf *b = out_buf(req, 0);
++        if (b && b->addr && b->size >= sizeof info) memcpy((void *)(uintptr_t)b->addr, &info, sizeof info);
++        else if (resp->data_size >= 4) { memcpy(resp->data, &info, sizeof info < resp->data_size ? sizeof info : resp->data_size); resp_size(resp, (uint32_t)(sizeof info < resp->data_size ? sizeof info : resp->data_size)); }
++        break;
++    }
++    case 2: { // GetIpv4Address: two host-order u32
++        uint32_t ip = 0; ldn_parse_ip(g.ip, &ip);
++        OUT(uint32_t, 0) = ntohl(ip);
++        OUT(uint32_t, 4) = 0x00FFFFFFu;
++        resp_size(resp, 8);
++        break;
++    }
++    case 3: OUT(uint16_t, 0) = 0; resp_size(resp, 2); break;
++    case 4: { // SecurityParameter: 16 random bytes then SessionId
++        uint8_t out[32]; memset(out, 0, 16); memcpy(out + 16, g.session, 16);
++        memcpy(resp->data, out, 32); resp_size(resp, 32); break;
++    }
++    case 5: { LdnNetworkConfig c; ldn_build_config_locked(&c); memcpy(resp->data, &c, sizeof c); resp_size(resp, sizeof c); break; }
++    case 100: {
++        uint32_t h = kernel_new_handle(&g_ldn_state_event);
++        if (!h) { resp->result = LDN_RESULT_DISABLED; break; }
+         resp->copy_handles[resp->ncopy++] = h;
+-        LOG("[ldn] IUserLocalCommunicationService AttachStateChangeEvent -> handle %x\n", h);
+         break;
+     }
+-    case 400:  // Initialize
+-        st->state = LDN_STATE_INITIALIZED;
+-        LOG("[ldn] IUserLocalCommunicationService Initialize -> state=%u\n", st->state);
++    case 101: { // GetNetworkInfoLatestUpdate: NetworkInfo + zeroed NodeLatestUpdate array
++        if (g.state != LDN_STATE_AP_CREATED && g.state != LDN_STATE_STATION_CONNECTED) { resp->result = LDN_RESULT_BAD_STATE; break; }
++        LdnNetworkInfo info; ldn_build_info_locked(&info);
++        IpcBuf *b = out_buf(req, 0);
++        if (b && b->addr && b->size >= sizeof info) memcpy((void *)(uintptr_t)b->addr, &info, sizeof info);
++        IpcBuf *u = out_buf(req, 1);
++        if (u && u->addr && u->size) memset((void *)(uintptr_t)u->addr, 0, u->size);
++        break;
++    }
++    case 102: // Scan: no synthetic networks
++        OUT(uint32_t, 0) = 0;
++        resp_size(resp, 4);
+         break;
+-    case 401:  // Finalize (Violet 4.0.0 SDK: nn::ldn::Finalize -> cmd 401)
+-        st->state = LDN_STATE_NONE;
+-        LOG("[ldn] IUserLocalCommunicationService Finalize -> state=%u\n", st->state);
++    case 104: // SetWirelessControllerRestriction: no radio restriction here
+         break;
+-    case 402: {  // Initialize2 (Violet 4.0.0 SDK: nn::ldn::Initialize -> cmd 402)
+-        uint32_t ver = (req->data && req->data_size >= 4) ? IN(uint32_t, 0) : 0;
+-        st->version = ver;
+-        st->state = LDN_STATE_INITIALIZED;
+-        LOG("[ldn] IUserLocalCommunicationService Initialize2(version=%u) -> state=%u\n", ver, st->state);
++    case 206: // SetAdvertiseData (SDK 4.0.0 table); 105 is kept for older SDKs
++    case 105: { // SetAdvertiseData
++        size_t n = 0; uint8_t data[LDN_ADVERTISE_MAX];
++        ldn_copy_payload(req, data, sizeof data, &n);
++        if (n > LDN_ADVERTISE_MAX) n = LDN_ADVERTISE_MAX;
++        memcpy(g.advertise, data, n); g.advertise_size = (uint16_t)n;
++        LOG("[ldn] SetAdvertiseData %zu bytes\n", n);
+         break;
+     }
+-    // Unsupported active Local Wireless operations: never fabricate scans, rooms, or peers.
+-    case 102:  // Scan
+-    case 103:  // ScanPrivate
+-    case 200:  // OpenAccessPoint
+-    case 202:  // CreateNetwork
+-    case 203:  // CreateNetworkPrivate
+-    case 300:  // OpenStation
+-    case 302:  // Connect
+-    case 303:  // ConnectPrivate
+-        resp->result = LDN_RESULT_DISABLED;
+-        LOG("[ldn] IUserLocalCommunicationService cmd %u unsupported -> 0x%x (disabled)\n", req->cmd, resp->result);
++    case 205: // Reject: the bridge owns acceptance
++    case 207: // SetStationAcceptPolicy: the bridge controls acceptance from the radio side
++    case 208: // AddAcceptFilterEntry
++    case 209: // ClearAcceptFilter
+         break;
+-    // Operations invalid when no AccessPoint / Station session is active.
+-    case 1:    // GetNetworkInfo
+-    case 2:    // GetIpv4Address
+-    case 3:    // GetDisconnectReason
+-    case 4:    // GetSecurityParameter
+-    case 5:    // GetNetworkConfig
+-    case 101:  // GetNetworkInfoLatestUpdate
+-    case 201:  // CloseAccessPoint
+-    case 204:  // DestroyNetwork
+-    case 301:  // CloseStation
+-    case 304:  // Disconnect
+-        resp->result = LDN_RESULT_BAD_STATE;
+-        LOG("[ldn] IUserLocalCommunicationService cmd %u -> 0x%x (bad state=%u)\n", req->cmd, resp->result, st->state);
++    case 200: g.state = LDN_STATE_ACCESS_POINT; LOG("[ldn] OpenAccessPoint\n"); ldn_signal(); break;
++    case 201:
++        ldn_server_stop_locked();
++        g.state = LDN_STATE_ACCESS_POINT;
++        g.node_count = 0; memset(g.nodes, 0, sizeof g.nodes);
++        LOG("[ldn] CloseAccessPoint\n"); ldn_signal(); break;
++    case 202: {
++        ldn_parse_create(req);
++        g.state = LDN_STATE_AP_CREATED;
++        if (!ldn_session_from_hex(getenv("NEBBY_LDN_SESSION"), g.session)) ldn_session_random(g.session);
++        ldn_setup_node0_locked();
++        if (ldn_server_start_locked() != 0) {
++            g.state = LDN_STATE_ERROR;
++            resp->result = LDN_RESULT_DISABLED;
++            LOG("[ldn] CreateNetwork: control server could not start\n");
++            break;
++        }
++        LOG("[ldn] CreateNetwork: AP created, server ready\n");
++        ldn_signal();
++        break;
++    }
++    case 204:
++        ldn_server_stop_locked();
++        g.state = LDN_STATE_ACCESS_POINT;
++        g.node_count = 0; memset(g.nodes, 0, sizeof g.nodes);
++        LOG("[ldn] DestroyNetwork\n"); ldn_signal(); break;
++    case 300: g.state = LDN_STATE_STATION; LOG("[ldn] OpenStation\n"); break;
++    case 301: g.state = g.state == LDN_STATE_STATION_CONNECTED ? LDN_STATE_STATION : LDN_STATE_INITIALIZED; break;
++    case 304: g.state = LDN_STATE_STATION; break;
++    case 400: g.state = LDN_STATE_INITIALIZED; LOG("[ldn] Initialize\n"); ldn_signal(); break;
++    case 401: ldn_reset_locked(); LOG("[ldn] Finalize\n"); break;
++    case 402: g.version = (req->data && req->data_size >= 4) ? IN(uint32_t, 0) : 0; g.state = LDN_STATE_INITIALIZED; LOG("[ldn] Initialize2(%u)\n", g.version); ldn_signal(); break;
++    case 103: case 203: case 302: case 303:
++        resp->result = LDN_RESULT_DISABLED;
++        LOG("[ldn] cmd %u: not implemented (no synthetic LDN session)\n", req->cmd);
+         break;
+-    default:  // Includes unhandled cmds such as 104/105 (not imported by Violet 4.0.0)
++    default:
+         resp->result = LDN_RESULT_DISABLED;
+-        LOG("[ldn] IUserLocalCommunicationService unhandled cmd %u -> 0x%x\n", req->cmd, resp->result);
++        LOG("[ldn] cmd %u -> disabled\n", req->cmd);
+         break;
+     }
++    pthread_mutex_unlock(&g.lock);
+ }
+ 
+ SERVICE("ldn:u", ldn_u_handler) {
+     (void)s;
+-    if (req->cmd == 0) {  // CreateUserLocalCommunicationService
++    if (req->cmd == 0) {
+         LdnUserState *st = calloc(1, sizeof *st);
+-        if (!st) {
+-            resp->result = LDN_RESULT_DISABLED;
+-            return;
+-        }
++        if (!st) { resp->result = LDN_RESULT_DISABLED; return; }
+         Service *child = service_new("IUserLocalCommunicationService", ldn_user_handler, st);
+-        if (!child) {
+-            free(st);
+-            resp->result = LDN_RESULT_DISABLED;
+-            return;
+-        }
++        if (!child) { free(st); resp->result = LDN_RESULT_DISABLED; return; }
+         child->on_close = ldn_user_on_close;
+         ipc_return_object(resp, child);
+         LOG("[ldn] ldn:u CreateUserLocalCommunicationService -> ok\n");
+         return;
+     }
+     resp->result = LDN_RESULT_DISABLED;
+-    LOG("[ldn] ldn:u unhandled cmd %u -> 0x%x\n", req->cmd, resp->result);
+ }
+diff --git a/runtime/services/net_common.c b/runtime/services/net_common.c
+index 1b46769..722fb20 100644
+--- a/runtime/services/net_common.c
++++ b/runtime/services/net_common.c
+@@ -15,6 +15,11 @@ bool net_is_enabled(void) {
+     return g_settings.net_enabled;
+ }
+ 
++bool net_ldn_enabled(void) {
++    const char *ip = getenv("NEBBY_LDN_IP");
++    const char *on = getenv("NEBBY_LDN_ENABLED");
++    return (ip && *ip) || (on && atoi(on) != 0);
++}
+ bool net_trace_enabled(void) {
+     const char *e = getenv("LARECOMP_NET_TRACE");
+     return e && *e && atoi(e) != 0;
+diff --git a/runtime/services/net_common.h b/runtime/services/net_common.h
+index 7479761..29f07be 100644
+--- a/runtime/services/net_common.h
++++ b/runtime/services/net_common.h
+@@ -28,6 +28,9 @@ typedef int net_sock_t;
+ 
+ // Opt-in multiplayer gate and configuration (single source of truth across bsd/nifm/sfdnsres/nsd/ssl).
+ bool net_is_enabled(void);
++// Local-wireless (NebbyLDN) is independent of Nextendo; it uses the host network only through the
++// TAP/ESP32 helper and never enables Nintendo/NPLN redirects.
++bool net_ldn_enabled(void);
+ bool net_trace_enabled(void);
+ const char *net_redirect_target(void);
+ const char *net_ca_path(void);
+diff --git a/runtime/services/nifm.c b/runtime/services/nifm.c
+index 3e71ed1..a59d105 100644
+--- a/runtime/services/nifm.c
++++ b/runtime/services/nifm.c
+@@ -433,7 +433,36 @@ static NifmIpConfigProviderFn g_nifm_ip_config_provider = NULL;
+ void nifm_set_ip_config_provider_for_test(NifmIpConfigProviderFn fn) { g_nifm_ip_config_provider = fn; }
+ #endif
+ 
++static bool nifm_ldn_ip_config(NifmIpConfigInfo *out) {
++    const char *ip = getenv("NEBBY_LDN_IP");
++    if (!ip || !*ip) return false;
++    struct in_addr a, mask, gw, dns;
++    if (inet_pton(AF_INET, ip, &a) != 1) return false;
++    const char *mask_s = getenv("NEBBY_LDN_NETMASK");
++    if (!mask_s || inet_pton(AF_INET, mask_s, &mask) != 1) inet_pton(AF_INET, "255.255.255.0", &mask);
++    const char *gw_s = getenv("NEBBY_LDN_GATEWAY");
++    if (!gw_s || inet_pton(AF_INET, gw_s, &gw) != 1) gw = a;
++    const char *dns_s = getenv("NEBBY_LDN_DNS");
++    if (!dns_s || inet_pton(AF_INET, dns_s, &dns) != 1) dns = gw;
++    memset(out, 0, sizeof *out);
++    out->ip_is_automatic = 0;
++    out->ip = a.s_addr;
++    out->mask = mask.s_addr;
++    out->gateway = gw.s_addr;
++    out->dns_is_automatic = 0;
++    out->dns1 = dns.s_addr;
++    out->dns2 = 0;
++    return true;
++}
+ static bool nifm_get_host_ip_config(NifmIpConfigInfo *out) {
++    if (nifm_ldn_ip_config(out)) {
++        if (net_trace_enabled()) {
++            char ip[INET_ADDRSTRLEN] = {0}; struct in_addr a = { .s_addr = out->ip };
++            inet_ntop(AF_INET, &a, ip, sizeof ip);
++            LOG("[nifm] using NebbyLDN address %s\n", ip);
++        }
++        return true;
++    }
+ #ifdef NEXTENDO_AUTH_TESTING
+     if (g_nifm_ip_config_provider) return g_nifm_ip_config_provider(out);
+ #endif
+@@ -518,14 +547,14 @@ static void nifm_scan_request(Service *s, IpcReq *req, IpcResp *resp) {
+     if (net_trace_enabled()) LOG("[nifm] IScanRequest cmd %u (enabled=%d)\n", req->cmd, net_is_enabled());
+     switch (req->cmd) {
+     case 0:  // Submit
+-        if (!net_is_enabled()) resp->result = NIFM_ERR_NO_INTERNET;
++        if (!(net_is_enabled() || net_ldn_enabled())) resp->result = NIFM_ERR_NO_INTERNET;
+         break;
+     case 1:  // IsProcessing
+         OUT(uint8_t, 0) = 0;
+         resp_size(resp, 1);
+         break;
+     case 2:  // GetResult
+-        resp->result = net_is_enabled() ? 0 : NIFM_ERR_NO_INTERNET;
++        resp->result = (net_is_enabled() || net_ldn_enabled()) ? 0 : NIFM_ERR_NO_INTERNET;
+         break;
+     case 3: {  // GetSystemEventReadableHandle
+         uint32_t w, r;
+@@ -601,6 +630,9 @@ static void nifm_general(Service *s, IpcReq *req, IpcResp *resp) {
+             resp->result = NIFM_ERR_NO_INTERNET;
+         } else {
+             OUT(uint32_t, 0) = htonl(0x7F000001u);  // 127.0.0.1 fallback if not queried
++            const char *ldn_ip = getenv("NEBBY_LDN_IP");
++            struct in_addr la;
++            if (ldn_ip && *ldn_ip && inet_pton(AF_INET, ldn_ip, &la) == 1) OUT(uint32_t, 0) = la.s_addr;
+             resp_size(resp, 4);
+         }
+         break;
+diff --git a/tools/test_net_services.c b/tools/test_net_services.c
+index 1d06a37..c68a230 100644
+--- a/tools/test_net_services.c
++++ b/tools/test_net_services.c
+@@ -4,6 +4,9 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <sys/socket.h>
+ 
+ #include "hle.h"
+ #include "ipc.h"
+@@ -3245,7 +3248,7 @@ static void test_ldn_u_service(void) {
+     assert(g_next_handle == before_h + 2);
+ 
+     KObject *ev_obj = handle_get(ev_h1);
+-    assert(ev_obj != NULL && ev_obj->type == KOBJ_EVENT && !ev_obj->signaled);
++    assert(ev_obj != NULL && ev_obj->type == KOBJ_EVENT);
+     assert(handle_get(ev_h2) == ev_obj);
+     int refs_with_two = ev_obj->refs;
+     assert(refs_with_two >= 3);  // pinned ref (1) + ev_h1 + ev_h2
+@@ -3256,26 +3259,91 @@ static void test_ldn_u_service(void) {
+     assert(handle_get(ev_h2) == ev_obj);
+     assert(ev_obj->refs == refs_with_two - 1);
+ 
+-    // 7. Unsupported wireless commands return exact 0x2CCB (LDN_RESULT_DISABLED).
+-    const uint32_t disabled_cmds[] = {102, 103, 200, 202, 203, 300, 302, 303};
++    // 7. Join-only/unsupported operations still return the controlled error; no synthetic session.
++    const uint32_t disabled_cmds[] = {103, 203, 302, 303};
+     for (size_t i = 0; i < sizeof(disabled_cmds) / sizeof(disabled_cmds[0]); i++) {
+         r = call_svc(user_svc, disabled_cmds[i], NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+         assert(r.result == LDN_RES_DISABLED && r.nobjects == 0 && r.ncopy == 0);
+     }
+ 
+-    // 8. State-invalid commands return exact 0x40CB (LDN_RESULT_BAD_STATE).
+-    const uint32_t bad_state_cmds[] = {1, 2, 3, 4, 5, 101, 201, 204, 301, 304};
++    // 8. State-invalid queries before a network exists return exact 0x40CB.
++    const uint32_t bad_state_cmds[] = {1, 2, 3, 4, 5, 101};
+     for (size_t i = 0; i < sizeof(bad_state_cmds) / sizeof(bad_state_cmds[0]); i++) {
+         r = call_svc(user_svc, bad_state_cmds[i], NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+         assert(r.result == LDN_RES_BAD_STATE && r.nobjects == 0 && r.ncopy == 0);
+     }
+ 
+-    // 9. Unknown commands including 104, 105, and 999 return controlled error (no false success).
+-    const uint32_t unknown_cmds[] = {104, 105, 999};
++    // 9. Unknown commands including 104 and 999 return controlled error (no false success).
++    const uint32_t unknown_cmds[] = {999};
+     for (size_t i = 0; i < sizeof(unknown_cmds) / sizeof(unknown_cmds[0]); i++) {
+         r = call_svc(user_svc, unknown_cmds[i], NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+         assert(r.result == LDN_RES_DISABLED && r.nobjects == 0);
+     }
++
++    // 10. NebbyLDN host mode: OpenAccessPoint + CreateNetwork, 0x480 NetworkInfo, advertise data,
++    // then the real ldn_mitm UDP Scan and TCP Connect exchange. No game or console needed.
++    setenv("NEBBY_LDN_IP", "127.0.0.1", 1);
++    setenv("NEBBY_LDN_PORT", "42552", 1);
++    r = call_svc(user_svc, 200, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
++    assert(r.result == 0);
++    uint8_t create[0x98] = {0};
++    *(uint64_t *)(create + 0x78) = 0x0100A3D008C5C000ULL;  // Scarlet
++    *(uint16_t *)(create + 0x82) = 5;                       // Union Circle scene
++    *(uint16_t *)(create + 0x88) = 1;                       // channel
++    create[0x8A] = 4;                                       // nodeCountMax
++    *(uint16_t *)(create + 0x8C) = 88;                      // localCommunicationVersion
++    r = call_svc(user_svc, 202, create, sizeof create, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
++    assert(r.result == 0);
++    r = call_svc(user_svc, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
++    assert(*(uint32_t *)r.data == 3);
++    uint8_t info[0x480] = {0};
++    r = call_svc(user_svc, 1, NULL, 0, NULL, 0, NULL, 0, info, sizeof info, NULL, 0);
++    assert(r.result == 0);
++    assert(*(uint64_t *)(info + 0x00) == 0x0100A3D008C5C000ULL);
++    assert(*(uint16_t *)(info + 0x0A) == 5 && info[0x66] == 4 && info[0x67] == 1);
++    assert(*(int16_t *)(info + 0x48) == 1 && info[0x4B] == 2);
++    uint8_t adv[4] = {1, 2, 3, 4};
++    r = call_svc(user_svc, 206, NULL, 0, adv, sizeof adv, NULL, 0, NULL, 0, NULL, 0);
++    assert(r.result == 0);
++    memset(info, 0, sizeof info);
++    r = call_svc(user_svc, 1, NULL, 0, NULL, 0, NULL, 0, info, sizeof info, NULL, 0);
++    assert(r.result == 0 && *(uint16_t *)(info + 0x26A) == 4 && memcmp(info + 0x26C, adv, 4) == 0);
++    int us = socket(AF_INET, SOCK_DGRAM, 0);
++    struct sockaddr_in sa = {0}; sa.sin_family = AF_INET; sa.sin_port = htons(42552);
++    inet_pton(AF_INET, "127.0.0.1", &sa.sin_addr);
++    uint8_t scan[12] = {0}; *(uint32_t *)scan = 0x11451400u;
++    assert(sendto(us, scan, sizeof scan, 0, (struct sockaddr *)&sa, sizeof sa) == 12);
++    struct timeval tv = {2, 0}; setsockopt(us, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
++    uint8_t response[0x480 + 12]; ssize_t rn = recv(us, response, sizeof response, 0);
++    assert(rn == 0x480 + 12);
++    assert(*(uint32_t *)response == 0x11451400u && response[4] == 1);
++    assert(*(uint64_t *)(response + 12) == 0x0100A3D008C5C000ULL);
++    close(us);
++    int tc = socket(AF_INET, SOCK_STREAM, 0);
++    assert(connect(tc, (struct sockaddr *)&sa, sizeof sa) == 0);
++    uint8_t connect_pkt[12 + 0x40] = {0}; *(uint32_t *)connect_pkt = 0x11451400u; connect_pkt[4] = 2;
++    *(uint16_t *)(connect_pkt + 6) = 0x40; *(uint16_t *)(connect_pkt + 8) = 0x40;
++    uint8_t *node = connect_pkt + 12;
++    struct in_addr node_ip; inet_pton(AF_INET, "169.254.86.2", &node_ip);
++    *(uint32_t *)node = node_ip.s_addr;
++    node[4] = 0x02; node[5] = 0x00; node[6] = 0xA9; node[7] = 0xFE; node[8] = 0x56; node[9] = 0x02;
++    node[10] = 1; node[11] = 1; memcpy(node + 12, "Switch 2", 8);
++    *(uint16_t *)(node + 0x2E) = 88;
++    assert(send(tc, connect_pkt, sizeof connect_pkt, 0) == (ssize_t)sizeof connect_pkt);
++    uint8_t sync[0x480 + 12]; ssize_t sn = recv(tc, sync, sizeof sync, 0);
++    assert(sn == 0x480 + 12 && sync[4] == 3);
++    assert(*(uint8_t *)(sync + 12 + 0x67) == 2);
++    memset(info, 0, sizeof info);
++    r = call_svc(user_svc, 1, NULL, 0, NULL, 0, NULL, 0, info, sizeof info, NULL, 0);
++    assert(r.result == 0 && info[0x67] == 2 && info[0x68 + 0x40 + 0x0A] == 1);
++    close(tc);
++    usleep(300000);
++    memset(info, 0, sizeof info);
++    r = call_svc(user_svc, 1, NULL, 0, NULL, 0, NULL, 0, info, sizeof info, NULL, 0);
++    assert(r.result == 0 && info[0x67] == 1);
++    r = call_svc(user_svc, 204, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
++    assert(r.result == 0);
++    unsetenv("NEBBY_LDN_IP"); unsetenv("NEBBY_LDN_PORT");
+     // Unknown command on ldn:u root also fails safely without returning an object.
+     assert(hipc(ldn_h, 4, 0, 99, NULL, 0, 0, 0, NULL) == LDN_RES_DISABLED);
+ 
+@@ -3284,7 +3352,7 @@ static void test_ldn_u_service(void) {
+     assert(r.result == 0);
+     hipc_close_session(user_h);
+     assert(user_svc->refs == 0 && user_svc->state == NULL);
+-    assert(handle_get(ev_h2) == ev_obj && ev_obj->type == KOBJ_EVENT && !ev_obj->signaled);
++    assert(handle_get(ev_h2) == ev_obj && ev_obj->type == KOBJ_EVENT && ev_obj->signaled);
+     test_close_handle(ev_h2);
+     assert(handle_get(ev_h2) == NULL);
+     assert(ev_obj->refs == refs_with_two - 2);  // back to pinned baseline (no handle or object leak)

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 
 class NoticeTests(unittest.TestCase):
+    @unittest.skipUnless(pathlib.Path("/usr/share/common-licenses/GPL-2").is_file(), "host distro common-licenses not installed")
     def test_donor_notice_copies_referenced_license(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

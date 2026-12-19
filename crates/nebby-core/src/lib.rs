@@ -7,6 +7,7 @@ pub mod trainer;
 pub mod presence;
 
 pub mod controller;
+pub mod enhancements;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Feature {
@@ -27,6 +28,10 @@ pub struct ModDescriptor {
     pub available: bool,
     #[serde(default)]
     pub environment: BTreeMap<String, String>,
+    /// Optional replacement content image for asset-only mods. It is used as
+    /// the native runtime's image argument without changing the library entry.
+    #[serde(default)]
+    pub content_image: Option<String>,
     #[serde(default)]
     pub required_features: Vec<String>,
     #[serde(default)]
@@ -58,6 +63,8 @@ pub struct Config {
     pub mods: BTreeMap<String, bool>,
     #[serde(default)]
     pub graphics: GraphicsSettings,
+    #[serde(default)]
+    pub global_enhancements: enhancements::Settings,
     #[serde(default)]
     pub keybinds: BTreeMap<String,BTreeMap<String,String>>,
     #[serde(default)]
@@ -109,6 +116,7 @@ impl Config {
                 .collect(),
             mods: BTreeMap::new(),
             graphics: GraphicsSettings::default(),
+            global_enhancements: enhancements::Settings::default(),
             keybinds:BTreeMap::new(),
             controllers:BTreeMap::new(),
             modern_camera:BTreeMap::new(),
@@ -182,9 +190,9 @@ pub fn join(root: &str, relative: &str) -> String {
     )
 }
 pub fn native_renderer_library(t:&Title)->&'static str{
-    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/alpha_shared_pica.dll"}else{"static-recomp-work/native-renderer/build-probe/moon_triaevum_frontend_native.dll"};}
+    if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/alpha_shared_pica.dll"}else{"static-recomp-work/native-renderer/build-wide/moon_triaevum_frontend_native.dll"};}
     if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/renderer-build/libalpha_shared_pica.so"}
-    else{"static-recomp-work/native-renderer/build-probe/libmoon_triaevum_frontend_native.so"}
+    else{"static-recomp-work/native-renderer/build-wide/libmoon_triaevum_frontend_native.so"}
 }
 pub fn native_service_library(t:&Title)->&'static str{
     if cfg!(windows){return if t.id=="000400000011C500"{"static-recomp-work/alpha-sapphire/services-build/ctr_native_gsp.dll"}else{"static-recomp-work/nativeization/stage1-gsp/build/ctr_native_gsp.dll"};}
@@ -257,7 +265,11 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
         ("ZAKURO_HID_GAMEPLAY_BYPASS".into(), "1".into()),
         ("OOT3D_GRAPHICS_VULKAN_ADAPTER".into(), "0".into()),
         ("OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING".into(), "0".into()),
+        // Two distinct scanout switches: the runtime one selects the legacy
+        // scanout copy, and the pass one skips the NRI scanout pass entirely.
+        // Both are needed on Intel Haswell: NRI scanout hangs the render engine.
         ("TRIAEVUM_NRI_SCANOUT".into(), "0".into()),
+        ("OOT3D_GRAPHICS_NRI_SCANOUT".into(), "0".into()),
         ("TRIAEVUM_DUAL_SCREEN_SCANOUT".into(), "1".into()),
         // Remote desktops may coalesce down/up between guest menu samples.
         ("NEBBY_REMOTE_INPUT".into(), "1".into()),
@@ -334,16 +346,26 @@ pub fn launch_plan(c: &Config, t: &Title, mods: &[ModDescriptor]) -> Result<Comm
             env.insert("NEBBY_KEYBINDS".into(),bindings.iter().map(|(action,key)|format!("{action}={key}")).collect::<Vec<_>>().join(";"));
         }
     }
-    env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,4).to_string());
+    env.insert("TRIAEVUM_PICA_RESOLUTION_SCALE".into(),c.graphics.render_scale.clamp(1,6).to_string());
     env.insert("POKEMOON_WINDOW_WIDTH".into(),c.graphics.window_width.clamp(320,3840).to_string());
     env.insert("POKEMOON_WINDOW_HEIGHT".into(),c.graphics.window_height.clamp(240,2160).to_string());
     // Leave Moon's known-good adapter override alone. Alpha uses production
     // device capability selection rather than forcing the first adapter.
     if t.id=="000400000011C500"{env.remove("OOT3D_GRAPHICS_VULKAN_ADAPTER");}
+    let content_path = mods
+        .iter()
+        .find(|m| m.content_image.is_some() && c.mods.get(&m.id).copied().unwrap_or(false))
+        .and_then(|m| m.content_image.as_ref())
+        .map(|path| join(&c.workspace, path))
+        .unwrap_or_else(|| join(&c.workspace, &t.input));
     let arguments=if let Some(profile)=&t.native_profile{
+        // The canonical native PICA backend owns a Vulkan swapchain; this is
+        // distinct from Nebby's own Glow UI and Zakuro's unverified API.
+        env.insert("NEBBY_GRAPHICS_API".into(),"vulkan".into());
+        env.insert("NEBBY_RUNTIME".into(),"native_pica".into());
         env.insert("POKEMON3DS_WINDOW_TITLE".into(),t.name.clone());
         if !c.enabled("renderer")||!c.enabled("filesystem"){return Err("Native runtime requires native renderer and filesystem".into());}
-        vec![join(&c.workspace,&t.input),join(&c.workspace,profile),join(&c.workspace,native_service_library(t))]
+        vec![content_path,join(&c.workspace,profile),join(&c.workspace,native_service_library(t))]
     }else{vec!["--rasterizer".into(),"hardware".into(),"--resolution".into(),c.graphics.render_scale.clamp(1,4).to_string(),"--scale".into(),"1".into(),join(&c.workspace,&t.input)]};
     let mut plan=CommandPlan {
         unset_environment,
@@ -456,6 +478,20 @@ mod tests {
         assert_eq!(runtime_executable(&loaded,&other),executable_path(&join(&loaded.workspace,&other.executable)));
     }
     #[test]
+    fn native_pica_launch_uses_hardware_adapter_and_both_scanout_switches(){
+        // Regression: the NRI scanout pass hangs Intel Haswell (rcs0 reset), and
+        // lavapipe outscores the HD 4600 unless adapter 0 is pinned. Both scanout
+        // switches must stay, since the renderer reads two separate names.
+        let t=title();
+        let c=Config::new(&t,"/workspace".into(),"/saves".into());
+        let plan=launch_plan(&c,&t,&[]).unwrap();
+        assert_eq!(plan.environment["OOT3D_GRAPHICS_VULKAN_ADAPTER"],"0");
+        assert_eq!(plan.environment["OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING"],"0");
+        assert_eq!(plan.environment["TRIAEVUM_NRI_SCANOUT"],"0");
+        assert_eq!(plan.environment["OOT3D_GRAPHICS_NRI_SCANOUT"],"0");
+        assert_eq!(plan.environment["TRIAEVUM_DUAL_SCREEN_SCANOUT"],"1");
+    }
+    #[test]
     fn experimental_screen_mods_persist_and_toggle_environment(){
         let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
         let mods:Vec<ModDescriptor>=[include_str!("../../../mods/detached-screens/mod.json"),include_str!("../../../mods/widescreen/mod.json")]
@@ -500,6 +536,22 @@ mod tests {
         let detached:ModDescriptor=serde_json::from_str(include_str!("../../../mods/detached-screens/mod.json")).unwrap();
         loaded.mods.insert(m.id.clone(),true);loaded.mods.insert(detached.id.clone(),true);
         assert!(launch_plan(&loaded,&t,&[detached,m]).unwrap_err().contains("cannot be enabled together"));
+    }
+    #[test]
+    fn battle_test_hotkey_is_opt_in_and_clears_its_launch_flag(){
+        let t=title();let mut c=Config::new(&t,"/workspace".into(),"/saves".into());
+        let m:ModDescriptor=serde_json::from_str(include_str!("../../../mods/battle-test/mod.json")).unwrap();
+        assert!(m.available);assert_eq!(m.titles,vec![t.id.clone()]);
+        let off=launch_plan(&c,&t,&[m.clone()]).unwrap();
+        assert!(!off.environment.contains_key("NEBBY_BATTLE_TEST"));
+        assert!(off.unset_environment.iter().any(|key|key=="NEBBY_BATTLE_TEST"));
+        c.mods.insert(m.id.clone(),true);
+        let on=launch_plan(&c,&t,&[m.clone()]).unwrap();
+        assert_eq!(on.environment["NEBBY_BATTLE_TEST"],"1");
+        assert!(!on.environment.contains_key("NEBBY_MOD_SINGLE_SCREEN"));
+        c.mods.insert(m.id.clone(),false);
+        let off=launch_plan(&c,&t,&[m]).unwrap();
+        assert!(!off.environment.contains_key("NEBBY_BATTLE_TEST"));
     }
     #[test]fn per_title_keybinds_persist_and_reach_native_host(){
         let t=title();let mut c=Config::new(&t,"/w".into(),"/s".into());
@@ -582,7 +634,7 @@ mod tests {
         let mut old=serde_json::to_value(&c).unwrap();old.as_object_mut().unwrap().remove("graphics");
         let old:Config=serde_json::from_value(old).unwrap();assert_eq!(old.graphics.render_scale,1);
         c.graphics.render_scale=999;
-        assert_eq!(launch_plan(&c,&t,&[]).unwrap().environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"4");
+        assert_eq!(launch_plan(&c,&t,&[]).unwrap().environment["TRIAEVUM_PICA_RESOLUTION_SCALE"],"6");
     }
     #[test]
     fn real_plan_preserves_paths() {
@@ -636,6 +688,7 @@ mod tests {
             revisions: vec![],
             conflicts: vec![],
             environment: BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
+            content_image: None,
         };
         c.mods.insert(m.id.clone(), true);
         assert_eq!(

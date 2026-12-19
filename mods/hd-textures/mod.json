@@ -1,0 +1,15 @@
+{
+  "id":"hd-textures",
+  "name":"HD Textures (SM/USUM)",
+  "description":"Volya/Fascination HD texture pack loaded through the native renderer's Azahar texture-pack path. Experimental; does not modify game files or saves.",
+  "titles":["0004000000175E00"],
+  "revisions":["1.0"],
+  "platforms":["desktop"],
+  "required_features":["renderer"],
+  "available":true,
+  "environment":{
+    "OOT3D_AZAHAR_CUSTOM_TEXTURES":"1",
+    "OOT3D_AZAHAR_TITLE_ID":"0004000000175E00",
+    "OOT3D_AZAHAR_LOAD_DIRECTORY":"/home/granddijay/Nebby/data/texture-packs/usum-sm-hd"
+  }
+}

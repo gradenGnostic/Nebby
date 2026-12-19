@@ -3,25 +3,30 @@
 #include <cmath>
 
 namespace {
-constexpr float NativeAspect=5.f/3.f,WideAspect=16.f/9.f;
+constexpr float NativeAspect=Fast::Oot3d::kNativeTopScreenAspect;
 float wantedAspect=NativeAspect;
 float frameSceneAspect=NativeAspect;
 MoonSceneProjectionObserver observer=nullptr;
 }
 extern "C" void moon_scene_projection_host_aspect(float aspect) {
-    wantedAspect=std::isfinite(aspect)&&std::fabs(aspect-WideAspect)<1e-5f?WideAspect:NativeAspect;
+    wantedAspect=std::isfinite(aspect)&&aspect>NativeAspect&&aspect<=32.f/9.f?aspect:NativeAspect;
     frameSceneAspect=NativeAspect;
 }
 extern "C" void moon_scene_projection_observer(MoonSceneProjectionObserver value) {observer=value;}
 extern "C" int moon_scene_projection_resolve(float nativeAspect,float *output) {
     if(!output||!std::isfinite(nativeAspect)||std::fabs(nativeAspect-NativeAspect)>1e-5f) return 0;
-    const auto policy=Fast::Oot3d::ResolveScenePresentationPolicy(
-        wantedAspect==WideAspect?16:5,wantedAspect==WideAspect?9:3,NativeAspect);
-    if(!policy.Valid) return 0;
-    *output=nativeAspect*policy.HorizontalFovExpansion;
-    frameSceneAspect=*output;
+    // The frontend already supplies width / height. Preserve vertical FOV and
+    // the exact retail matrix when the window cannot expand horizontally.
+    *output=wantedAspect==NativeAspect?nativeAspect:wantedAspect;
+    frameSceneAspect=wantedAspect;
     if(observer) observer(*output);
-    return policy.HorizontalFovExpansion!=1.f;
+    return wantedAspect!=NativeAspect;
+}
+extern "C" void moon_fit_battle_canvas(float p[16]) {
+    // Relocated battle panes already have a verified pivot. Scale their
+    // translation too, so the centered 400x240 input canvas remains exact.
+    if(frameSceneAspect==NativeAspect)return;
+    for(unsigned i=4;i<8;++i)p[i]*=NativeAspect/frameSceneAspect;
 }
 extern "C" int moon_hud_projection_resolve(unsigned display,float p[16]) {
     // The title boundary supplies normalized display identity. Bottom layouts

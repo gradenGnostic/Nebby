@@ -110,6 +110,20 @@ def main():
                         help='Native DSP PCM to bounded nonblocking libnx audout; separate candidate only')
     parser.add_argument('--modern-camera', action='store_true',
                         help='Existing Moon semantic camera adapter with Joy-Con right-stick/R3 input')
+    parser.add_argument('--single-screen', action='store_true',
+                         help='Native single-screen menus/battle presentation, retaining audio and modern camera')
+    parser.add_argument('--cpu-fast', action='store_true',
+                        help='Isolated Switch runtime: batched interpreter, exact native lookup cache, allocation-free waits')
+    parser.add_argument('--parallel-pica', action='store_true',
+                        help='Bounded owned draw batches to an ordered planning/deko3d worker; synchronous transfers')
+    parser.add_argument('--scheduler-fast', action='store_true',
+                        help='v45 isolated exact timer-deadline cache and bounded detail profiling')
+    parser.add_argument('--live-scheduler', action='store_true',
+                        help='v46 active-ID traversal, single-pass ready selection and indexed timers')
+    parser.add_argument('--capture-fast', action='store_true',
+                        help='v47 scoped physical capture views, checked scalar access and resolved AOT handoff')
+    parser.add_argument('--battle-audio-fix', action='store_true',
+                        help='v48 fixed-rate audio without WSOLA; separate additive battle shader pack')
     args = parser.parse_args()
     accepted = OUT / 'Pokemon_Moon_Rendering_v36_CanonicalDepth.nro'
     if (OUT / args.output).resolve() == accepted.resolve() and accepted.exists():
@@ -119,6 +133,17 @@ def main():
         parser.error('v37 is the frozen user-accepted audio build; use a NEW output name, never overwrite it')
     if args.modern_camera and not (args.audio and args.performance and args.canonical_moon_depth and args.deko_validation):
         parser.error('--modern-camera requires accepted --audio --performance --canonical-moon-depth --deko-validation configuration')
+    if args.single_screen and not args.modern_camera:
+        parser.error('--single-screen requires --modern-camera and its accepted audio/renderer configuration')
+    accepted_camera=OUT/'Pokemon_Moon_Camera_v38.nro'
+    if (OUT/args.output).resolve()==accepted_camera.resolve() and accepted_camera.exists():
+        parser.error('preserve the deployed v38 camera fallback; use a NEW output name')
+    if args.output in ('Pokemon_Moon_SingleScreen_v39.nro','Pokemon_Moon_SingleScreen_v40.nro',
+                       'Pokemon_Moon_CameraAudio_v41.nro','Pokemon_Moon_AudioSmooth_v42.nro',
+                       'Pokemon_Moon_CPUFast_v43.nro','Pokemon_Moon_ParallelPica_v44.nro',
+                        'Pokemon_Moon_SchedulerFast_v45.nro','Pokemon_Moon_LiveScheduler_v46.nro',
+                        'Pokemon_Moon_CaptureFast_v47.nro') and (OUT/args.output).exists():
+        parser.error('preserve deployed single-screen evidence; use a NEW output name')
     if args.canonical_moon_depth and not (args.performance and args.deko_validation):
         parser.error('--canonical-moon-depth requires --performance --deko-validation')
     if not 1 <= args.gpu_resource_quarantine_frames <= 120:
@@ -142,10 +167,40 @@ def main():
     if args.performance and (args.rust_profile != "release" or args.archive != "librecomp_moon_switch_o2.a"):
         parser.error("--performance requires --rust-profile release and --archive librecomp_moon_switch_o2.a")
     sdk, env = sdk_environment()
+    if args.parallel_pica and not (args.cpu_fast and args.single_screen):
+        parser.error('--parallel-pica requires --cpu-fast --single-screen and the preserved renderer/audio configuration')
+    if args.scheduler_fast and not args.parallel_pica:
+        parser.error('--scheduler-fast requires the preserved v44 --parallel-pica configuration')
+    if args.live_scheduler and not args.scheduler_fast:
+        parser.error('--live-scheduler requires --scheduler-fast and the preserved v45 configuration')
+    if args.capture_fast and not args.live_scheduler:
+        parser.error('--capture-fast requires --live-scheduler and the preserved v46 configuration')
+    if args.battle_audio_fix and not args.capture_fast:
+        parser.error('--battle-audio-fix requires the preserved v47 --capture-fast configuration')
+    runtime=RUNTIME
+    if args.cpu_fast:
+        if not args.single_screen:
+            parser.error('--cpu-fast requires the preserved --single-screen configuration')
+        from stage_cpu_fast_runtime import stage
+        runtime=stage()
+    if args.scheduler_fast:
+        from stage_scheduler_v45 import stage_v45
+        runtime=stage_v45()
+    if args.live_scheduler:
+        from stage_live_v46 import stage_v46
+        runtime=stage_v46()
+    if args.capture_fast:
+        from stage_capture_v47 import stage_v47
+        runtime=stage_v47(OUT/'battle-runtime-v48' if args.battle_audio_fix else None)
     build = OUT / "runtime"
     build.mkdir(parents=True, exist_ok=True)
     log = OUT / "logs/switch-runtime-build.log"
     log.parent.mkdir(parents=True, exist_ok=True)
+    pica_archive=OUT/'pica/libnebby_switch_pica.a'
+    if args.single_screen:
+        from build_single_screen import build_graphics
+        frontend_archive,pica_archive=build_graphics(sdk,env,log,parallel=args.parallel_pica,detail=args.scheduler_fast,live=args.live_scheduler,capture=args.capture_fast,battle=args.battle_audio_fix)
+        args.frontend=str(frontend_archive.relative_to(OUT))
     cc = sdk / "devkitA64/bin/aarch64-none-elf-gcc"
     cxx = sdk / "devkitA64/bin/aarch64-none-elf-g++"
     nm = sdk / "devkitA64/bin/aarch64-none-elf-nm"
@@ -161,6 +216,17 @@ def main():
     (crate / "src").mkdir(parents=True, exist_ok=True)
     for source in (CRATE / "src").glob("*.rs"):
         shutil.copy2(source, crate / "src" / source.name)
+    if args.scheduler_fast:
+        from stage_scheduler_v45 import adapt_composition
+        source=crate/'src/lib.rs'
+        source.write_text(adapt_composition(source.read_text()))
+        if args.live_scheduler:
+            from stage_scheduler_v45 import replace_once
+            source.write_text(replace_once(source.read_text(),
+                'let (queries,scans,slots)=process.kernel.objects.timer_cache_stats();',
+                '''emit(format_args!("SWITCH_MOON_ACTIVE_DETAIL traversal_ids={} historical_descriptors={} semantics=stable_identity_no_id_reuse",
+                    process.kernel.active_traversal_count(),process.kernel.threads.len()));
+            let (queries,scans,slots)=process.kernel.objects.timer_cache_stats();'''))
     (crate / "Cargo.toml").write_text(f'''[package]
 name = "nebby-switch-moon"
 version = "0.0.0"
@@ -168,7 +234,7 @@ edition = "2021"
 [lib]
 crate-type = ["staticlib"]
 [dependencies]
-pokemon3ds-runtime = {{ path = {json.dumps(str(RUNTIME.resolve()))} }}
+pokemon3ds-runtime = {{ path = {json.dumps(str(runtime.resolve()))} }}
 log = "0.4"
 [profile.dev]
 panic = "abort"
@@ -228,6 +294,20 @@ overflow-checks = true
         flags.append('-DNEBBY_MOON_AUDIO=1')
     if args.modern_camera:
         flags.append('-DNEBBY_MOON_MODERN_CAMERA=1')
+    if args.single_screen:
+        flags.append('-DNEBBY_MOON_SINGLE_SCREEN=1')
+    if args.cpu_fast:
+        flags.append('-DNEBBY_MOON_CPU_FAST=1')
+    if args.parallel_pica:
+        flags.append('-DNEBBY_MOON_PARALLEL_PICA=1')
+    if args.scheduler_fast:
+        flags.append('-DNEBBY_MOON_SCHEDULER_FAST=1')
+    if args.live_scheduler:
+        flags.append('-DNEBBY_MOON_LIVE_SCHEDULER=1')
+    if args.capture_fast:
+        flags.append('-DNEBBY_MOON_CAPTURE_FAST=1')
+    if args.battle_audio_fix:
+        flags.append('-DNEBBY_MOON_BATTLE_AUDIO_FIX=1')
     flags.append(f'-DNEBBY_MOON_GPU_RESOURCE_QUARANTINE_FRAMES={args.gpu_resource_quarantine_frames}')
     if args.gpu_capture:
         flags.append('-DNEBBY_MOON_GPU_CAPTURE=1')
@@ -247,6 +327,7 @@ overflow-checks = true
         flags.append('-DNEBBY_MOON_DISABLE_INDEX_RANGE_CACHE=1')
     objects = []
     for name, source in [("main", CRATE / "main.c"), ("audio", CRATE / "audio.c"),
+                         ("single_screen", CRATE / "single_screen.c"),
                          ("input", ROOT / "platform/switch/moon/input.c"),
                          ("static_modules", ROOT / "platform/switch/static_modules/static_modules.c"),
                          ("registry", registry)]:
@@ -259,6 +340,12 @@ overflow-checks = true
         from build_modern_camera import build_camera_objects
         camera_objects, camera_link_flags = build_camera_objects(sdk, env, build, flags, log)
         objects.extend(camera_objects)
+    ui_symbols=()
+    if args.single_screen:
+        from build_single_screen import build_ui_objects
+        ui_objects,ui_link_flags,ui_symbols=build_ui_objects(sdk,env,build,flags,log)
+        objects.extend(ui_objects)
+        camera_link_flags.extend(ui_link_flags)
 
     elf = (OUT / args.output).with_suffix(".elf")
     nro = OUT / args.output
@@ -266,7 +353,7 @@ overflow-checks = true
          str(OUT / args.archive), *camera_link_flags,
          str(SERVICES / "libctr_native_gsp.a"), str(SERVICES / "libctr_native_memory.a"),
          str(SERVICES / "libctr_native_filesystem.a"),
-         str(OUT / args.frontend), str(OUT / "pica/libnebby_switch_pica.a"),
+         str(OUT / args.frontend), str(pica_archive),
          str(OUT / "pica/libnebby_switch_pica_imgui.a"),
          "-L" + str(sdk / "portlibs/switch/lib"), "-ldeko3dd" if args.deko_validation else "-ldeko3d", "-lz",
          "-L" + str(sdk / "libnx/lib"), "-Wl,--gc-sections",
@@ -277,6 +364,9 @@ overflow-checks = true
         from verify_camera_link import verify
         (build/'modern-camera-dispatch-verification.json').write_text(
             json.dumps(verify(elf),indent=2)+'\n')
+    if args.single_screen:
+        (build/'single-screen-dispatch-verification.json').write_text(
+            json.dumps(verify(elf,ui_symbols),indent=2)+'\n')
     run([sys.executable, ROOT / "tools/switch/validate_nro.py", nro, "--elf", elf], env, log)
     print(json.dumps(dict(nro=str(nro), bytes=nro.stat().st_size,
                            sha256=hashlib.sha256(nro.read_bytes()).hexdigest(),
@@ -293,6 +383,13 @@ overflow-checks = true
                            canonical_moon_depth=args.canonical_moon_depth,
                            audio=args.audio,
                            modern_camera=args.modern_camera,
+                            single_screen=args.single_screen,
+                            cpu_fast=args.cpu_fast,
+                            parallel_pica=args.parallel_pica,
+                            scheduler_fast=args.scheduler_fast,
+                            live_scheduler=args.live_scheduler,
+                            capture_fast=args.capture_fast,
+                            battle_audio_fix=args.battle_audio_fix,
                            registry={m: len(n) for m, n in groups}), indent=2))
 
 

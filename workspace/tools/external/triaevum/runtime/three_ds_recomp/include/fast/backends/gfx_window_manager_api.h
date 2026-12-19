@@ -49,7 +49,7 @@ class GfxWindowBackend {
     bool (*mOnMouseButtonDown)(int btn);
     bool (*mOnMouseButtonUp)(int btn);
     uint32_t mTargetFps = 60;
-    bool mFullScreen;
+    bool mFullScreen = false;
     bool mIsRunning = true;
     bool mVsyncEnabled = true;
 };

@@ -1,3 +1,0 @@
-/home/granddijay/Nebby/platform/android/k01e/.cxx/Debug/s646l311/armeabi-v7a/CMakeFiles/moon_k01e.dir
-/home/granddijay/Nebby/platform/android/k01e/.cxx/Debug/s646l311/armeabi-v7a/CMakeFiles/edit_cache.dir
-/home/granddijay/Nebby/platform/android/k01e/.cxx/Debug/s646l311/armeabi-v7a/CMakeFiles/rebuild_cache.dir

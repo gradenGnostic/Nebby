@@ -140,6 +140,11 @@ struct PicaDisplayTransferView {
     PicaPresentationMode PresentationMode = PicaPresentationMode::Replace;
     uint32_t TextureCopyBytes = 0;
     uint64_t AfterDrawSubmissionId = 0;
+    // Title-adapter hint: this lower-screen transfer is the base that host
+    // overlays (full-screen menu stages, rounded casing) should be drawn over.
+    // Transient; not serialized and ignored by legacy callers.
+    bool HostOverlayBase = false;
+    bool HostOverlayFullscreen = false;
 };
 
 struct PicaPhysicalMemoryWrite {

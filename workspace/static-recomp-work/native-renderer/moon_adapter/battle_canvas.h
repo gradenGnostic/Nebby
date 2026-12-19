@@ -11,6 +11,12 @@ static inline BattleCanvas battle_canvas(void){
     BattleCanvas out={.50f,.35f,w,h};return out;
 }
 static inline BattleCanvas battle_moves_canvas(void){BattleCanvas r={.54f,.41f,.44f,.55f};return r;}
+/* Same page policy for registered native layouts, queued layouts and inverse
+ * touch. Role 2 is the verified MoveSelect page; other native layout roles
+ * retain their existing command-canvas policy. */
+static inline BattleCanvas battle_page_canvas(unsigned role){
+    return role==2?battle_moves_canvas():battle_canvas();
+}
 static inline int battle_canvas_projection_rect(float p[16],BattleCanvas r){
     if(!p)return 0;
     for(unsigned i=0;i<16;++i)if(!isfinite(p[i]))return 0;

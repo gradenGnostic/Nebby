@@ -29,11 +29,25 @@ void __wrap_f_004A3F38(Context *ctx) {
     const uint32_t entry=ctx->r[15],destination=ctx->r[0],camera=ctx->r[1],caller=ctx->r[14];
     const int tracing=trace_enabled() && entry==0x004A3F38 && !ctx->thumb;
     uint8_t mode=255;float parameters[4]={0};
-    if(tracing && camera<=UINT32_MAX-0xB4) {
+    const int battle=entry==0x004A3F38&&!ctx->thumb&&caller==0x0082DD20;
+    if((tracing||battle) && camera<=UINT32_MAX-0xB4) {
         (void)read_guest(ctx,camera+0x68,&mode,1);
         (void)read_guest(ctx,camera+0xA4,parameters,sizeof(parameters));
     }
     __real_f_004A3F38(ctx);
+    // EUR battle mode 2 copies a precomputed perspective (rounded aspect
+    // 1.67). Modify only the returned focal X, never the cached camera.
+    if(battle&&mode==2&&ctx->r[15]==caller&&destination&&!(destination&3)&&
+       (destination&0xffc)<=0xffc&&ctx->write_pages[destination>>12]&&
+       fabsf(parameters[3]-1.67f)<1e-4f){
+        float m[16],wide;
+        if(read_guest(ctx,destination,m,sizeof(m))&&isfinite(m[0])&&m[0]>0&&
+           fabsf(m[5]/m[0]-1.67f)<1e-4f&&m[14]==-1.f&&m[15]==0.f&&
+           moon_scene_projection_resolve(5.f/3.f,&wide)){
+            float focal=m[5]/wide;
+            memcpy(ctx->write_pages[destination>>12]+(destination&4095),&focal,4);
+        }
+    }
     static struct {uint32_t camera,caller;unsigned samples;} seen[48];
     static unsigned count;
     if(!tracing || ctx->r[15]!=caller) return;

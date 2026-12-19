@@ -14,7 +14,6 @@ android {
             // references them; the current MoonActivity does not.
             java.srcDirs += ["../_deps/SDL2-2.32.10/android-project/app/src/main/java"]
             java.srcDirs += ["../_deps/nemo-sdl3/android-project/app/src/main/java"]
-            jniLibs.srcDirs += ["../_deps/nemo-libs"]
             jniLibs.srcDirs += ["../_deps/pokopia-libs"]
             // Prebuilt SDL2 shared libraries (NDK r29, 16-KiB aligned).
             // Staged outside Gradle's native build, upstream-style.

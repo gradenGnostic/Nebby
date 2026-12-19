@@ -2,7 +2,11 @@ use nebby_core::*;
 pub mod import;
 pub mod recomp;
 pub mod switch;
+pub mod pokev;
+pub mod nextendo;
+pub mod local_wireless;
 pub mod pokopia;
+pub mod enhancements;
 fn discover_app_root(executable:Option<&Path>,cwd:Option<&Path>)->Option<PathBuf>{
     if let Some(parent)=executable.and_then(Path::parent){
         for root in parent.ancestors(){
@@ -44,6 +48,24 @@ use std::{
 };
 pub struct Desktop {
     pub root: PathBuf,
+}
+
+// Shared by the UI execution boundary and the standalone Pokopia CLI route.
+pub(crate) fn prepare_runtime_libraries(command: &mut Command, plan: &CommandPlan) {
+    if !plan.environment.get("NEBBY_RUNTIME").is_some_and(|v| v == "pokopia_static") { return; }
+    let libraries = app_root().join("lib");
+    command.env_remove("LD_LIBRARY_PATH");
+    let mut paths = Vec::new();
+    if let Some(parent) = Path::new(&plan.executable).parent() {
+        let vendor = parent.join("lib"); if vendor.is_dir() && vendor != libraries { paths.push(vendor); }
+        if let Some(grand) = parent.parent() {
+            let vendor = grand.join("lib"); if vendor.is_dir() && vendor != libraries && !paths.contains(&vendor) { paths.push(vendor); }
+        }
+    }
+    if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
+        paths.extend(std::env::split_paths(&existing).filter(|p| *p != libraries));
+    }
+    if !paths.is_empty() { if let Ok(value) = std::env::join_paths(paths) { command.env("LD_LIBRARY_PATH", value); } }
 }
 impl Desktop {
     pub fn new(root: PathBuf) -> Result<Self, String> {
@@ -159,6 +181,13 @@ impl Desktop {
         Ok(m)
     }
     pub fn command(&self, p: &CommandPlan, kind: &str) -> Result<Child, String> {
+        let mut enhanced = p.clone();
+        if kind == "launch" {
+            let settings = self.load().map(|c| c.global_enhancements).unwrap_or_default();
+            let notes = enhancements::apply(&mut enhanced, &settings, &enhancements::detect());
+            self.write("logs/enhancements.log", notes.join("\n").as_bytes())?;
+        }
+        let p = &enhanced;
         if kind=="launch" && p.environment.get("NEBBY_PRESENCE_ENABLED").is_some_and(|v|v=="1") {
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check presence runtime: {e}"))?;
             if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="presence=true") || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="presence_protocol=2") {
@@ -175,7 +204,7 @@ impl Desktop {
 
 
         if kind=="launch"&&p.environment.get("NEBBY_CONTROLLER_CUSTOM").is_some_and(|v|v=="1")&&
-            !p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo"){
+            !p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="pokev"){
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check controller runtime: {e}"))?;
             if !output.status.success()||!String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="controller_rebinding=true"){
                 return Err("Controller rebinding needs an updated native build. Build / Update Recomp, or reset controller defaults.".into());
@@ -187,7 +216,7 @@ impl Desktop {
                 return Err("Widescreen needs an updated native build. Choose Build / Update Recomp first.".into());
             }
         }
-        if kind=="launch"&&p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo"){switch::ensure_single_instance()?;}
+        if kind=="launch"&&p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="pokev"){switch::ensure_single_instance()?;}
         if kind=="launch" && p.environment.get("NEBBY_MODERN_CAMERA_FOLLOW_PROBE").is_some_and(|v|v=="1") {
             let output=Command::new(&p.executable).arg("--capabilities").output().map_err(|e|format!("Cannot check Modern Camera runtime: {e}"))?;
             if !output.status.success() || !String::from_utf8_lossy(&output.stdout).lines().any(|line|line=="modern_camera=true") {
@@ -207,14 +236,25 @@ impl Desktop {
             .append(true)
             .open(self.root.join(format!("logs/{kind}.log")))
             .map_err(|e| e.to_string())?;
-        let mut command = Command::new(&p.executable);
-        for key in &p.unset_environment {
+        if kind == "launch" {
+            use std::io::Write;
+            if let Ok(notes) = fs::read_to_string(self.root.join("logs/enhancements.log")) {
+                writeln!(&log, "Nebby global graphics:\n{notes}").map_err(|e| e.to_string())?;
+            }
+        }
+        let supervised = if kind == "launch" { enhancements::supervised_plan(p, &self.root)? } else { p.clone() };
+        if let Some(reason) = supervised.environment.get("NEBBY_GRAPHICS_FALLBACK_REASON") {
+            use std::io::Write;
+            writeln!(&log, "Nebby graphics: {reason}; launching normally without FG.").map_err(|e| e.to_string())?;
+        }
+        let mut command = Command::new(&supervised.executable);
+        for key in &supervised.unset_environment {
             command.env_remove(key);
         }
         command
-            .args(&p.arguments)
-            .envs(&p.environment)
-            .current_dir(&p.working_directory)
+            .args(&supervised.arguments)
+            .envs(&supervised.environment)
+            .current_dir(&supervised.working_directory)
             .stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log)
@@ -238,26 +278,14 @@ impl Desktop {
                     }
                 }
             }
-        } else if p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="nemo" || v=="pokopia_static") {
-            // Nemo (Switch) runs as a desktop binary built against the system
-            // C++ runtime. Nebby's bundled lib/ ships an older libstdc++
-            // (GLIBCXX_3.4.35 missing), so prepending it aborts at startup.
-            // Prefer the runtime's own sibling lib/ (vendor va libs), else
-            // leave the system path untouched.
+        } else if p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="pokopia_static") {
+            prepare_runtime_libraries(&mut command, p);
+        } else if p.environment.get("NEBBY_RUNTIME").is_some_and(|v|v=="pokev") {
+            // The embedded Switch runtime is now linked into Nebby's Tauri
+            // binary, which depends on the system WebKit/GStreamer stack.
+            // Nebby's bundled lib/ carries an older libmpg123 that breaks
+            // libopenmpt with `mpg123_open_handle64`; never inject it here.
             command.env_remove("LD_LIBRARY_PATH");
-            let mut paths: Vec<PathBuf> = Vec::new();
-            if let Some(parent) = Path::new(&p.executable).parent() {
-                let vendor = parent.join("lib");
-                if vendor.is_dir() { paths.push(vendor); }
-                if let Some(grand) = parent.parent() {
-                    let vendor = grand.join("lib");
-                    if vendor.is_dir() && !paths.contains(&vendor) { paths.push(vendor); }
-                }
-            }
-            if let Some(existing)=std::env::var_os("LD_LIBRARY_PATH"){
-                paths.extend(std::env::split_paths(&existing).filter(|item|*item!=libraries));
-            }
-            if !paths.is_empty(){if let Ok(value)=std::env::join_paths(paths){command.env("LD_LIBRARY_PATH",value);}}
         } else if libraries.is_dir(){
             let mut paths=vec![libraries];
             let library_path=if cfg!(windows){"PATH"}else{"LD_LIBRARY_PATH"};
@@ -410,6 +438,18 @@ pub fn manifests() -> Result<(Vec<Title>, Vec<ModDescriptor>), String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn external_wrapper_does_not_pick_nebbys_bundled_libraries_as_vendor() {
+        let mut command=std::process::Command::new("/usr/bin/true");
+        let p=nebby_core::CommandPlan { executable:super::app_root().join("scripts/launch-pokopia-intel.sh").to_string_lossy().into_owned(),
+            arguments:vec![], environment:[("NEBBY_RUNTIME".into(),"pokopia_static".into())].into(), unset_environment:vec![], working_directory:".".into() };
+        super::prepare_runtime_libraries(&mut command,&p);
+        for (key,value) in command.get_envs() {
+            if key=="LD_LIBRARY_PATH" { if let Some(value)=value {
+                assert!(std::env::split_paths(value).all(|p|p!=super::app_root().join("lib")));
+            } }
+        }
+    }
+    #[test]
     fn alpha_readiness_requires_its_own_sdk_libraries(){
         use super::*;
         let title:Title=serde_json::from_str(include_str!("../../../titles/alpha-sapphire.json")).unwrap();
@@ -533,6 +573,7 @@ mod tests {
             revisions: vec![],
             conflicts: vec![],
             environment: std::collections::BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
+            content_image: None,
         };
         std::fs::write(&source, serde_json::to_vec(&m).unwrap()).unwrap();
         assert_eq!(d.install_mod(&source).unwrap().id, m.id);

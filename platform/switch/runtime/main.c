@@ -9,6 +9,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "audio.h"
+#include "single_screen.h"
+
+#ifdef NEBBY_MOON_PARALLEL_PICA
+int moon_render_allowed_core(void) {
+    uint64_t allowed=0;
+    if(R_FAILED(svcGetInfo(&allowed,InfoType_CoreMask,CUR_PROCESS_HANDLE,0)))return -1;
+    return (allowed&4)?2:(allowed&2)?1:(allowed&1)?0:-1;
+}
+#endif
 
 typedef struct {
     uint32_t buttons, pressed;
@@ -30,6 +39,7 @@ float pc_input_axis(uint32_t kind, uint32_t axis);
 void pc_input_trace(uint32_t event, uint32_t value);
 
 static FILE *log_file;
+static Mutex log_mutex;
 static PadState pad;
 #ifndef NEBBY_MOON_GPU_RESOURCE_QUARANTINE_FRAMES
 #define NEBBY_MOON_GPU_RESOURCE_QUARANTINE_FRAMES 1
@@ -44,6 +54,9 @@ static void moon_flag_default(const char *name, const char *fallback) {
 
 void nebby_switch_log(const char *text, size_t length) {
     if (!text || !length) return;
+    /* Audio output now reports from a worker. Serialize the shared flush tick
+       and complete lines; worker shutdown precedes fclose below. */
+    mutexLock(&log_mutex);
     svcOutputDebugString(text, length);
     svcOutputDebugString("\n", 1);
     if (log_file) {
@@ -60,6 +73,7 @@ void nebby_switch_log(const char *text, size_t length) {
         fflush(log_file);
 #endif
     }
+    mutexUnlock(&log_mutex);
 }
 
 void moon_log(const char *format, ...) {
@@ -104,6 +118,12 @@ void nebby_switch_pad(NebbyPad *out) {
         out->touch_down = 1;
         out->touch_x = touch.touches[0].x;
         out->touch_y = touch.touches[0].y;
+        if (nebby_single_screen_enabled()) {
+            uint16_t x=0,y=0;
+            out->touch_down=nebby_single_screen_touch(
+                touch.touches[0].x,touch.touches[0].y,&x,&y);
+            out->touch_x=x;out->touch_y=y;
+        }
     }
     (void)pc_input_buttons; (void)pc_input_vector; (void)pc_input_axis;
 }
@@ -282,6 +302,15 @@ int main(void) {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     moon_input_init();
+#ifdef NEBBY_MOON_SINGLE_SCREEN
+    setenv("NEBBY_MOD_SINGLE_SCREEN","1",1);
+    setenv("NEBBY_BATTLE_HUD","1",1);
+    setenv("NEBBY_BATTLE_ORIGINAL_ART","1",1);
+    nebby_single_screen_init();
+#endif
+#ifdef NEBBY_MOON_CPU_FAST
+    moon_log("SWITCH_MOON_CPU_FAST version=43 interpreter_batch=deadline native_lookup_cache=4096 exact_keys=1 invalidate_on_module_place=1 wait_check_allocations=0 guest_clock_unchanged=1");
+#endif
 #ifdef NEBBY_MOON_MODERN_CAMERA
     setenv("NEBBY_MODERN_CAMERA_FOLLOW_PROBE","1",1);
     setenv("NEBBY_MODERN_CAMERA_COLLISION","1",1);
@@ -298,12 +327,32 @@ int main(void) {
     if (nebby_switch_audio_init()!=0)
         moon_log("SWITCH_MOON_AUDIO_UNAVAILABLE continuing graphics without host sound");
 #endif
+#ifdef NEBBY_MOON_PARALLEL_PICA
+    moon_log("SWITCH_MOON_PARALLEL_PICA version=44 enabled=1 gpu_owner=worker ordered_batches=1 transfers=synchronous guest_timing=unchanged");
+#endif
+#ifdef NEBBY_MOON_SCHEDULER_FAST
+    setenv("NEBBY_MOON_DETAIL","1",1);
+    moon_log("SWITCH_MOON_SCHEDULER_FAST version=45 timer_min_cache=conservative_invalidation detail_profile=1 guest_timing=unchanged");
+#endif
+#ifdef NEBBY_MOON_LIVE_SCHEDULER
+    moon_log("SWITCH_MOON_LIVE_SCHEDULER version=46 active_ids=1 single_pass_ready=1 indexed_timers=1 guest_timing=unchanged");
+#endif
+#ifdef NEBBY_MOON_CAPTURE_FAST
+    moon_log("SWITCH_MOON_CAPTURE_FAST version=47 scoped_physical_views=1 checked_scalar=1 resolved_dispatch=1 guest_timing=unchanged");
+#endif
+#ifdef NEBBY_MOON_BATTLE_AUDIO_FIX
+    moon_log("SWITCH_MOON_BATTLE_AUDIO_FIX version=48 stretch=off guest_timing=unchanged shader_pack=separate_candidate");
+#endif
     int result = nebby_switch_moon_run(
         "sdmc:/switch/nebby/pokemon_moon/game.cxi",
         "sdmc:/switch/nebby/pokemon_moon/profile.json",
         "libctr_native_gsp.so",
         "sdmc:/switch/nebby/pokemon_moon/save",
         3600);
+#ifdef NEBBY_MOON_PARALLEL_PICA
+    extern void moon_triaevum_shutdown(void);
+    moon_triaevum_shutdown(); /* join GPU owner before logger/resources close */
+#endif
 #ifdef NEBBY_MOON_AUDIO
     nebby_switch_audio_exit();
 #endif

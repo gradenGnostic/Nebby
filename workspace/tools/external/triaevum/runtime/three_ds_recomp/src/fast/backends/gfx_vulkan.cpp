@@ -1852,7 +1852,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
     // Title-neutral launch override for embedding the shared PICA renderer.
     if(const char* value=std::getenv("TRIAEVUM_PICA_RESOLUTION_SCALE")){
         char* end=nullptr;const float scale=std::strtof(value,&end);
-        if(end!=value&&*end=='\0'&&std::isfinite(scale)&&scale>=1.f&&scale<=4.f){
+        if(end!=value&&*end=='\0'&&std::isfinite(scale)&&scale>=1.f&&scale<=6.f){
             requestedInternalResolutionScale=scale;
             static float reported=-1.f;
             if(reported!=scale){std::fprintf(stderr,"NATIVE_RENDER_RESOLUTION_SCALE=%.1f\n",scale);reported=scale;}

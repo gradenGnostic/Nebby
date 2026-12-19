@@ -1,0 +1,21 @@
+{
+  "id": "remaster-player",
+  "name": "Player Remaster (Battle Model)",
+  "description": "Higher-poly overworld character models for the player and matched NPCs. Temporarily disabled while the next character pass is pending.",
+  "titles": [
+    "0004000000175E00"
+  ],
+  "revisions": [
+    "1.0"
+  ],
+  "platforms": [
+    "desktop"
+  ],
+  "required_features": [
+    "renderer",
+    "filesystem"
+  ],
+  "available": true,
+  "environment": {},
+  "content_image": "/home/granddijay/Nebby/mods/remaster-player/game.cxi"
+}

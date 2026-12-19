@@ -67,9 +67,6 @@ class MoonActivity : Activity() {
         File(runtime,"render-scale").writeText(if(enabled)"0.25" else "0.5")
     }
 
-    private fun violetReady() = File(applicationInfo.nativeLibraryDir,"libnemo.so").isFile &&
-        File(filesDir,"nemo/game/exefs/main").isFile && File(filesDir,"nemo/game/romfs").isDirectory
-
     private fun render() {
         val wide = resources.configuration.screenWidthDp >= 600
         val root=LinearLayout(this).apply { orientation=if(wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setBackgroundColor(bg) }
@@ -80,7 +77,7 @@ class MoonActivity : Activity() {
         sidebar.addSpaced(brand)
         if(wide) sidebar.addSpaced(text("LIBRARY",11f,lilac,true))
         val games=LinearLayout(this).apply { orientation=if(wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
-        for((id,name,sub) in listOf(Triple("moon","Pokémon Moon",if(!moonAvailable())"Runtime unavailable" else if(imported())"Imported · Native" else "Import game"), Triple("alpha","Alpha Sapphire","Coming to Android"), Triple("pokopia","Pokémon Pokopia",if(pokopiaReady())"Imported · Native ARM64" else "Android port in progress"), Triple("violet","Pokémon Violet",if(violetReady())"Imported · Nemo" else "Android preview"))) {
+        for((id,name,sub) in listOf(Triple("moon","Pokémon Moon",if(!moonAvailable())"Runtime unavailable" else if(imported())"Imported · Native" else "Import game"), Triple("alpha","Alpha Sapphire","Coming to Android"), Triple("pokopia","Pokémon Pokopia",if(pokopiaReady())"Imported · Native ARM64" else "Android port in progress"))) {
             val item=column().apply {
                 setPadding(dp(12),dp(12),dp(8),dp(12))
                 background=shape(if(selected==id) Color.rgb(48,39,73) else Color.rgb(29,27,44),12,if(selected==id) lilac else Color.TRANSPARENT)
@@ -155,19 +152,8 @@ class MoonActivity : Activity() {
             content.addSpaced(text("Pokopia uses its own save profile. Stock Vulkan driver; gameplay is under development.",12f,muted))
             setContentView(root); return
         }
-        if(selected=="violet") {
-            content.addSpaced(text("Pokémon Violet",28f,lilac,true))
-            content.addSpaced(text("Nemo · Android preview",18f,Color.WHITE,true))
-            content.addSpaced(text(if(violetReady()) "Your extracted game is ready on this device." else "Requires the Nemo ARM64 runtime and your extracted game in Nebby's private storage.",14f,muted))
-            content.addSpaced(button("▶  Play Violet",true) {
-                startActivity(Intent().setClassName(this,"com.nebby.moon.VioletGameActivity"))
-            }.apply { isEnabled=violetReady();alpha=if(isEnabled)1f else .4f })
-            content.addSpaced(button("Touch controls") { showControls() })
-            content.addSpaced(text("Violet saves are stored separately from Moon.",12f,muted))
-            setContentView(root); return
-        }
         if(selected!="moon") {
-            content.addSpaced(text(if(selected=="alpha")"Pokémon Alpha Sapphire" else "Pokémon Violet",28f,lilac,true))
+            content.addSpaced(text(if(selected=="alpha")"Pokémon Alpha Sapphire" else "Coming soon",28f,lilac,true))
             content.addSpaced(text("Coming to Android",18f,Color.WHITE,true))
             content.addSpaced(text("Moon is available now. More games will follow as their Android runtimes are ready.",14f,muted))
             content.addSpaced(button("Back to Moon",true) { selected="moon";render() })

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 
+@unittest.skipUnless(Path("/tmp/nebby-switch-refs/TriAevum-Switch").is_dir(), "external TriAevum-Switch reference checkout not present")
 class CanonicalDepthAdaptTests(unittest.TestCase):
     def test_compatible_image_shares_without_creation_clear(self):
         with tempfile.TemporaryDirectory() as tmp:

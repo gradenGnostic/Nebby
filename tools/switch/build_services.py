@@ -130,7 +130,7 @@ def main():
     logs = ROOT / "build/switch/logs"
     logs.mkdir(parents=True, exist_ok=True)
     # Keep the SDK alias: devkitPro's specs flags require a space-free path.
-    sdk = Path(os.environ.get("NEBBY_SWITCH_SDK", "/tmp/opencode/nebby-devkitpro")).absolute()
+    sdk = Path(os.environ.get("NEBBY_SWITCH_SDK", "/tmp/nebby-devkitpro")).absolute()
     env = dict(os.environ, DEVKITPRO=str(sdk), DEVKITA64=str(sdk / "devkitA64"))
     env["PATH"] = str(sdk / "devkitA64/bin") + ":" + str(sdk / "tools/bin") + ":" + env["PATH"]
     manifest = [transform(DONOR / "oot3d_guest_address_space.cpp",

@@ -204,6 +204,12 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     void Init() override;
     void Shutdown() override;
     void OnResize() override;
+    /// Physical swapchain pixels used by native PICA scanout and ImGui. This
+    /// can differ from SDL's logical window size on HiDPI/Wayland.
+    void GetSwapchainExtent(uint32_t* width, uint32_t* height) const {
+        if (width) *width = mSwapchainExtent.width;
+        if (height) *height = mSwapchainExtent.height;
+    }
     void StartFrame() override;
     bool HasActiveFrame() const override { return mFrameActive; }
     /** Android bring-up snapshot: why StartFrame does or doesn't produce a frame. */

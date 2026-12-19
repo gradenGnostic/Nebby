@@ -2,9 +2,12 @@
 // lowering (runtime/third_party/eglantine, GPL-3.0-or-later) rewrites the Ampere code as Maxwell, laid out as TotK's
 // translator reads it, and a synthetic control block carries the fields the host reads.
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -28,6 +31,21 @@ std::map<uint64_t, Lowered *> cache;
 
 void put32(std::vector<uint8_t> &c, size_t at, uint32_t v) { std::memcpy(c.data() + at, &v, 4); }
 
+// Opt-in local diagnostics only: shader instructions are game-derived data and
+// must be written outside the source tree, never included in public fixtures.
+void dump_failed_native(const std::vector<Shader::Ampere::Instruction> &native, uint64_t hash) {
+    const char *dir = std::getenv("POKOPIA_NATIVE_DUMP");
+    if (!dir || !*dir) return;
+    char name[48];
+    std::snprintf(name, sizeof name, "/%016llx.native.bin", (unsigned long long)hash);
+    const std::string path = std::string(dir) + name;
+    if (FILE *f = std::fopen(path.c_str(), "wb")) {
+        const size_t n = std::fwrite(native.data(), sizeof native[0], native.size(), f);
+        const int closed = std::fclose(f);
+        if (n != native.size() || closed) rt_log("nvn2: failed to write native diagnostic dump");
+    } else rt_log("nvn2: cannot open native diagnostic dump directory");
+}
+
 Lowered *lower(const uint8_t *control, const uint8_t *code) {
     uint32_t code_len, w0;
     std::memcpy(&code_len, control + 0x38, 4), std::memcpy(&w0, code, 4);
@@ -49,6 +67,7 @@ Lowered *lower(const uint8_t *control, const uint8_t *code) {
     }
     const auto lowered = Shader::Ampere::LowerToMaxwell(native, "full");
     if (!lowered) {
+        dump_failed_native(native, gfx_shader_nvn2_hash(control, code));
         const uint32_t type = gfx ? (w0 >> 10) & 15 : 0;
         const size_t index = lowered.error_offset / sizeof(Shader::Ampere::Instruction);
         const auto words = index < native.size() ? native[index].words : std::array<uint32_t, 4>{};

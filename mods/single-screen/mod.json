@@ -1,12 +1,30 @@
 {
- "id":"single-screen",
- "name":"Single Screen",
- "description":"Native battle HUD and contextual menus; clean field view. F9: dual screens. F10: recovery panel.",
- "titles":["0004000000175E00"],
- "revisions":["1.0"],
- "platforms":["desktop"],
- "required_features":["renderer","input"],
- "available":true,
- "conflicts":["detached-screens"],
- "environment":{"NEBBY_MOD_SINGLE_SCREEN":"1","NEBBY_BATTLE_HUD":"1"}
+  "id": "single-screen",
+  "name": "Single Screen",
+  "description": "Native battle HUD, Party summary and Bag stages, plus widescreen side bands with a read-only party strip. F9: dual screens. F10: recovery panel.",
+  "titles": [
+    "0004000000175E00"
+  ],
+  "revisions": [
+    "1.0"
+  ],
+  "platforms": [
+    "desktop"
+  ],
+  "required_features": [
+    "renderer",
+    "input"
+  ],
+  "available": true,
+  "conflicts": [
+    "detached-screens"
+  ],
+  "environment": {
+    "NEBBY_MOD_SINGLE_SCREEN": "1",
+    "NEBBY_BATTLE_HUD": "1",
+    "NEBBY_PILLARBOX": "pattern",
+    "NEBBY_PARTY_PANELS": "1",
+    "NEBBY_NATIVE_XMENU": "1",
+    "NEBBY_NATIVE_PARTY": "1"
+  }
 }

@@ -304,6 +304,9 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
         .env("NEBBY_TRAINER_ROOT",crate::app_root().join("mods/pokemon-trainer"))
         .env("NEBBY_PRESENCE_ROOT",crate::app_root().join("mods/overworld-presence"))
         .env("CARGO_TARGET_DIR",&target_dir);
+    if moon{
+        cargo.env("NEBBY_BATTLE_TEST_ROOT",crate::app_root().join("mods/battle-test"));
+    }
     let status=cargo.status().map_err(|e|format!("Native compiler unavailable: {e}"))?;
     if !status.success(){return Err("Native build failed; view build log".into());}
     if cfg!(windows){
@@ -331,6 +334,9 @@ pub fn build_native(workspace:&Path,input:&Path,manifest:&Path,tool:&Path,cache:
     sdk_source_files(&crate::app_root().join("mods/modern-camera"),&mut artifacts)?;
     sdk_source_files(&crate::app_root().join("mods/pokemon-trainer"),&mut artifacts)?;
     sdk_source_files(&crate::app_root().join("mods/overworld-presence"),&mut artifacts)?;
+    if moon{
+        sdk_source_files(&crate::app_root().join("mods/battle-test"),&mut artifacts)?;
+    }
     for relative in ["static-recomp-work/native-filesystem", "static-recomp-work/nativeization/stage1-gsp", "static-recomp-work/nativeization/remove-zakuro/stage1-services", "static-recomp-work/nativeization/remove-zakuro/runtime", "static-recomp-work/nativeization/remove-zakuro/moon-native", "static-recomp-work/alpha-sapphire/native", "static-recomp-work/native-renderer/runtime-project", "static-recomp-work/native-renderer/moon_adapter", "static-recomp-work/native-renderer/vendor", "static-recomp-work/native-renderer/deps/usr", "tools/external/triaevum/runtime", "tools/external/triaevum/tools/oot3d"] {
         sdk_source_files(&workspace.join(relative), &mut artifacts)?;
     }

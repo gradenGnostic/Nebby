@@ -11,6 +11,9 @@ void moon_battle_page_observer(void (*observer)(uint32_t));
 /* Packed title observation: role[0:3], id[4:7], x[8:16], y[17:24],
  * valid[25]. No raw guest pointers cross the callback. */
 void moon_battle_touch_observer(void (*observer)(uint32_t));
+/* Packed Z-entry observation: active[0], entry-mask[1:4]. The entries are
+ * native cards; the mask only follows which ones the retail page drew. */
+void moon_battle_z_observer(void (*observer)(uint32_t));
 void moon_battle_queue(struct Context *ctx);
 int moon_battle_picture(struct Context *ctx);
 int moon_battle_projection(struct Context *ctx,uint32_t core,float matrix[16]);

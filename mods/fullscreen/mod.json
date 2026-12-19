@@ -1,0 +1,11 @@
+{
+  "id":"fullscreen",
+  "name":"Borderless Fullscreen",
+  "description":"Starts the Moon native window as a monitor-sized borderless fullscreen surface, pinned to the top-left. Fixes the 1920x1080 top-right placement after fullscreen.",
+  "titles":["0004000000175E00"],
+  "revisions":["1.0"],
+  "platforms":["desktop"],
+  "required_features":["renderer","input"],
+  "available":true,
+  "environment":{"POKEMOON_START_FULLSCREEN":"1"}
+}

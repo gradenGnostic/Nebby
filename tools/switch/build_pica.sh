@@ -17,13 +17,13 @@ ensure_link() {
     ln -s "$destination" "$link"
   fi
 }
-mkdir -p /tmp/opencode
-ensure_link /tmp/opencode/nebby-switch "$root"
-ensure_link /tmp/opencode/nebby-devkitpro "${NEBBY_SWITCH_SDK:-$root/build/switch/sdk/opt/devkitpro}"
-export DEVKITPRO=/tmp/opencode/nebby-devkitpro
+mkdir -p /tmp/nebby
+ensure_link /tmp/nebby-switch "$root"
+ensure_link /tmp/nebby-devkitpro "${NEBBY_SWITCH_SDK:-$root/build/switch/sdk/opt/devkitpro}"
+export DEVKITPRO=/tmp/nebby-devkitpro
 export DEVKITA64="$DEVKITPRO/devkitA64"
 export PATH="$DEVKITA64/bin:$DEVKITPRO/tools/bin:$PATH"
-workspace=/tmp/opencode/nebby-switch
+workspace=/tmp/nebby-switch
 donor=${NEBBY_PICA_DONOR:-/tmp/nebby-switch-refs/TriAevum-Switch}
 if [[ ! -d "$donor/.git" ]]; then
   echo "Missing donor. Create a separate checkout of https://github.com/GustavoHenriqueRocha/TriAevum-Switch.git at commit 80ca0c240b41e432b2c815459fd1d1aa48727aa8: $donor" >&2

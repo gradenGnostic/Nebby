@@ -1,8 +1,11 @@
 # Pokopia launcher artwork
 
-User-selected artwork, downloaded 2026-11-05. Original JPEGs are retained without modification.
+Replaced 2026-12-07 with SteamGridDB sizes that match Nebby's layout:
+600x900 vertical grid and 1920x620 hero.
 
-- Icon (`0400A3A01EE4C000-grids.jpg`, Android `pokopia_cover.jpg`): https://i0.wp.com/mynintendonews.com/wp-content/uploads/2025/11/pokemon_pokopia_logo-1.jpeg?resize=930%2C620&ssl=1
-- Banner (`0400A3A01EE4C000-heroes.jpg`, Android `pokopia_hero.jpg`): https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRC6JTxPQZaCbDVtsnRpLj_r8xnESpiV53puo6VM6sNMB-64Tny7jd77ma8&s=10
+- Grid: https://cdn2.steamgriddb.com/grid/508a5546c79a5098d121e81010e9bfd0.png
+- Hero: https://cdn2.steamgriddb.com/hero/4451fa5f04be94bb9bf84086319bada0.png
+- Game page: https://www.steamgriddb.com/game/5503567
 
-Artwork belongs to its respective rights holders. These source links record provenance, not a redistribution licence.
+SteamGridDB community artwork. Artwork belongs to its respective rights holders.
+These source links record provenance, not a redistribution licence.

@@ -4,7 +4,7 @@
 
 # Nebby
 
-Nebby is a launcher, recompiler, and mod manager for Pokémon games, with Nintendo 3DS backends, Switch support through Nemo, and a Linux x86-64 static recompilation backend for Pokémon Pokopia on Switch 2.
+Nebby is a launcher, recompiler, and mod manager for Pokémon games, with Nintendo 3DS backends, native Switch support through a built-in native runtime, and a Linux x86-64 static recompilation backend for Pokémon Pokopia on Switch 2.
 
 It is designed to make recompiling, configuring, modding, and launching supported games as simple as possible. Nebby uses [3dsrecomp](https://github.com/fearkov/3dsrecomp) for native recompilation and provides a Zakuro-based compatibility backend for experimental titles before native replacements are available. Native Pokémon Moon does not silently fall back to Zakuro.
 
@@ -13,7 +13,7 @@ It is designed to make recompiling, configuring, modding, and launching supporte
 
 ## Features
 
-- **Pokémon Pokopia:** generate, incrementally compile, and launch the private static recompilation inside Nebby. The patched source is vendored at `vendor/pokopia-static-recomp`; game data and generated builds stay private. See [Pokopia setup and commands](docs/POKOPIA.md).
+- **Pokémon Pokopia:** generate, incrementally compile, and launch the private static recompilation inside Nebby. The patched source is vendored at `vendor/pokopia-static-recomp`; game data and generated builds stay private.
 
 - Recompile supported Nintendo 3DS games with **3dsrecomp**
 - Launch and manage native-recompiled games
@@ -21,6 +21,10 @@ It is designed to make recompiling, configuring, modding, and launching supporte
 - Per-game profiles and configuration
 - Mod management
 - Resolution and graphics settings
+- **Global Settings:** persistent spatial-upscaling preferences and process-local,
+  version-aware lsfg-vk frame generation for compatible Vulkan game processes.
+  Your own Lossless Scaling DLL is required and never bundled. Unsupported paths
+  retain normal gameplay; interpolation is not a promise of higher real FPS.
 - Separate save profiles
 - Linux desktop support
 - Cross-platform architecture, with Android support in development
@@ -84,9 +88,10 @@ For development checks, run `bash scripts/check-rust.sh`. This tests both the la
 
 ## Mods
 
-Nebby's mod system supports game/version/platform compatibility declarations. Pokémon Moon work includes modern camera controls and an unfinished single-screen layout.
-
-Further planned features include widescreen, 60 FPS patches, UI improvements, gameplay tweaks, and title-specific enhancements. These are development goals, not a promise that every listed mod is ready.
+Nebby's mod system supports game/version/platform compatibility declarations.
+Moon mods include native single-screen menus and battle HUD, widescreen 16:9/21:9
+with side panels, modern camera controls, remaster graphics, HD textures, and
+optional battle-testing and multiplayer-presence tools.
 
 ## Android
 
@@ -127,7 +132,7 @@ Current Pokémon Moon work includes:
 Open **Controller & button prompts** for the selected game. Choose a physical
 button from the list, or click **Rebind** and press it on your controller.
 Assignments are saved per game; assigning an occupied button swaps its binding.
-Left stick controls movement. Nemo also supports right-stick camera input.
+Left stick controls movement. The Switch runtime also supports right-stick camera input.
 Deadzone and Xbox, PlayStation or Nintendo labels are configurable. **Auto**
 follows the last keyboard/controller input while this panel is open.
 
@@ -135,6 +140,23 @@ These labels appear in Nebby; original in-game Nintendo button artwork is not
 replaced. Restart the game after changing bindings. Older runtimes need an update.
 
 Alpha Sapphire uses the shared native runtime with its own title profile and isolated renderer/service builds. Import the compatible EUR Rev2 dump, choose Build / Update Recomp, then Play. Moon's renderer and existing saves are not replaced. The tested checkpoint reaches the moving-truck interior, permits movement and saves/reloads successfully; battles and later areas remain unverified. Unrecompiled ARM paths use the independent portable interpreter. Controls use native CTR HID/shared memory, not Moon's direct game-side input wrapper; neither path requires Zakuro. Audio underruns remain. Offline startup may show a native “Communication failed” dialog; acknowledge it to continue. Other titles may be experimented with through Zakuro before they receive native implementations.
+
+## Pokopia
+
+Pokopia uses its own static-recompilation backend and a private workspace under
+`workspace/pokopia/`. Game data, generated code and saves are never committed.
+
+```sh
+./target/release/nebby-cli pokopia status
+./target/release/nebby-cli pokopia build
+./target/release/nebby-cli pokopia build --regenerate
+./target/release/nebby-cli pokopia launch
+```
+
+Generation requires the private Python environment described by
+`scripts/pokopia-requirements.txt`. The workspace can be prepared from an
+existing tested snapshot with `python3 scripts/pokopia.py prepare --from PATH`.
+The desktop UI exposes the same import, build, profile and launch controls.
 
 ## Requirements
 
@@ -160,39 +182,97 @@ Saves use separate profiles; existing saves are never imported automatically. Se
 
 Use **View log** for launch and build errors. Audio may stutter on slower hardware. Experimental titles may fail to boot or encounter unsupported services.
 
-## Switch / Nemo preview
+## Nebby 2.0 desktop UI (Tauri)
 
-Select Pokémon Violet to use Nemo. Violet is the tested title; other imported Switch titles remain unverified. Nemo currently uses hybrid AOT recompilation and interpreter/JIT fallback, not a fully source-native runtime.
+The new visual frontend lives in `crates/nebby-tauri` and uses a local HTML/CSS/JS
+shell with a Rust Tauri bridge. It provides the grouped library sidebar, logo
+hero, Overview/Saves/Mods/Online/Graphics/Controls tabs, mod cards and settings,
+Nextendo profile/account views, import and game-file modals, toasts, build
+progress events, controller-focus navigation and per-game controller remapping.
+Pokopia and Zakuro are wired into the same shell with their real build/import/
+launch paths. Controller remapping supports button capture and dropdown fallback;
+unsupported backends keep their controls hidden rather than presenting fake settings.
 
-Import an existing extracted title folder containing `exefs/` and `romfs/`, or a base-game NSP, XCI, or NCA. Container extraction uses optional [hactool](https://github.com/SciresM/hactool); install the local tool with `bash scripts/prepare-switch-extractor.sh`, or set its executable path in Switch settings. Supply your own compatible `prod.keys`. Rights-encrypted content also needs your own `title.keys` in hactool's standard `~/.switch/` location. No games or keys are downloaded.
+Run it with:
 
-A separately prepared Violet 4.0.0 install can be launched with
-`python3 scripts/run-violet-update.py`. Its local path lives in
-`data/configs/violet-update.json`; the launcher verifies the prepared runtime,
-ExeFS and control metadata and requires a separate copied user directory.
-Use `--check --verify-resources` to also verify the extracted RomFS hashes.
-The normal Nebby base-game launch remains intact. This uses the standard Switch
-profile; native Switch 2 enhancements are not enabled. See
-[the verification notes](docs/VIOLET_400.md).
+```sh
+cargo run -p nebby-tauri
+```
 
+The existing egui launcher remains available as `cargo run -p nebby-ui`. Tauri
+reuses the same library, config, mod, save and runtime backends; no recompilation
+backend was replaced.
 
-Imports validate NPDM title identity and NSO metadata. Original dumps are left untouched; extracted files go into Nebby's private data directory. Updates/DLC alone and NSZ/XCZ are unsupported. Encrypted retail-container extraction still needs end-to-end testing with compatible user data.
+## Switch / built-in native runtime
 
-Nemo source is included as the pinned `runtimes/nemo/source` submodule. After pulling, run `git submodule update --init --recursive`; for a fresh clone use `git clone --recurse-submodules`. Nebby detects it automatically. The Linux x86_64 `nemo-recomp` tool is included under `tools/nemo/`.
+Select **Pokémon Violet** or **Pokémon Scarlet** to use the built-in Switch runtime. The runtime
+translates the game's ARM64 code ahead of time into native C for your CPU and
+runs it directly on Vulkan; no emulator runs during play. It supports the
+4.0.0 update for both titles.
 
-Import your game, then choose Build / Update Switch Recomp. On a fresh checkout this prepares pinned open-source runtime dependencies and creates a separate per-title build from your own game data. CMake 3.31+, Ninja and the development packages listed in Nemo's README are required. Games, keys and precompiled retail game code are not included. An existing Nemo executable/source can still be selected in Switch settings. Nemo saves remain in the executable's portable `user/` folder; saves are not automatically moved between builds. Nebby prevents starting another Nemo instance while one is already running.
+Nebby is the launcher UI. It keeps its library, profile, mod, save and online
+presentation, and drives the runtime through its documented command line and data
+root:
 
-## Nemo graphics settings
+- **Game files** points at your own `.nsp`/`.xci` plus `prod.keys`, or at an
+  extracted `exefs/` + `romfs/` folder. Nothing is downloaded.
+- **Prepare / Build** runs the runtime's `--prepare` step in the configured data root.
+- **Play** runs the runtime's `--play` path against the prepared data root.
+- **Mods** use the runtime's shared `mods/<name>/romfs` library. Nebby installs,
+  reorders and toggles them, writes `mods_order` / `mods_off` /
+  `mods_violet_off` / `mods_scarlet_off` in `larecomp.ini`, and refuses
+  code-changing mods just like the runtime.
+- **Saves** follow the runtime's `save/save_0` (Violet) and `save/scarlet/save_0`
+  (Scarlet) layout. Nebby can back up, restore and import them without
+  overwriting the originals.
+- **Nextendo Online (BETA)** is off by default. Sign-in is built into Nebby:
+  OAuth 2.0 PKCE opens in the browser, the account is stored in a private
+  `0600` session file under Nebby's data root, and the linked account appears
+  as a circular profile button in the top-right corner. When Online is on,
+  Nebby hands the session to the built-in runtime in its child process.
+  No separate launcher window is opened.
+- **Graphics & display** edits the runtime's own `larecomp.ini` keys. Unknown keys
+  and comments are preserved.
 
-For Switch titles, expand **Graphics & display** below Switch settings. Each game saves its own internal resolution (25–200%), texture detail, anisotropic filtering, anti-aliasing, upscaling filter, VSync and shader-cache settings. Restart the game to apply changes. Older Nemo builds are rejected when advanced overrides are selected rather than silently ignoring them.
+The third-party Switch runtime source is vendored under `vendor/pokev-recomp`
+and compiled into the Nebby executable. Nebby launches its own child process;
+there is no separate launcher or user-supplied runtime executable. Legal
+attribution for PokeV-Recomp is retained in `THIRD_PARTY_NOTICES.md`. Games,
+keys and generated native game code are never downloaded or bundled by Nebby.
+The original game files and original saves are left untouched.
 
-Texture detail selects existing mipmaps; it does not replace textures or reduce their allocations. Render distance remains controlled by the game and is not adjustable yet. Lower graphics settings do not resolve CPU recompilation bottlenecks.
+The first Prepare copies the runtime generator, headers, HLE table and fonts
+from the vendored source into the selected data folder. The generator wrapper
+uses `uv` or `python3` to create a private `tools/venv` with Unicorn when one is
+not already present; that is the runtime's code-generation dependency, not a
+retail game component. If the machine is offline, create that venv once and
+Prepare will reuse it.
+
+Nextendo sign-in appears in Switch settings. After sign-in, a circular profile
+button appears in the top-right corner; clicking it opens the account viewer.
+The session stays in Nebby's data root and is passed to the embedded runtime
+only when Online is enabled.
+
+Nextendo controls the name shown on its browser consent screen. To use the
+`gradenGnostic` name there, register a public Nextendo desktop OAuth app under
+that name with a loopback `/callback` redirect and the `identity` and
+`game.matchmaking` scopes, then launch Nebby with `NEBBY_NEXTENDO_CLIENT_ID`
+set to its public client ID. Without that setting Nebby still uses the
+upstream registration. Custom-client sign-in and token renewal have not been
+verified; the built-in runtime refresher still uses the upstream client ID.
+
+## Switch graphics settings
+
+For Switch titles, expand **Graphics & display** below Switch settings. Options
+are written to the Switch runtime's `larecomp.ini`: resolution, upscaler, anti-aliasing,
+shadows, ambient occlusion, indirect light, 60 FPS and audio. Restart the game
+to apply changes. 60 FPS is the runtime's dynamic timing mode, not a guarantee.
 
 ## Project Goals
 
 Nebby is starting with Nintendo 3DS Pokémon games, with plans to support Nintendo DS and Nintendo Switch Pokémon games in the future.
 
-The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Switch integration is an experimental Nemo preview; DS support is not available yet. Additional titles and platforms still need implementation and testing.
+The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Switch integration uses the built-in native runtime; DS support is not available yet. Additional titles and platforms still need implementation and testing.
 
 ## Status
 

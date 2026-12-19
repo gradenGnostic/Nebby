@@ -55,21 +55,22 @@ inline void Draw(ImDrawList&d,ImFont*font,float x,float y,float width,float heig
     for(unsigned id=0;id<4;id++){
         const auto r=battle_command_rect(id);
         ImVec2 a{x+r.x*width,y+r.y*height},b{a.x+r.w*width,a.y+r.h*height};
-        const float h=b.y-a.y,round=h*.43f;
+        const float h=b.y-a.y,round=h*.30f;
         d.AddRectFilled({a.x-2,a.y+1},{b.x+2,b.y+4},rgba(13,20,33,210),round+3);
         d.AddRectFilled(a,b,rgba(255,245,224),round);
         d.AddRectFilled({a.x+2,a.y+2},{b.x-2,b.y-2},dark[id],round-1);
         d.AddRectFilled({a.x+4,a.y+4},{b.x-4,b.y-4},base[id],round-3);
-        d.AddRectFilled({a.x+5,a.y+5},{b.x-5,a.y+h*.43f},rgba(255,255,255,id==unsigned(hovered)?90:55),round-4,ImDrawFlags_RoundCornersTop);
+        d.AddRectFilled({a.x+5,a.y+5},{b.x-5,a.y+h*.43f},rgba(255,255,255,id==unsigned(hovered)?70:28),round-4,ImDrawFlags_RoundCornersTop);
         d.AddRectFilled({a.x+5,a.y+h*.61f},{b.x-5,b.y-5},rgba(0,0,0,35),round-4,ImDrawFlags_RoundCornersBottom);
         // Text-only presentation for now; native selection and hit regions stay unchanged.
-        float textSize=h*.47f;
+        float textSize=h*.44f;
         const float available=b.x-a.x-h*.5f;
         const ImVec2 measured=font->CalcTextSizeA(textSize,10000,0,labels[id].c_str());
         if(measured.x>available)textSize*=available/measured.x;
         const auto size=font->CalcTextSizeA(textSize,10000,0,labels[id].c_str());
         outlined_text(d,font,textSize,{a.x+(b.x-a.x-size.x)*.5f,a.y+(h-size.y)*.5f-h*.015f},labels[id].c_str());
         if(int(id)==selected){
+            d.AddRect({a.x-3,a.y-3},{b.x+3,b.y+3},rgba(255,244,174),round+3,0,std::max(2.f,height*.003f));
             ImVec2 t0{a.x-h*.20f,a.y+h*.24f},t1{a.x+h*.085f,a.y+h*.5f},t2{a.x-h*.20f,a.y+h*.76f};
             d.AddTriangleFilled(t0,t1,t2,rgba(255,255,255));d.AddTriangle(t0,t1,t2,rgba(24,20,32),h*.06f);
         }

@@ -81,6 +81,7 @@ void __wrap_f_001091B0(Context *ctx) {
             fputc('\n',stderr);
         }
         const int battle=moon_battle_projection&&moon_battle_projection(ctx,core,matrix);
+        if(battle)moon_fit_battle_canvas(matrix);
         if(battle||moon_hud_projection_resolve(display,matrix)) {
             // Validate every destination before any write. Source camera,
             // pane coordinates, hitboxes, depth/W and guest CPU state remain
@@ -102,6 +103,7 @@ extern int moon_battle_picture(Context*) __attribute__((weak));
 extern int moon_battle_pane_begin(Context*,uint32_t,uint32_t*) __attribute__((weak));
 extern void moon_battle_pane_end(Context*,uint32_t,const uint32_t*) __attribute__((weak));
 void __wrap_f_002A79B8(Context *ctx) {
+    if(ctx->thumb||ctx->r[15]!=0x002A79B8){__real_f_002A79B8(ctx);return;}
     if(moon_battle_picture&&moon_battle_picture(ctx))return;
     const uint32_t pane=ctx->r[0],visitor=ctx->r[1];
     uint32_t saved[12],table,draw;
@@ -134,6 +136,7 @@ void __wrap_f_002A79B8(Context *ctx) {
  * Relocate the same native text matrix as the containing button artwork. */
 extern void __real_f_002A0900(Context*);
 void __wrap_f_002A0900(Context *ctx){
+    if(ctx->thumb||ctx->r[15]!=0x002A0900){__real_f_002A0900(ctx);return;}
     const uint32_t pane=ctx->r[1];uint32_t saved[12];
     const int relocated=moon_battle_pane_begin?moon_battle_pane_begin(ctx,pane,saved):0;
     if(relocated<0){ctx->r[0]=1;ctx->r[15]=ctx->r[14];return;}
@@ -142,6 +145,7 @@ void __wrap_f_002A0900(Context *ctx){
 }
 extern void __real_f_002A0850(Context*);
 void __wrap_f_002A0850(Context *ctx){
+    if(ctx->thumb||ctx->r[15]!=0x002A0850){__real_f_002A0850(ctx);return;}
     const uint32_t pane=ctx->r[1];uint32_t saved[12];
     const int relocated=moon_battle_pane_begin?moon_battle_pane_begin(ctx,pane,saved):0;
     if(relocated<0){ctx->r[0]=1;ctx->r[15]=ctx->r[14];return;}

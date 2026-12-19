@@ -20,7 +20,7 @@ fetches. Cross compilation uses **one compiler worker**; host boundary tests are
 compiled and run sequentially afterwards (`CXX_FOR_BUILD` overrides host `c++`).
 The SDK defaults to `build/switch/sdk/opt/devkitpro`; override its location with
 `NEBBY_SWITCH_SDK`. It validates/preserves existing no-space symlinks at
-`/tmp/opencode/nebby-switch` and `/tmp/opencode/nebby-devkitpro`; a conflicting
+`/tmp/nebby-switch` and `/tmp/nebby-devkitpro`; a conflicting
 path is an error, never overwritten.
 
 The external, read-only donor defaults to
@@ -180,7 +180,7 @@ With the supplied GCC 15.2 SDK:
    deko3d vtable and texture-pack `Instance/Configure/ResolveOrQueue/PollQueued`.
 
 Actual Moon shader-cache discovery found `data/shader-caches/` empty and
-`/tmp/opencode/moon-gpu` absent. A recursive search under `data/` found no `.src`,
+`/tmp/nebby-moon-gpu` absent. A recursive search under `data/` found no `.src`,
 vertex/fragment `.glsl`, or shader-cache `.bin` candidates. No substitute OoT
 shader pack was compiled. Backend compilation succeeded independently of a pack.
 

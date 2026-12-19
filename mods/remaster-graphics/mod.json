@@ -1,0 +1,27 @@
+{
+  "id": "remaster-graphics",
+  "name": "Remaster Graphics",
+  "description": "Up to 6x internal render resolution, SMAA 1x, FidelityFX CACAO ambient occlusion, directional shadows, 60 FPS interpolation, Hi-Z reflections and a water-reflection material profile. Does not replace character, NPC, map or save data.",
+  "titles": [
+    "0004000000175E00"
+  ],
+  "revisions": [
+    "1.0"
+  ],
+  "platforms": [
+    "desktop"
+  ],
+  "required_features": [
+    "renderer"
+  ],
+  "available": true,
+  "environment": {
+    "OOT3D_GRAPHICS_SMAA": "1",
+    "OOT3D_GRAPHICS_CACAO": "1",
+    "OOT3D_GRAPHICS_CACAO_QUALITY": "1",
+    "OOT3D_GRAPHICS_DIRECTIONAL_SHADOWS": "1",
+    "OOT3D_GRAPHICS_FRAME_RATE": "60",
+    "OOT3D_GRAPHICS_HIZ": "1",
+    "OOT3D_GRAPHICS_WATER_REFLECTIONS": "1"
+  }
+}

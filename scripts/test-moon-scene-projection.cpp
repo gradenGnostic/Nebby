@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <limits>
+#include <initializer_list>
 #include <cstring>
 static float observed=0;
 static void observe(float aspect){observed=aspect;}
@@ -46,6 +47,14 @@ int main(){
     reset();p[0]=1;assert(!moon_hud_projection_resolve(0,p)); // unknown pivot
     reset();p[10]=NAN;assert(!moon_hud_projection_resolve(0,p));
     assert(!moon_hud_projection_resolve(0,nullptr));
+    for(float aspect : {1024.f/599,3440.f/1440,32.f/9}) {
+        moon_scene_projection_host_aspect(aspect);
+        assert(moon_scene_projection_resolve(5.f/3,&result)&&observed==aspect);
+        reset();p[7]=.4f;moon_fit_battle_canvas(p);
+        assert(std::fabs(p[7]*result-.4f*(5.f/3))<1e-6f);
+        assert(std::fabs(p[4]*result-hud[4]*(5.f/3))<1e-8f);
+        assert(p[1]==hud[1]);
+    }
     // The next frame and original/F9 fallback must clear the scene contract.
     moon_scene_projection_host_aspect(16.f/9);
     reset();assert(!moon_hud_projection_resolve(0,p));

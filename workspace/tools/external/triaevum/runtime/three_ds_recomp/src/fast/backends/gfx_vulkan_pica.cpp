@@ -8275,7 +8275,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             }
         }
 
-        if (!alphaOverlay) {
+        if (!alphaOverlay || transfer.HostOverlayBase) {
             mLastPresentedNativePicaDisplayTransfer = transfer;
         }
         mNativePicaPresentedThisFrame = true;
@@ -8428,6 +8428,14 @@ bool GfxRenderingAPIVulkan::PrepareOverlay(
     mRenderPassActive = true;
     mOverlayRenderPassActive = true;
     ApplyDynamicViewportAndScissor();
+    if (transfer.HostOverlayFullscreen) {
+        const VkViewport viewport{
+            0.0F, 0.0F, static_cast<float>(mSwapchainExtent.width),
+            static_cast<float>(mSwapchainExtent.height), 0.0F, 1.0F};
+        const VkRect2D scissor{{0, 0}, mSwapchainExtent};
+        vkCmdSetViewport(mCommandBuffers[mCurrentFrame], 0, 1, &viewport);
+        vkCmdSetScissor(mCommandBuffers[mCurrentFrame], 0, 1, &scissor);
+    }
     mDiagnostics.RecordOverlay();
     return true;
 }

@@ -1,5 +1,7 @@
 fn main(){
     println!("cargo:rustc-check-cfg=cfg(nebby_alpha_mods)");
+    println!("cargo:rustc-check-cfg=cfg(nebby_battle_test)");
+    println!("cargo:rerun-if-env-changed=NEBBY_BATTLE_TEST_ROOT");
     println!("cargo:rustc-check-cfg=cfg(nebby_scene_projection)");
     println!("cargo:rustc-cfg=nebby_scene_projection");
     println!("cargo:rustc-check-cfg=cfg(nebby_modern_camera)");
@@ -55,6 +57,7 @@ fn main(){
     println!("cargo:rerun-if-changed={}",battle.with_extension("h").display());
     println!("cargo:rerun-if-changed={}",battle.with_file_name("battle_pane.h").display());
     println!("cargo:rerun-if-changed={}",root.join("native-renderer/moon_adapter/battle_canvas.h").display());
+    println!("cargo:rerun-if-changed={}",root.join("native-renderer/moon_adapter/battle_presentation.h").display());
     println!("cargo:rustc-link-arg={}",battle_object.display());
     for symbol in ["f_002E6C68","f_002E6D24","f_0030B5D0"] {println!("cargo:rustc-link-arg=-Wl,--wrap={symbol}");}
     if let Some(mod_root)=std::env::var_os("NEBBY_MODERN_CAMERA_ROOT") {
@@ -91,6 +94,17 @@ fn main(){
         println!("cargo:rustc-cfg=nebby_trainer");
     }
 
+    if let Some(root)=std::env::var_os("NEBBY_BATTLE_TEST_ROOT") {
+        let source=std::path::PathBuf::from(root).join("adapters/moon/battle_test.c");
+        let object=std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("battle_test.o");
+        let status=std::process::Command::new(std::env::var("CC").unwrap_or("cc".into()))
+            .args(["-O2","-fPIC","-Wall","-Wextra","-c"]).arg(&source).arg("-I").arg(&code).arg("-o").arg(&object).status().expect("compile Moon battle test hotkey");
+        assert!(status.success());
+        println!("cargo:rustc-link-arg={}",object.display());
+        println!("cargo:rustc-link-arg=-Wl,--wrap=m040_f_00021E80");
+        println!("cargo:rerun-if-changed={}",source.display());
+        println!("cargo:rustc-cfg=nebby_battle_test");
+    }
     println!("cargo:rustc-check-cfg=cfg(nebby_presence)");
     println!("cargo:rerun-if-env-changed=NEBBY_PRESENCE_ROOT");
     if let Some(root)=std::env::var_os("NEBBY_PRESENCE_ROOT") {

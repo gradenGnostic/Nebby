@@ -32,7 +32,8 @@ Nebby's original launcher is MIT (LICENSE). This does not relicense games, chara
 | --- | --- | --- |
 | fearkov/3dsrecomp | MIT | LICENSE and copyright notices |
 | fearkov/zakuro | MIT | LICENSE and source notices; explicit experimental backend only |
-| Nemo source and generic nemo-recomp tool | GPL-3.0-or-later, component-specific donor notices | Pinned runtimes/nemo/source submodule, tools/nemo/LICENSE and Nemo's THIRD_PARTY_NOTICES.md; no retail-generated runtime bundled |
+| Tauri / WRY | MIT or Apache-2.0, upstream notices | Desktop webview shell and Rust bridge; see Cargo.lock and upstream notices. |
+| PokeV-Recomp (embedded runtime) | MIT project, third-party notices in upstream distribution | Source vendored under `vendor/pokev-recomp` and linked into Nebby behind `--pokev-runtime`; no PokeV launcher executable is distributed. No games, keys or generated retail code are shipped. |
 | coccofresco/TriAevum | GPL-3.0-or-later, mixed provenance | LICENSE, LICENSE_SCOPE.md, LICENSES and source-file notices |
 | Azahar-derived TriAevum portions | GPL-2.0-or-later | Original donor notices; see TriAevum's combined-product license scope |
 | NRI | MIT | TriAevum LICENSES/NRI-MIT.txt and copyrights |
@@ -94,6 +95,13 @@ adapted from [drakolordx7/pokopia-recomp](https://github.com/drakolordx7/pokopia
 The overlay checks the owned NSO build ID and leaves original generated files
 untouched. These runtime additions are not relicensed by the launcher's MIT license.
 
+Optional local lsfg-vk layer imports retain upstream license texts in ignored
+`data/graphics/lsfg-vk/<version>/notices`. The investigated v1 source declares
+MIT; the investigated v2 source at `21fbd1b` declares CC BY-NC-ND 4.0 (source
+available, not OSI-open-source). See `licenses/lsfg-vk/NOTICE.md` for provenance
+and the local-only importer scope. Backend imports do not include proprietary
+Lossless Scaling DLLs or shader caches and do not constitute GPU validation.
+
 ## Experimental native Nintendo Switch target
 
 `platform/switch/pica/` builds the deko3d/PICA implementation from a separate,
@@ -129,3 +137,13 @@ GLSL/DKSH/pack files are local user outputs under ignored `build/switch/`.
 No commercial code/assets, saves, keys or firmware are licensed by these notices
 or included in the public Switch tooling. A compiled shader subset is not
 evidence of complete shader coverage or successful game execution.
+
+## NebbyLDN
+
+NebbyLDN's optional local-wireless bridge uses the separate
+[PokéLDN](https://github.com/Decryptu/pokeldn) project (AGPL-3.0) for its ESP32-S3 radio
+implementation and the vendor [LDN](https://github.com/kinnay/LDN) library (GPL-3.0).
+They are installed under `research/nebbyldn/pokeldn` and run as an isolated Python process;
+Nebby's launcher does not link them. The bridge itself is in `tools/nebbyldn/bridge.py`.
+No game assets, keys, firmware blobs, or save data are distributed by Nebby. The user supplies
+their own game, keys, ESP32 board, and PokéLDN firmware. See `tools/nebbyldn/README.md`.
