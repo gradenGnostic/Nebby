@@ -9,48 +9,31 @@ Nebby is a launcher, recompiler, and mod manager for Pokémon games, with Ninten
 It is designed to make recompiling, configuring, modding, and launching supported games as simple as possible. Nebby uses [3dsrecomp](https://github.com/fearkov/3dsrecomp) for native recompilation and provides a Zakuro-based compatibility backend for experimental titles before native replacements are available. Native Pokémon Moon does not silently fall back to Zakuro.
 
 > [!NOTE]
-> Nebby is an experimental project and is still under active development. It has only been tested on Linux. I don't use Windows, so Windows support is untested. Android remains in development.
+> Nebby is under active development. The supported desktop platform is Linux; Windows support is untested and Android remains in development.
 
 ## Features
 
-- **Pokémon Pokopia:** generate, incrementally compile, and launch the private static recompilation inside Nebby. The patched source is vendored at `vendor/pokopia-static-recomp`; game data and generated builds stay private.
+- **Native Pokémon Moon:** fully supported on Linux desktop with native recompilation, Vulkan rendering, input, audio, saves and mods.
+- **Native Pokémon Alpha Sapphire:** native preview runtime with its own title profile and isolated renderer/service builds.
+- **Built-in PokeV runtime for Pokémon Violet and Scarlet:** recompiles the Switch games' ARM64 code to native C and runs directly on Vulkan — no emulator process.
+- **Pokémon Pokopia:** private Linux x86-64 static-recompilation backend with incremental builds and profile/save management.
+- **3dsrecomp integration** for supported Nintendo 3DS titles, with a Zakuro compatibility backend for experimental titles.
+- Per-game profiles, saves, mods, resolution and graphics settings.
+- **Widescreen and native single-screen UI for Moon:** 16:9/21:9 rendering, native top-screen X menu and Party screens, native battle HUD and compact commands.
+- **Global Settings:** persistent spatial-upscaling preferences and process-local, version-aware lsfg-vk frame generation for compatible Vulkan processes. Your own Lossless Scaling DLL is required and never bundled; unsupported paths retain normal gameplay.
+- Linux desktop support, with Android builds in active development.
 
-- Recompile supported Nintendo 3DS games with **3dsrecomp**
-- Launch and manage native-recompiled games
-- **Zakuro compatibility backend** for experimental titles
-- Per-game profiles and configuration
-- Mod management
-- Resolution and graphics settings
-- **Global Settings:** persistent spatial-upscaling preferences and process-local,
-  version-aware lsfg-vk frame generation for compatible Vulkan game processes.
-  Your own Lossless Scaling DLL is required and never bundled. Unsupported paths
-  retain normal gameplay; interpolation is not a promise of higher real FPS.
-- Separate save profiles
-- Linux desktop support
-- Cross-platform architecture, with Android support in development
-- Designed to support multiple Nintendo 3DS Pokémon games
+## Supported Games
 
-## Planned Game Support
+| Game | Platform | Compatible version | Status |
+| --- | --- | --- | --- |
+| Pokémon Moon | 3DS | EUR base v1.0 | **Fully supported** native runtime: gameplay, save/load, audio, input and mods; single-screen/widescreen UI |
+| Pokémon Alpha Sapphire | 3DS | EUR Rev2 | **Native preview**: intro, moving-truck field, menus and save/reload verified; battles and later areas unverified |
+| Pokémon Violet | Switch | 4.0.0 update | **Supported** through the built-in PokeV native runtime |
+| Pokémon Scarlet | Switch | 4.0.0 update | **Supported** through the built-in PokeV native runtime |
+| Pokémon Pokopia | Switch 2 | 2.0.1a | **Supported** via the private desktop backend (Linux x86-64): generate, build and launch from your own game files |
 
-Nebby is being designed around the Nintendo 3DS Pokémon titles:
-
-- Pokémon X
-- Pokémon Y
-- Pokémon Omega Ruby
-- Pokémon Alpha Sapphire
-- Pokémon Sun
-- Pokémon Moon
-- Pokémon Ultra Sun
-- Pokémon Ultra Moon
-
-Current native targets:
-
-| Game | Compatible version | Status |
-| --- | --- | --- |
-| Pokémon Moon | EUR base v1.0 | Native runtime; gameplay and save/load working |
-| Pokémon Alpha Sapphire | EUR Rev2 | Native preview; intro, moving-truck field movement, menus and save/reload verified |
-
-Other listed titles use the experimental Zakuro backend. Listing a game does not guarantee that it boots or plays correctly.
+Experimental Nintendo 3DS titles via the Zakuro compatibility backend: Pokémon X, Pokémon Y, Pokémon Omega Ruby, Pokémon Sun, Pokémon Ultra Sun and Pokémon Ultra Moon. Listing a game does not guarantee that it boots or plays correctly.
 
 ## How It Works
 
@@ -70,7 +53,7 @@ Native / compatibility runtime
        Play
 ```
 
-Pokémon Moon uses the native runtime with TriAevum/NRI/Vulkan rendering. It does not require the Zakuro runtime. Zakuro remains available for experimental titles.
+Pokémon Moon and Alpha Sapphire use the native runtime with TriAevum/NRI/Vulkan rendering. Moon does not require or fall back to Zakuro. Zakuro remains available for experimental titles.
 
 The desktop bundle includes the generic recompilation tools and native SDK, not precompiled Pokémon game code. Game code is generated locally from your own compatible dump.
 
@@ -95,7 +78,7 @@ optional battle-testing and multiplayer-presence tools.
 
 ## Android
 
-Nebby is being built with Android support in mind. ARM64 runtime work exists, but Android gameplay is not yet verified as working; current builds may black-screen.
+Android support is in active development. Native ARM64 Moon builds and a Jetpack Compose launcher layer exist; the Moon port has been exercised on device up to its startup UI, while full Android gameplay and the Android Pokopia port are not yet verified as release-ready. Desktop Linux remains the supported platform.
 
 The intended Android experience is:
 
@@ -109,23 +92,19 @@ Select Pokémon game
 Play
 ```
 
-The goal is to prepare native ARM64 builds without requiring compilation on the phone. Per-game home-screen shortcuts are also planned.
+The goal is to provide native ARM64 builds without requiring compilation on the phone. Per-title home-screen shortcuts are planned.
 
-## Current Development
+## Native Moon Runtime
 
-**Pokémon Moon is the primary working native target.**
+**Pokémon Moon EUR v1.0 is fully supported on Linux desktop.** Its native recompiled runtime includes:
 
-Current Pokémon Moon work includes:
-
-- Native-recompiled game execution
-- Native Vulkan rendering through TriAevum and NRI
-- Native keyboard/controller input and touch
-- Native filesystem and save support
-- Native GSP/PICA and DSP/audio handling
-- Native memory, CTR services, kernel objects, scheduler, and bootstrap
-- Native host window and audio output
-- Resolution configuration and Nebby launcher integration
-- Mod infrastructure
+- Native-recompiled game execution with TriAevum/NRI Vulkan rendering
+- Keyboard, controller, mouse and touch input
+- Native filesystem, save/load and profile support
+- GSP/PICA rendering and DSP/audio handling
+- Native memory, CTR services, kernel objects, scheduler and bootstrap
+- Configurable resolution up to 6×, launcher/mod integration and 60 FPS presentation
+- Native single-screen UI, widescreen 16:9/21:9 side panels and battle HUD
 
 ### Controllers
 
@@ -270,15 +249,13 @@ to apply changes. 60 FPS is the runtime's dynamic timing mode, not a guarantee.
 
 ## Project Goals
 
-Nebby is starting with Nintendo 3DS Pokémon games, with plans to support Nintendo DS and Nintendo Switch Pokémon games in the future.
+Nebby provides native recompilation and launch tooling for Nintendo 3DS, Switch and Switch 2 Pokémon titles from one launcher.
 
-The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management, and platform integration. Switch integration uses the built-in native runtime; DS support is not available yet. Additional titles and platforms still need implementation and testing.
+The shared architecture covers recompilation tooling, rendering, input, filesystem, audio, mod loading, save management and platform integration. Switch integration uses the built-in PokeV runtime; Pokopia uses its own Linux static-recompilation backend. Additional 3DS titles remain experimental through Zakuro, and DS support is not available.
 
 ## Status
 
-**Very experimental.**
-
-Expect bugs, incomplete game support, breaking changes, and unfinished platform integrations.
+Moon, Violet/Scarlet and the private Pokopia backend are usable on desktop Linux; Alpha Sapphire is a native preview; other 3DS titles are experimental. Expect ongoing fixes, incomplete edge-case support and platform work, especially on Android and untested Windows setups.
 
 ## Credits
 
