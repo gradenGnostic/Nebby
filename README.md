@@ -4,12 +4,12 @@
 
 # Nebby
 
-Nebby is a launcher, recompiler, and mod manager for Pokémon games, with Nintendo 3DS backends, native Switch support through a built-in native runtime, and a Linux x86-64 static recompilation backend for Pokémon Pokopia on Switch 2.
+Nebby is a launcher, recompiler, and mod manager for Pokémon games, with native Nintendo 3DS backends on Linux and Android, native Switch support through a built-in runtime, and a Linux x86-64 static recompilation backend for Pokémon Pokopia on Switch 2.
 
 It is designed to make recompiling, configuring, modding, and launching supported games as simple as possible. Nebby uses [3dsrecomp](https://github.com/fearkov/3dsrecomp) for native recompilation and provides a Zakuro-based compatibility backend for experimental titles before native replacements are available. Native Pokémon Moon does not silently fall back to Zakuro.
 
 > [!NOTE]
-> Nebby is under active development. The supported desktop platform is Linux; Windows support is untested and Android remains in development.
+> Nebby is under active development. The supported desktop platform is Linux; Windows support is untested. Pokémon Moon also has a native Android ARM64 build verified on Samsung Galaxy A25 5G.
 
 ## Features
 
@@ -21,13 +21,13 @@ It is designed to make recompiling, configuring, modding, and launching supporte
 - Per-game profiles, saves, mods, resolution and graphics settings.
 - **Widescreen and native single-screen UI for Moon:** 16:9/21:9 rendering, native top-screen X menu and Party screens, native battle HUD and compact commands.
 - **Global Settings:** persistent spatial-upscaling preferences and process-local, version-aware lsfg-vk frame generation for compatible Vulkan processes. Your own Lossless Scaling DLL is required and never bundled; unsupported paths retain normal gameplay.
-- Linux desktop support, with Android builds in active development.
+- Linux desktop support and a native Android ARM64 build for Pokémon Moon, verified on Samsung Galaxy A25 5G.
 
 ## Supported Games
 
 | Game | Platform | Compatible version | Status |
 | --- | --- | --- | --- |
-| Pokémon Moon | 3DS | EUR base v1.0 | **Fully supported** native runtime: gameplay, save/load, audio, input and mods; single-screen/widescreen UI |
+| Pokémon Moon | 3DS / Android | EUR base v1.0 | **Fully supported** native runtime on Linux desktop; **Android ARM64 build verified on Samsung Galaxy A25 5G**; gameplay, save/load, input and mods |
 | Pokémon Alpha Sapphire | 3DS | EUR Rev2 | **Native preview**: intro, moving-truck field, menus and save/reload verified; battles and later areas unverified |
 | Pokémon Violet | Switch | 4.0.0 update | **Supported** through the built-in PokeV native runtime |
 | Pokémon Scarlet | Switch | 4.0.0 update | **Supported** through the built-in PokeV native runtime |
@@ -78,21 +78,9 @@ optional battle-testing and multiplayer-presence tools.
 
 ## Android
 
-Android support is in active development. Native ARM64 Moon builds and a Jetpack Compose launcher layer exist; the Moon port has been exercised on device up to its startup UI, while full Android gameplay and the Android Pokopia port are not yet verified as release-ready. Desktop Linux remains the supported platform.
+**Pokémon Moon runs natively on Android ARM64 and is verified working on a Samsung Galaxy A25 5G.** The Android app requires Android 10 or newer with Vulkan, imports your own decrypted EUR base v1.0 game dump on-device, renders through the native TriAevum Vulkan backend, provides touch controls, and keeps saves on the device.
 
-The intended Android experience is:
-
-```text
-Install Nebby
-    ↓
-Import your own compatible game dump
-    ↓
-Select Pokémon game
-    ↓
-Play
-```
-
-The goal is to provide native ARM64 builds without requiring compilation on the phone. Per-title home-screen shortcuts are planned.
+Pokémon Alpha Sapphire is not yet available on Android. Pokémon Pokopia has an experimental Android ARM64 build that requires your own game data and remains under development.
 
 ## Native Moon Runtime
 
@@ -255,7 +243,7 @@ The shared architecture covers recompilation tooling, rendering, input, filesyst
 
 ## Status
 
-Moon, Violet/Scarlet and the private Pokopia backend are usable on desktop Linux; Alpha Sapphire is a native preview; other 3DS titles are experimental. Expect ongoing fixes, incomplete edge-case support and platform work, especially on Android and untested Windows setups.
+Moon (Linux desktop and Android), Violet/Scarlet and the private Pokopia backend are usable; Alpha Sapphire is a native preview on Linux; other 3DS titles are experimental. Expect ongoing fixes, incomplete edge-case support, further Android work for other titles, and untested Windows setups.
 
 ## Credits
 

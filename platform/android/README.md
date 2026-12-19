@@ -28,7 +28,7 @@ decrypted dumps.
 |--------------------------------------------------|-----------------------------------------------------------------|
 | SDL2 window + `SDL_Vulkan_CreateSurface` (X11)   | `ANativeWindow` + `vkCreateAndroidSurfaceKHR`; SDL2 Android driver is the follow-up for the full TriAevum window backend |
 | Vulkan instance/device, Mali ↔ desktop GPU       | Same Vulkan API; probe at runtime (SwiftShader in emulator, Mali on A25 5G) |
-| `mmap`/virtual memory (`ctr_native_memory_*`)    | NDK-compatible: `mmap` with `MAP_PRIVATE\|MAP_ANONYMOUS` works; `MAP_32BIT`/fixed low addresses do **not** — the address-space owner needs an Android pass (see PORT_STATE.md) |
+| `mmap`/virtual memory (`ctr_native_memory_*`)    | NDK-compatible: `mmap` with `MAP_PRIVATE\|MAP_ANONYMOUS` works; `MAP_32BIT`/fixed low addresses do **not** — the address-space owner needs an Android pass  |
 | Filesystem rooted at POSIX paths                 | App-private `filesDir` + SAF document URIs; `nebby-android-stub` already forbids treating document URIs as POSIX paths |
 | cpal host audio (ALSA/Pulse)                     | cpal AAudio backend on Android; needs NDK target verification   |
 | gilrs gamepads                                   | Touchscreen overlay → same HID bitmask; USB/BT pads via Android input → JNI |
@@ -78,11 +78,10 @@ adb shell am start -n com.nebby.moon.debug/com.nebby.moon.MoonActivity
 adb logcat -s NebbyMoon:N NebbyMoonNative:I
 ```
 
-Milestones (each verified independently, see PORT_STATE.md):
-APK installs → activity launches → `libmoon_android.so` loads →
-Vulkan probe reports → surface attaches → overlay input changes HID state.
-Title screen / Moongameplay requires the ARM64 recompiled game + readable
-CXI and is **not** claimed from process startup.
+The Android Moon build is verified working on a Samsung Galaxy A25 5G.
+Gameplay requires Android 10+ (API 29), Vulkan, and a readable decrypted EUR
+base v1.0 CXI imported on-device. Alpha Sapphire and Pokopia Android support
+remain under development.
 
 ## Dev CXI pointer (never committed)
 
